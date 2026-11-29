@@ -39,9 +39,9 @@ class HookTests(unittest.TestCase):
 
     def test_engine_cap_warns_on_wasteful_waits_only(self):
         quiet = {"CLAUDE_PLUGIN_OPTION_ENGINE_PROCESS": ""}
-        for cmd in ("sleep 600", "Start-Sleep -Seconds 300", "echo idle"):
+        for cmd in ("sleep 600", "Start-Sleep -Seconds 900", "echo idle"):
             self.assertIn("wasteful wait", run("engine-cap.sh", '{"tool_input":{"command":"%s"}}' % cmd, **quiet))
-        for cmd in ("sleep 5", "timeout 270 bash -c 'until grep -q DONE log; do sleep 5; done'", "ls"):
+        for cmd in ("sleep 5", "sleep 300", "timeout 590 bash -c 'until grep -q DONE log; do sleep 10; done'", "ls"):
             self.assertEqual(run("engine-cap.sh", '{"tool_input":{"command":"%s"}}' % cmd, **quiet), "")
 
     def test_session_start_flags_a_large_instruction_file(self):
@@ -105,6 +105,15 @@ class HookTests(unittest.TestCase):
         git("commit", "-q", "-m", "fresh")
         open(os.path.join(self.project, "newer.txt"), "w").close()
         self.assertNotIn("uncommitted", run("worker-return.sh", note, CLAUDE_PROJECT_DIR=self.project))
+
+    def test_engine_cap_counts_only_for_commands_that_start_the_engine(self):
+        # "sh" matches a running process (this hook's own shell), so the cap of 1 is reached.
+        at_cap = {"CLAUDE_PLUGIN_OPTION_ENGINE_PROCESS": "sh", "CLAUDE_PLUGIN_OPTION_MAX_ENGINE_RUNS": "1"}
+        call = lambda cmd, **env: run("engine-cap.sh", '{"tool_name":"Bash","tool_input":{"command":"%s"}}' % cmd, **at_cap, **env)
+        self.assertEqual(call("grep -n foo notes.txt"), "")
+        self.assertIn("processes are running", call("./run.sh --headless"))
+        launchers = {"CLAUDE_PLUGIN_OPTION_ENGINE_LAUNCHERS": "capture|run_tests"}
+        self.assertIn("processes are running", call('echo \\"x\\"; tools/run_tests -j 1', **launchers))
 
     def test_engine_cap_skips_console_launchers(self):
         self.assertIn('grep -vci -- "_console"', (ROOT / "scripts" / "engine-cap.sh").read_text(encoding="utf-8"))

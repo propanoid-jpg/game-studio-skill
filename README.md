@@ -194,9 +194,11 @@ Hooks are advisory and never block, except the delegation check when `enforce_de
   generate, ...), it adds "Coordinator: delegate this to a worker". With `enforce_delegation` =
   `block` it denies the call instead.
 - **PreToolUse (Bash, PowerShell):** counts running processes whose name contains `engine_process`
-  (`tasklist` on Windows, `pgrep` on macOS/Linux) and warns when the count reaches
-  `max_engine_runs`. An empty process name or a cap of 0 turns it off. Also warns on a wasteful
-  wait (a bare sleep over 270 s) and on a recursive delete outside the evidence folder.
+  (`tasklist` on Windows, `pgrep` on macOS/Linux) and warns when the count has reached
+  `max_engine_runs`, but only on a command that starts the engine: one that names the engine
+  process or a script listed in `engine_launchers`. An empty process name or a cap of 0 turns it
+  off. Also warns on a wasteful wait (a bare sleep over 590 s) and on a recursive delete outside
+  the evidence folder.
 - **PreToolUse and PostToolUse (the ledger gate, `scripts/gate.py`):** in studio projects it
   refuses a `game-studio:*` worker launch whose brief names no open ledger task, an edit that
   grows the queue doc past 10 KB, and a shell command that edits, appends to or overwrites an
@@ -225,6 +227,7 @@ Set when the plugin is enabled, or later in `/config`:
 |---|---|---|
 | `engine_process` | `godot` | engine-cap hook (case-insensitive substring of the process name) |
 | `max_engine_runs` | `10` | engine-cap hook |
+| `engine_launchers` | empty | engine-cap hook: project scripts that start the engine, separated by `\|` (for example `run_tests\|capture`) |
 | `evidence_dir` | `evidence` | reference for agents and commands (`<evidence_dir>/<stream>/<task>/`) |
 | `queue_doc` | `docs/TODO.md` | session-start and delegation hooks; reference for agents and commands |
 | `decision_log` | empty | delegation hook (the coordinator may edit it directly) |
@@ -278,6 +281,20 @@ over 20 MB are left out and listed). To move an existing scope table in, write o
 scripts/ledger.py -h` for the commands.
 
 ## Changelog
+
+- **1.9.2** (from 11 sessions and 1,482 worker runs since 1.8.0)
+  - Waiting: long runs start in the background and the worker goes idle until the exit
+    notification, with no polling (the prompt cache lives an hour, so idling is free). Blocking
+    waits, for when nothing of the worker's own will exit, go up to 590 s. On a runtime with a
+    5-minute cache the old 270 s chunks were cheaper for waits of 5 to 45 minutes.
+  - Engine-cap warning only on commands that start the engine (new option `engine_launchers`);
+    it used to fire on every shell call while the cap was reached. The coordinator sizes
+    engine-heavy workers to the engine cap and fills the other slots with no-engine work.
+  - Pause lets running workers finish; `/game-studio:studio-pause now` stops them at once.
+  - Designer: the top tier is for design many workers build on; narrow rulings run on the
+    strongest tier and are short.
+  - Scripts go in files (inline heredoc and `-c` scripts broke on quotes), worker reports are
+    capped at about 1,500 characters, and the two per-worker hook reminders are a third the size.
 
 - **1.9.1** (the ledger is enforced, not only asked for)
   - Ledger gate hook: no worker launch without an open ledger task in its brief; the queue doc

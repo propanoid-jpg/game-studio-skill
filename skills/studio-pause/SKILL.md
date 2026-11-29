@@ -1,7 +1,7 @@
 ---
 name: studio-pause
-description: Pause the game studio cleanly - tell every running worker to stop at a building state and write a partial handoff, then add a PAUSED block with checkpoints at the top of the queue doc. Use when the user says pause, stop for now or end of session.
-argument-hint: "[reason]"
+description: Pause the game studio cleanly - stop launching, let running workers finish (or, with "now", stop them at a building state with a partial handoff), then add a PAUSED block with checkpoints at the top of the queue doc. Use when the user says pause, stop for now or end of session.
+argument-hint: "[now] [reason]"
 ---
 
 # Pause the studio
@@ -11,7 +11,12 @@ Coordinator only. Follows section 12 of the `game-studio` skill
 
 1. List every running worker, background shell and monitor you launched, and which exclusive-tool
    slot each worker owns.
-2. Message each running worker: "Pause now. Stop at a building, parseable state; do not start new
+2. Launch nothing new. Unless `$ARGUMENTS` starts with `now` (or the user said to stop at once),
+   let the running workers finish: tell the user how many are finishing and that "pause now"
+   stops them at once, then review each return as usual without refilling slots. An interrupted
+   worker costs a cold relaunch, so only a worker still running after 30 minutes gets the message
+   below. With `now`, message every running worker straight away.
+   The message: "Pause now. Stop at a building, parseable state; do not start new
    runs; write a PARTIAL handoff in your evidence folder (done, half-done, files touched, files
    mid-edit, exact next step); save and keep your exclusive-tool session open unless your brief says
    otherwise; then return." Wait for the reports. A worker that does not answer: stop it and note
@@ -23,7 +28,7 @@ Coordinator only. Follows section 12 of the `game-studio` skill
    - <stream/task> - <role> - checkpoint: <evidence folder>/handoff.txt - state: <one line> - files mid-edit: <paths or none>
    ```
 
-   Put each paused task back with `requeue ID --note "checkpoint: <evidence folder>/handoff.txt"`,
+   Leave out workers that finished. Put each interrupted task back with `requeue ID --note "checkpoint: <evidence folder>/handoff.txt"`,
    then run the ledger `snapshot` (a local commit; it never pushes) so the paused state is in git.
 4. Stop the background shells and monitors you started. Close only tools you launched, and only
    after checking there is no unsaved work. Never kill processes you did not start.

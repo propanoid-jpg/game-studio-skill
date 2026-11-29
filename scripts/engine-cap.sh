@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# PreToolUse (Bash|PowerShell): warn, never block, when the number of running engine processes
-# has reached the configured cap. Config: engine_process, max_engine_runs (plugin userConfig).
-# Also warns on a wait that wastes tokens: a bare sleep over 270 s (the prompt cache lives 5
-# minutes, so the next call re-bills the whole context) or an idle echo used as a poll, and on a
-# recursive delete.
+# PreToolUse (Bash|PowerShell): warn, never block, when a command that starts the engine is
+# issued while the number of running engine processes has reached the configured cap. Other
+# commands pass without a process count. Config: engine_process, engine_launchers,
+# max_engine_runs (plugin userConfig).
+# Also warns on a wait that wastes tokens (a bare sleep over 590 s, or an idle echo used as a
+# poll: a background run's exit notification wakes the worker for free), and on a recursive delete.
 input=$(cat 2>/dev/null)
 cmd=$(printf '%s' "$input" | tr -d '\n' | sed -n 's/.*"command"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
 secs=$(printf '%s' "$cmd" | sed -n -E 's/^[[:space:]]*(sleep|Start-Sleep( -Seconds| -s)?)[[:space:]]+([0-9]+)[[:space:]]*$/\3/p')
 case "$cmd" in "echo idle"|"echo w"|"echo waiting"|"echo wait") secs=999 ;; esac
-if [ -n "$secs" ] && [ "$secs" -gt 270 ]; then
-  msg="game-studio: wasteful wait. Wait in one blocking command of at most 270 s that returns on a done-condition (timeout 270 bash -c 'until <done>; do sleep 5; done', with the tool timeout set to 300000), repeat it until done, and do not poll with echo, sleep or status reads in between."
+if [ -n "$secs" ] && [ "$secs" -gt 590 ]; then
+  msg="game-studio: wasteful wait. Start the run in the background and go idle until its exit notification; do not poll with echo, sleep or status reads. Only when nothing of yours will exit, wait in one blocking command of at most 590 s that returns on a done-condition (timeout 590 bash -c 'until <done>; do sleep 10; done', with the tool timeout set to 600000)."
   printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}\n' "$msg" "$msg"
   exit 0
 fi
@@ -29,6 +30,11 @@ cap="${CLAUDE_PLUGIN_OPTION_MAX_ENGINE_RUNS:-10}"
 cap="${cap%%.*}"
 [ -z "$name" ] && exit 0
 case "$cap" in ''|*[!0-9]*|0) exit 0 ;; esac
+# Only a command that starts the engine matters: it names the engine or one of the project's
+# launcher scripts (engine_launchers, alternatives separated by |). Matched on the raw input after
+# "command", so an escaped quote in the command cannot hide it. Everything else skips the count.
+launch="${CLAUDE_PLUGIN_OPTION_ENGINE_LAUNCHERS-}"
+printf '%s' "${input#*\"command\"}" | grep -qiE -- "$name${launch:+|$launch}" || exit 0
 
 count=0
 case "$(uname -s 2>/dev/null)" in
@@ -51,6 +57,6 @@ count=${count:-0}
 
 # Keep the message free of quotes and backslashes so it is valid JSON as-is.
 safe_name=$(printf '%s' "$name" | tr -d '\042\134')
-msg="game-studio: $count $safe_name processes are running (cap $cap across all workers). Do not start another engine run now; queue it or wait for runs to finish. Never kill processes you did not start."
+msg="game-studio: $count $safe_name processes are running (cap $cap across all workers). Do not start this engine run now; wait for a free slot first. Never kill processes you did not start."
 printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"%s"}}\n' "$msg" "$msg"
 exit 0

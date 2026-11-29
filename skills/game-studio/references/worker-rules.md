@@ -38,11 +38,17 @@ Paths, tools and numbers come from `project.md`.
 - Stop only processes you started and whose ID you recorded, never by name or from a process
   list (the user's own game may be running). Own every run you start until it exits; leave no
   windows, shells, monitors or orphan runs behind.
-- Wait in blocking chunks: one command of at most 270 s that returns on a done-condition
-  (`timeout 270 bash -c 'until <done>; do sleep 5; done'`), run with the shell tool's own `timeout` set to 300000 (its default stops at 120 s) and repeated until done, with no status
-  reads, `echo` or bare `sleep` calls in between; read the log once at the end. The prompt cache
-  lives 5 minutes, so a longer silent gap re-bills the whole context: go idle on a background
-  run's exit notification only for a wait expected to exceed about 45 minutes.
+- Waiting: start any run you expect to take more than 2 minutes in the background (the shell
+  tool's `run_in_background`), with its output in a log file, then stop calling tools and go
+  idle: you are woken when it exits. An idle wait costs nothing (the prompt cache lives an
+  hour); every poll re-reads the whole context. Never poll a run of your own with status
+  reads, `echo`, `sleep` or an until-loop. Only when nothing of yours will exit (a free engine
+  slot, another worker's run) wait in one blocking command of at most 590 s that returns on a
+  done-condition (`timeout 590 bash -c 'until <done>; do sleep 10; done'`, with the shell
+  tool's own `timeout` set to 600000), repeated until done. Read the log once at the end.
+- Scripts go in files: write any script longer than one line with the Write tool into your
+  evidence folder and run it from there. No inline heredoc or `-c` scripts: quotes inside them
+  break in the shell and the call is wasted.
 - Every call re-reads the whole context, so make fewer, fuller calls: issue independent reads,
   greps and status checks together in one message, and chain related shell steps in one command.
 - Keep output out of the context: send run output to a log file and print only a summary line or
@@ -73,7 +79,8 @@ Paths, tools and numbers come from `project.md`.
 - Vault gaps: if the vault does not answer a knowledge question, say so in the handoff and
   route it to the knowledge keeper as a finding; never invent a wiki citation, and never
   file a routine lookup to the vault yourself.
-- Write the handoff in your evidence folder and return a concise report.
+- Write the handoff in your evidence folder and return a short report (about 1,500 characters
+  at most: status, what changed, the numbers, finding IDs, next step). Detail stays in the handoff.
 - The project's "Worker hard limits" (pasted below this block from `project.md`) bind exactly like
   the lines above. They may tighten these limits, never loosen them.
 

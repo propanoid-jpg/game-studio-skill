@@ -29,6 +29,6 @@ reason=""
 if [ "$above" = 1 ]; then
   case "$flat" in *'CHUNK MODEL'*) ;; *) reason=" This launch runs on $model, above the role default, with no CHUNK MODEL reason in its prompt: put the reason on the next brief, or relaunch on the default if there is none." ;; esac
 fi
-msg="game-studio: $agent launched. Its ledger task is marked running automatically.$reason If worker slots are still free and ledger next has tasks that do not depend on a running worker, launch them now, within the caps."
+msg="game-studio: $agent launched, task marked running.$reason Fill free worker slots from ledger next, within the caps."
 printf '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"%s"}}\n' "$msg"
 exit 0

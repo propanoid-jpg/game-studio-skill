@@ -136,14 +136,14 @@ role agents in Codex. Never pass `haiku`, `sonnet`, `opus` or `fable` as a Codex
 
 Pass a model on every worker launch. Take the cheapest model that can do the task well and escalate on a
 failed review, not by default. A model above the role's default needs a concrete reason on the brief's
-CHUNK MODEL line; knowledge-keeper, surveyor and QA launches stay on their default without one. Game design is the exception to cheapest-first: it starts on the top tier (the `designer` role's default).
+CHUNK MODEL line; knowledge-keeper, surveyor and QA launches stay on their default without one. Game design is the exception to cheapest-first: design that many workers build on starts on the top tier (the `designer` role's default); a narrow ruling (one value, one seam, one criteria correction, a question inside one system) goes to the `designer` on the strongest tier.
 
 | Tier | Use for |
 |---|---|
 | cheapest | Mechanical, fully specified work: surveys, inventories, grep audits, renames, running a named test list, small doc edits. |
 | mid | Scoped workers with a clear brief: stale tests, one feature or bug with a known cause, UI against locked sketches, prep captures, sweeps, packaging. |
 | strongest | Judgement-heavy work: live art modelling and review, readability reviews, unknown-cause debugging, balance tuning against set targets, cross-system changes, technical trade-offs. |
-| top | Game design (the `designer` role's default: mechanics, progression, economy, endgame, encounter rules, design critiques). Otherwise the hardest chunks only, never another role's default: a root cause or design a strongest-tier worker failed on (documented gap); architecture or core-system design that many workers will build on (save or data model, generation core, balance model or simulator); a diagnosis spanning several systems with no reproduction. Hand implementation and validation back down once the design or root cause is settled. |
+| top | Foundational game design (the `designer` role's default: mechanics, progression, economy, endgame, encounter rules, design critiques; narrow rulings go one tier down). Otherwise the hardest chunks only, never another role's default: a root cause or design a strongest-tier worker failed on (documented gap); architecture or core-system design that many workers will build on (save or data model, generation core, balance model or simulator); a diagnosis spanning several systems with no reproduction. Hand implementation and validation back down once the design or root cause is settled. |
 
 The model never changes the rules. If a cheaper worker's handoff fails review, reassess the remaining chunk and relaunch a fresh worker with a concrete complexity/failure reason for any escalation. A fork inherits the coordinator's model; use a
 fresh worker when a cheaper one is wanted.
@@ -345,6 +345,9 @@ queue: what is open, what runs, who owns it, where the evidence is.
 - At most `<total_engine_runs>` engine runs across ALL workers together; each worker at most
   `<per_worker_runs>` concurrently, queued (never fire all seeds at once). State the number in
   every brief.
+- Engine-heavy workers are sized to the engine cap: at most `<total_engine_runs>` divided by
+  `<per_worker_runs>` workers whose briefs need engine runs at once. The remaining worker slots
+  take work that needs no engine (design, docs, vault, prep, reviews of existing captures).
 - At most `<max_workers>` workers at once (set it below the runtime's own concurrent-agent limit).
   When a launch is refused for that limit, leave the item queued and launch it on the next worker
   return; do not retry.
@@ -389,7 +392,7 @@ queue: what is open, what runs, who owns it, where the evidence is.
 - **Judge art and UI as a player**, from real gameplay captures, not by metrics. Passing numbers
   never establish quality, readability or feel.
 - **Never run old or frozen builds** for comparison; reuse recorded before-data.
-- **Token economy** (worker rules carry the detail): wait in blocking chunks of at most 270 s,
+- **Token economy** (worker rules carry the detail): start long runs in the background and go idle until they exit (no polling),
   batch independent lookups into one message, keep run output in log files, review boards rather
   than every capture. Keep the project instruction file under about 10 KB: it is loaded into every
   call of every worker; reference material belongs in the vault.
@@ -453,8 +456,10 @@ triaged S0-S3 and recorded as ledger findings; S0 (build break, crash, hang, dat
 
 ## 12. Pause and resume
 
-**Pause:** tell running workers to stop at a building state and write a partial handoff (done,
-half-done, files touched, next step); add a `PAUSED <date>` block at the top of `<queue_doc>` with
+**Pause:** stop launching and let running workers finish; review their returns as usual. Only on
+"pause now", or for a worker still running after 30 minutes, tell it to stop at a building state
+and write a partial handoff (done, half-done, files touched, next step): an interrupted worker
+costs a cold relaunch. Then add a `PAUSED <date>` block at the top of `<queue_doc>` with
 each in-flight stream's evidence folder as a checkpoint; `requeue` their ledger tasks; brief a
 knowledge-keeper vault update; take a `snapshot`.
 
