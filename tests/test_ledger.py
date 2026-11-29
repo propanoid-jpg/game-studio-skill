@@ -84,6 +84,28 @@ class LedgerTests(unittest.TestCase):
         self.run_ledger("dep", "3", "--after", "2")
         self.assertIn("waits for nothing open", self.run_ledger("dep", "3", "--drop", "2"))
 
+    def test_audit_finds_work_the_ledger_does_not_know(self):
+        self.run_ledger("row", "add", "1", "Row")
+        self.run_ledger("add", "build", "--row", "1")
+        self.run_ledger("add", "wire", "--row", "1")
+        done = Path(self.project, "ev", "s", "build")
+        stray = Path(self.project, "ev", "s", "side_job")
+        for folder in (done, stray):
+            folder.mkdir(parents=True)
+            (folder / "handoff.txt").write_text("X - HANDOFF\nStatus: COMPLETE\n", encoding="utf-8")
+        self.run_ledger("start", "1", "--evidence", "ev/s/build")
+        self.run_ledger("start", "2")
+        out = self.run_ledger("audit", "ev")
+        self.assertIn("task 1 is still running but its handoff exists (COMPLETE)", out)
+        self.assertIn("task 2 is running with no evidence folder", out)
+        self.assertIn("handoff with no ledger task", out)
+        self.assertIn("side_job", out)
+        self.assertIn("3 problem(s)", out)
+        self.run_ledger("done", "1")
+        self.run_ledger("requeue", "2")
+        shutil.rmtree(stray)
+        self.assertIn("0 problem(s)", self.run_ledger("audit", "ev"))
+
     def test_parallel_writers_lose_nothing(self):
         self.run_ledger("row", "add", "1", "Row")
         procs = [subprocess.Popen([sys.executable, LEDGER, "finding", f"gap {i}", "--row", "1"], cwd=self.project,

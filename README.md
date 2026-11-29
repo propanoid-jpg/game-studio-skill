@@ -197,6 +197,12 @@ Hooks are advisory and never block, except the delegation check when `enforce_de
   (`tasklist` on Windows, `pgrep` on macOS/Linux) and warns when the count reaches
   `max_engine_runs`. An empty process name or a cap of 0 turns it off. Also warns on a wasteful
   wait (a bare sleep over 270 s) and on a recursive delete outside the evidence folder.
+- **PreToolUse and PostToolUse (the ledger gate, `scripts/gate.py`):** in studio projects it
+  refuses a `game-studio:*` worker launch whose brief names no open ledger task, an edit that
+  grows the queue doc past 10 KB, and a shell command that edits, appends to or overwrites an
+  existing `.md` doc outside the evidence folder; after a launch it marks the task running.
+  `enforce_ledger` = `warn` turns the refusals into warnings. It cannot see a write made from
+  inside a script file.
 - **PostToolUse (Agent):** after the coordinator launches a `game-studio:*` or general-purpose
   worker, reminds it to mark the task running in the ledger and fill the remaining free slots, and flags a role agent launched above its default model with no CHUNK MODEL reason.
 - **UserPromptSubmit:** when a background worker reports back to the main session, reminds the
@@ -206,7 +212,7 @@ Hooks are advisory and never block, except the delegation check when `enforce_de
   hook is deliberately not used: its context goes to the finishing worker.)
 - **SessionStart:** if the project has `.claude/game-studio/project.md` (or
   `.claude/skills/game-studio/project.md`) or the queue doc, adds a one-line reminder to read them,
-  and warns when the queue doc passes 30 KB or the instruction file passes 10 KB. Prints the
+  and warns when the queue doc or the instruction file passes 10 KB. Prints the
   absolute ledger command and its status line, and a commit reminder when a snapshot is overdue
   or the project is not a git repository.
   Silent in other projects.
@@ -223,6 +229,7 @@ Set when the plugin is enabled, or later in `/config`:
 | `queue_doc` | `docs/TODO.md` | session-start and delegation hooks; reference for agents and commands |
 | `decision_log` | empty | delegation hook (the coordinator may edit it directly) |
 | `enforce_delegation` | `warn` | delegation hook: `warn` adds a warning, `block` denies the call |
+| `enforce_ledger` | `block` | ledger gate: `block` denies the call, `warn` adds a warning |
 
 `project.md` stays the source of truth for agents and commands; keep the options equal to it.
 
@@ -272,6 +279,11 @@ scripts/ledger.py -h` for the commands.
 
 ## Changelog
 
+- **1.9.1** (the ledger is enforced, not only asked for)
+  - Ledger gate hook: no worker launch without an open ledger task in its brief; the queue doc
+    cannot grow past 10 KB; shell commands cannot rewrite an existing `.md` doc. Launched tasks
+    are marked running automatically. Option `enforce_ledger` (`block` by default).
+  - `ledger.py audit`: finished work still marked running, and handoffs with no ledger task.
 - **1.9.0** (planning rethink after a session that lost its plan file and made little progress)
   - Work ledger in SQLite (`scripts/ledger.py`): scope rows, tasks and findings, with task
     priorities and dependencies; the percentage is computed, never typed. The queue doc keeps only user directions, the PAUSED block and

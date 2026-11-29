@@ -19,7 +19,7 @@ done
 # The queue doc is read and edited all session: flag it when it has turned into a log.
 if [ -n "$queue" ] && [ -f "$root/$queue" ]; then
   qsize=$(wc -c < "$root/$queue" | tr -dc '0-9')
-  [ "${qsize:-0}" -gt 30720 ] && echo "game-studio: $queue is $((qsize / 1024)) KB. It holds user directions, the PAUSED block and the pending lists only; tasks live in the ledger. Brief a coordinator-helper to move open items into the ledger, archive the rest and cut it under 30 KB."
+  [ "${qsize:-0}" -gt 10240 ] && echo "game-studio: $queue is $((qsize / 1024)) KB. It holds user directions, the PAUSED block and the pending lists only; tasks live in the ledger. Brief a coordinator-helper to move open items into the ledger, archive the rest and cut it under 10 KB; edits that grow it are refused."
 fi
 echo "game-studio: before planning or delegating, read $found (top of the queue doc first: pauses, latest user directions)."
 # Tasks, findings and scope rows live in the ledger: give its absolute command, for briefs too.

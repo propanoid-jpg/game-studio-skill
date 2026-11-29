@@ -1,0 +1,108 @@
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+BASH = shutil.which("bash")
+
+
+class GateTests(unittest.TestCase):
+    def setUp(self):
+        self.project = tempfile.mkdtemp()
+        Path(self.project, ".claude", "game-studio").mkdir(parents=True)
+        Path(self.project, "docs").mkdir()
+        self.addCleanup(shutil.rmtree, self.project, ignore_errors=True)
+
+    def ledger(self, *args):
+        r = subprocess.run([sys.executable, str(SCRIPTS / "ledger.py"), *args], cwd=self.project,
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def gate(self, tool, tool_input, event="PreToolUse", **extra):
+        data = {"hook_event_name": event, "tool_name": tool, "tool_input": tool_input, "cwd": self.project, **extra}
+        env = {**os.environ, "CLAUDE_PROJECT_DIR": self.project}
+        env.pop("CLAUDE_PLUGIN_OPTION_ENFORCE_LEDGER", None)
+        env.update(extra.pop("env", {}))
+        out = subprocess.run([sys.executable, str(SCRIPTS / "gate.py")], input=json.dumps(data),
+                             capture_output=True, text=True, env=env).stdout
+        return json.loads(out)["hookSpecificOutput"] if out else {}
+
+    def launch(self, role, prompt, **kw):
+        return self.gate("Agent", {"subagent_type": "game-studio:" + role, "prompt": prompt}, **kw)
+
+    def test_launch_needs_an_open_ledger_task(self):
+        brief = "GOAL x\nLEDGER: python ledger.py; your task %s on scope row 1\nEvidence folder: ev/a/b/ (logs)"
+        self.assertNotIn("permissionDecision", self.launch("feature-dev", "no ledger line"))  # empty ledger: warn
+        self.ledger("row", "add", "1", "Row")
+        self.ledger("add", "build", "--row", "1")
+        self.ledger("add", "review", "--row", "1", "--after", "1")
+        self.assertEqual(self.launch("feature-dev", "no ledger line")["permissionDecision"], "deny")
+        self.assertIn("does not exist", self.launch("feature-dev", brief % 9)["permissionDecisionReason"])
+        self.assertIn("waits for task(s) 1", self.launch("visual-review", brief % 2)["permissionDecisionReason"])
+        self.assertEqual(self.launch("feature-dev", brief % 1), {})
+        self.assertEqual(self.launch("feature-dev", "x", agent_id="a1"), {})          # not the main session
+        self.assertEqual(self.gate("Agent", {"subagent_type": "Explore", "prompt": "x"}), {})
+        self.assertEqual(self.launch("surveyor", "LEDGER: none (queue audit)"), {})   # studio upkeep
+        self.assertEqual(self.launch("feature-dev", "LEDGER: none")["permissionDecision"], "deny")
+        warn = self.launch("feature-dev", "x", env={"CLAUDE_PLUGIN_OPTION_ENFORCE_LEDGER": "warn"})
+        self.assertIn("launch refused", warn["additionalContext"])
+        # After the launch the task is marked running, with its role and evidence folder.
+        self.launch("feature-dev", brief % 1, event="PostToolUse")
+        self.assertIn("1 | 1 | running | P2 | task  | build |  | feature-dev | ev/a/b/", self.ledger("list"))
+        self.ledger("done", "1")
+        self.assertIn("is done", self.launch("feature-dev", brief % 1)["permissionDecisionReason"])
+
+    def test_queue_doc_cannot_grow_past_the_limit(self):
+        todo = Path(self.project, "docs", "TODO.md")
+        todo.write_text("x" * 12000, encoding="utf-8")
+        edit = lambda old, new: self.gate("Edit", {"file_path": str(todo), "old_string": old, "new_string": new})
+        self.assertEqual(edit("x", "x" * 50)["permissionDecision"], "deny")
+        self.assertEqual(edit("x" * 500, "x"), {})                                   # shrinking is allowed
+        self.assertEqual(self.gate("Write", {"file_path": str(todo), "content": "y" * 20000})["permissionDecision"], "deny")
+        other = str(Path(self.project, "docs", "design.md"))
+        self.assertEqual(self.gate("Write", {"file_path": other, "content": "y" * 20000}), {})
+        todo.write_text("short", encoding="utf-8")
+        self.assertEqual(edit("short", "short, plus a new user direction"), {})
+
+    def test_shell_may_not_rewrite_an_existing_doc(self):
+        Path(self.project, "docs", "PLAN.md").write_text("scope\n", encoding="utf-8")
+        Path(self.project, "evidence", "s", "t").mkdir(parents=True)
+        Path(self.project, "evidence", "s", "t", "notes.md").write_text("n\n", encoding="utf-8")
+        bash = lambda cmd, tool="Bash": self.gate(tool, {"command": cmd})
+        for cmd in ("sed -i 's/OPEN |/DONE |/' docs/PLAN.md",
+                    "cd docs && grep -c x PLAN.md; echo done >> PLAN.md",
+                    "python build.py > docs/PLAN.md",
+                    "grep x a.txt | tee docs/PLAN.md",
+                    "python -c \"open('docs/PLAN.md','w').write(t)\""):
+            self.assertEqual(bash(cmd).get("permissionDecision"), "deny", cmd)
+        self.assertEqual(bash("Set-Content -Path docs/PLAN.md -Value $t", "PowerShell").get("permissionDecision"), "deny")
+        for cmd in ("grep -n 'a > b' docs/PLAN.md | head -3",       # reading
+                    "sed -n 1,5p docs/PLAN.md",
+                    "sed -i 's/a/b/' src/x.gd && grep -c a docs/PLAN.md",
+                    "python tool.py > docs/NEW_REPORT.md",          # a new file
+                    "echo note >> evidence/s/t/notes.md",           # the worker's own evidence folder
+                    "ls docs"):
+            self.assertEqual(bash(cmd), {}, cmd)
+
+    @unittest.skipUnless(BASH, "bash not available")
+    def test_wrapper_is_silent_outside_studio_projects(self):
+        data = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                           "tool_input": {"command": "echo x > README.md"}})
+        elsewhere = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, elsewhere, ignore_errors=True)
+        Path(elsewhere, "README.md").write_text("r\n", encoding="utf-8")
+        run = lambda root: subprocess.run([BASH, str(SCRIPTS / "gate.sh")], input=data, capture_output=True,
+                                          text=True, cwd=root, env={**os.environ, "CLAUDE_PROJECT_DIR": root}).stdout
+        self.assertEqual(run(elsewhere), "")
+        Path(self.project, "README.md").write_text("r\n", encoding="utf-8")
+        self.assertIn("command refused", run(self.project))
+
+
+if __name__ == "__main__":
+    unittest.main()

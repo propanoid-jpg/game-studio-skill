@@ -176,6 +176,38 @@ def dump(con, d):
     write_atomic(d / "ledger.sql", text)
 
 
+def audit(con, d, evidence_dir):
+    """Where the ledger and the evidence folders disagree. Prints nothing when they agree."""
+    project = d.parent.parent
+    problems = []
+    known = set()
+    for tid, title, status, ev in con.execute("SELECT id, title, status, evidence FROM tasks"):
+        folder = (project / ev) if ev and not os.path.isabs(ev) else Path(ev) if ev else None
+        if folder:
+            known.add(os.path.normcase(os.path.normpath(folder)))
+        if status != "running":
+            continue
+        handoff = folder / "handoff.txt" if folder else None
+        if not folder:
+            problems.append(f"task {tid} is running with no evidence folder recorded: {title}")
+        elif handoff.is_file():
+            head = handoff.read_text(encoding="utf-8", errors="replace")[:600]
+            state = "COMPLETE" if "Status: COMPLETE" in head else "PARTIAL or BLOCKED"
+            problems.append(f"task {tid} is still running but its handoff exists ({state}): review it and "
+                            f"mark it done or requeue it: {handoff}")
+    first = con.execute("SELECT min(created) FROM tasks").fetchone()[0]
+    base = project / evidence_dir if evidence_dir else None
+    if first and base and base.is_dir():
+        since = time.mktime(time.strptime(first, "%Y-%m-%d %H:%M"))
+        for handoff in [*base.glob("*/handoff.txt"), *base.glob("*/*/handoff.txt")]:
+            if handoff.stat().st_mtime >= since and os.path.normcase(os.path.normpath(handoff.parent)) not in known:
+                problems.append(f"handoff with no ledger task (work done outside the ledger): {handoff}")
+    for p in problems:
+        print("audit: " + p)
+    print(f"audit: {len(problems)} problem(s). " + status_line(con))
+    return problems
+
+
 def git(root, *args, stdin=None, check=False):
     r = subprocess.run(["git", "--literal-pathspecs", "-C", str(root), *args], input=stdin, capture_output=True)
     for _ in range(5):  # another git process holds the index: wait and retry
@@ -224,6 +256,8 @@ def main(argv=None):
     sub.add_parser("status", help="one line: rows done, percentage, task counts")
     # Workers run `finding` only; every other command is the coordinator's.
     sub.add_parser("dump", help="write the tracked text copy ledger.sql")
+    s = sub.add_parser("audit", help="list where the ledger and the evidence folders disagree")
+    s.add_argument("evidence_dir", nargs="?", default="", help="project-relative evidence folder")
     s = sub.add_parser("snapshot", help="dump, then commit the whole tree locally (never pushes)")
     s.add_argument("-m", "--message", default="")
 
@@ -293,6 +327,8 @@ def main(argv=None):
     elif a.cmd == "dump":
         dump(con, d)
         print(f"ledger: wrote {d / 'ledger.sql'}")
+    elif a.cmd == "audit":
+        audit(con, d, a.evidence_dir)
     elif a.cmd == "snapshot":
         snapshot(con, d, a.message)
     elif a.cmd == "row":

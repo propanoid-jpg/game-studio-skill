@@ -293,6 +293,7 @@ queue: what is open, what runs, who owns it, where the evidence is.
 | `block ID --note REASON` | cannot move without the user; the row stays open |
 | `defer ID --user "WORDS, DATE"` | removed from this scope, on the user's own words only |
 | `status` | the one progress line; quote it, never count by hand |
+| `audit EVIDENCE_DIR` | where the ledger and the evidence folders disagree: finished work still marked running, handoffs with no task |
 | `snapshot` | write the text copy `ledger.sql` and commit the whole tree locally; never pushes |
 
 - Order is data, not memory: give every task its priority, and record "B needs A" as a
@@ -304,6 +305,13 @@ queue: what is open, what runs, who owns it, where the evidence is.
   "Vault pending" lists. No task, status or percentage is written there or in a plan doc.
 - Plan docs hold scope and design. Rulings go to the decision log as short dated entries, and
   nobody rewrites a doc whole or edits one with a script (section 9).
+- **The gate** (hook, option `enforce_ledger`, default `block`): a worker launch is refused
+  unless its brief has the line `LEDGER: <command>; your task <id> on scope row <key>` naming
+  an open task with nothing left to wait for (upkeep by a `coordinator-helper`,
+  `knowledge-keeper` or `surveyor` may say `LEDGER: none (<reason>)`); the launched task is
+  marked running automatically. An edit that grows `<queue_doc>` past 10 KB is refused, and so
+  is a shell command that edits, appends to or overwrites an existing `.md` doc outside the
+  evidence folder.
 - **Git:** the project is a local git repository and the coordinator takes a `snapshot` at
   resume, at pause, after every accepted batch and at least hourly. A hook reminds it. The
   database itself is git-ignored; the tracked copy is `ledger.sql`, and a missing database is

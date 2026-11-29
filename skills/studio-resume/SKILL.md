@@ -13,7 +13,8 @@ Coordinator only. Follows section 12 of the `game-studio` skill
    (named in `project.md`; plugin option `queue_doc`). With arguments, resume only the
    named streams.
 2. Run the ledger `snapshot` first, so whatever is on disk is in local git before anything is
-   relaunched, and read `status` and `next`. **If the ledger is empty, migrate before any other
+   relaunched, and read `status`, `next` and `audit <evidence_dir>` (clear every line the audit prints
+   before launching). **If the ledger is empty, migrate before any other
    launch:** brief one worker to list the scope rows from the plan doc as
    `key<TAB>title<TAB>DONE|OPEN` lines and every open item of the queue doc with its row; then
    run `row import` and add each open item (`add --row`, or `finding --row` for a defect). The

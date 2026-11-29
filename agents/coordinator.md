@@ -74,9 +74,10 @@ the signal to delegate.
 4. **Launch:** start the role agents in parallel within the caps (check load and free disk first); refill freed
    exclusive-tool slots first. Take tasks from `next` (only tasks with nothing open to wait for: S0 first, then
    priority, then the rows closest to done) and launch every one that does not depend on a running worker,
-   not one at a time; a task waiting for a busy tool never holds back the others. Mark each
-   launched task running (`start ID --owner <role> --evidence <folder>`) and put its ID, its row
-   and the LEDGER command in the brief. Stay within `<max_workers>`;
+   not one at a time; a task waiting for a busy tool never holds back the others. Put the task's ID, its row
+   and the LEDGER command in the brief: a hook refuses a launch whose brief names no open ledger
+   task, and marks the task running once the worker starts. Studio upkeep by a
+   `coordinator-helper`, `knowledge-keeper` or `surveyor` may say `LEDGER: none (<reason>)`. Stay within `<max_workers>`;
    a launch refused for the concurrent limit stays queued until a worker returns. Never grant a
    cap above `project.md` or replace a worker rule in a brief.
 5. **Review:** when a worker returns, review its handoff with `/game-studio:studio-review`: open the

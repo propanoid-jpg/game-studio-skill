@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""game-studio ledger gate (PreToolUse and PostToolUse hook; hook JSON on stdin).
+
+Blocks, in studio projects only:
+- a game-studio worker launch whose brief names no open ledger task (LEDGER: ... task <id>);
+- an edit that grows the queue doc past 10 KB (tasks belong in the ledger);
+- a shell command that edits, appends to or overwrites an existing .md doc (sed -i, >, >>, tee,
+  Set-Content, open(..., 'w')): docs are edited with the Edit tool.
+After an allowed launch it marks the task running. Plugin option enforce_ledger = warn turns
+every block into a warning.
+"""
+import json
+import os
+import re
+import shlex
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ledger  # noqa: E402
+
+QUEUE_LIMIT = 10240
+UPKEEP = {"coordinator-helper", "knowledge-keeper", "surveyor"}  # may launch with "LEDGER: none"
+SEPARATORS = {";", "&&", "||", "|", "&", "\n"}
+
+
+def norm(p):
+    return str(p).replace("\\", "/").lower()
+
+
+def say(event, msg, block):
+    out = {"hookEventName": event}
+    if block and os.environ.get("CLAUDE_PLUGIN_OPTION_ENFORCE_LEDGER", "block").lower() != "warn":
+        out.update(permissionDecision="deny", permissionDecisionReason=msg)
+    else:
+        out["additionalContext"] = msg
+    print(json.dumps({"hookSpecificOutput": out}))
+    sys.exit(0)
+
+
+def open_ledger(root):
+    d = root / ".claude" / "game-studio"
+    if not (d / "ledger.db").exists() and not (d / "ledger.sql").exists():
+        return None
+    con = ledger.connect(d)
+    return con if con.execute("SELECT count(*) FROM rows").fetchone()[0] else None
+
+
+def launch(event, tool_input, root):
+    role = str(tool_input.get("subagent_type", ""))
+    if not role.startswith("game-studio:") or role == "game-studio:coordinator":
+        return
+    role = role.split(":", 1)[1]
+    prompt = str(tool_input.get("prompt", ""))
+    line = re.search(r"^\s*LEDGER:.*$", prompt, re.M)
+    line = line.group(0) if line else ""
+    con = open_ledger(root)
+    if con is None:
+        if event == "PreToolUse":
+            say(event, "game-studio: the ledger is empty. Only the worker that fills it should launch now "
+                "(studio-resume, step 2); every later launch needs a ledger task.", False)
+        return
+    task = re.search(r"task\s+#?(\d+)", line)
+    if not task:
+        if role in UPKEEP and re.search(r"LEDGER:\s*none", line):
+            return
+        if event == "PreToolUse":
+            extra = " Studio upkeep by this role may say LEDGER: none (reason)." if role in UPKEEP else ""
+            say(event, f"game-studio: launch refused. The brief for {role} has no line LEDGER: <command>; your "
+                "task <id> on scope row <key>. Add the work to the ledger first (add --row, or finding --row) "
+                "and put its task ID in the brief." + extra, True)
+        return
+    tid = int(task.group(1))
+    row = con.execute(f"SELECT status, {ledger.WAITS} FROM tasks t WHERE id=?", (tid,)).fetchone()
+    if event == "PostToolUse":
+        if row and row[0] == "queued":
+            ev = re.search(r"Evidence folder:\s*(\S+)", prompt)
+            ledger.set_status(con, tid, "running", owner=role, evidence=ev.group(1) if ev else None)
+        return
+    if not row:
+        say(event, f"game-studio: launch refused. Ledger task {tid} does not exist.", True)
+    if row[0] in ("done", "deferred", "blocked"):
+        say(event, f"game-studio: launch refused. Ledger task {tid} is {row[0]}. New work on it is a new "
+            "finding on its scope row; a blocked task is requeued first.", True)
+    if row[0] == "queued" and row[1]:
+        say(event, f"game-studio: launch refused. Ledger task {tid} waits for task(s) {row[1]}. Launch those "
+            "first, or remove the dependency (dep --drop) if it is wrong.", True)
+
+
+def queue_doc_growth(event, tool, tool_input, root):
+    queue = norm(os.environ.get("CLAUDE_PLUGIN_OPTION_QUEUE_DOC") or "docs/TODO.md").lstrip("./")
+    path = norm(tool_input.get("file_path", ""))
+    if not queue or not (path == queue or path.endswith("/" + queue)):
+        return
+    try:
+        size = os.path.getsize(tool_input["file_path"])
+    except OSError:
+        size = 0
+    if tool == "Write":
+        new = len(str(tool_input.get("content", "")).encode("utf-8"))
+    else:
+        edits = tool_input.get("edits") or [tool_input]
+        new = size + sum(len(str(e.get("new_string", "")).encode("utf-8"))
+                         - len(str(e.get("old_string", "")).encode("utf-8")) for e in edits)
+    if new > size and new > QUEUE_LIMIT:
+        say(event, f"game-studio: edit refused. The queue doc would grow to {new // 1024} KB (limit 10 KB). It "
+            "holds user directions, the PAUSED block and the pending lists only: tasks, status and findings "
+            "go in the ledger. An edit that shrinks it is allowed.", True)
+
+
+def md_targets(command):
+    """Existing-doc write targets named by a shell command: (path, how)."""
+    found = []
+    try:
+        lex = shlex.shlex(command, posix=True, punctuation_chars=True)
+        lex.whitespace = " \t\r"
+        lex.whitespace_split = True
+        tokens = list(lex)
+    except ValueError:
+        tokens = []
+    cmd = []
+    for i, tok in enumerate(tokens + [";"]):
+        if tok in SEPARATORS:
+            name = os.path.basename(cmd[0]).lower() if cmd else ""
+            inplace = name in ("sed", "perl") and any(re.fullmatch(r"-[a-zA-Z]*i[a-zA-Z.]*|--in-place.*", a) for a in cmd[1:])
+            if inplace or name == "tee":
+                found += [(a, name) for a in cmd[1:] if a.lower().endswith(".md")]
+            cmd = []
+        elif tok in (">", ">>"):
+            if i + 1 < len(tokens) and tokens[i + 1].lower().endswith(".md"):
+                found.append((tokens[i + 1], tok))
+        else:
+            cmd.append(tok)
+    for pat, how in ((r"\b(?:Set-Content|Add-Content|Out-File)\b[^|;\n]*?[\s\"']([^\s\"'|;]+\.md)\b", "PowerShell write"),
+                     (r"open\(\s*[rRfF]?[\"']([^\"']+\.md)[\"']\s*,\s*[\"'][wa]", "open() for writing"),
+                     (r">>?\s*[\"']?([^\s\"'|;&<>]+\.md)\b", "redirect")):
+        found += [(m, how) for m in re.findall(pat, command, re.I)]
+    return found
+
+
+def shell_doc_write(event, tool_input, root, cwd):
+    command = str(tool_input.get("command", ""))
+    if ".md" not in command.lower():
+        return
+    evidence = norm(os.environ.get("CLAUDE_PLUGIN_OPTION_EVIDENCE_DIR") or "evidence").strip("./")
+    bases = [Path(cwd), Path(root)]  # plus every folder the command changes into
+    for d in re.findall(r"\bcd\s+[\"']?([^\s\"';&|]+)", command):
+        bases += [Path(d)] if os.path.isabs(d) else [Path(cwd) / d, Path(root) / d]
+    for target, how in md_targets(command):
+        t = norm(target)
+        if (evidence and f"{evidence}/" in t) or "/tmp/" in t or "/temp/" in t or "scratch" in t:
+            continue
+        for base in bases:
+            p = Path(target) if os.path.isabs(target) else Path(base) / target
+            if p.is_file() and p.stat().st_size > 0:
+                say(event, f"game-studio: command refused. It would change the existing doc {t} from the shell "
+                    f"({how}). Docs, plans and logs are edited with the Edit tool only, so a failed write never "
+                    "empties one and every change is a visible diff. Status and tasks go in the ledger.", True)
+
+
+def main():
+    try:
+        data = json.loads(sys.stdin.read() or "{}")
+    except ValueError:
+        return
+    root = Path(os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd") or os.getcwd())
+    if not (root / ".claude" / "game-studio").is_dir():
+        return
+    event = data.get("hook_event_name") or "PreToolUse"
+    tool, tool_input = data.get("tool_name", ""), data.get("tool_input") or {}
+    if tool in ("Agent", "Task"):
+        if not data.get("agent_id"):
+            launch(event, tool_input, root)
+    elif event == "PreToolUse" and tool in ("Write", "Edit", "MultiEdit"):
+        queue_doc_growth(event, tool, tool_input, root)
+    elif event == "PreToolUse" and tool in ("Bash", "PowerShell"):
+        shell_doc_write(event, tool_input, root, data.get("cwd") or root)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except SystemExit:
+        raise
+    except Exception:  # a broken gate must never stop the studio
+        sys.exit(0)
