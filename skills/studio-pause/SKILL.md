@@ -23,6 +23,8 @@ Coordinator only. Follows section 12 of the `game-studio` skill
    - <stream/task> - <role> - checkpoint: <evidence folder>/handoff.txt - state: <one line> - files mid-edit: <paths or none>
    ```
 
+   Put each paused task back with `requeue ID --note "checkpoint: <evidence folder>/handoff.txt"`,
+   then run the ledger `snapshot` (a local commit; it never pushes) so the paused state is in git.
 4. Stop the background shells and monitors you started. Close only tools you launched, and only
    after checking there is no unsaved work. Never kill processes you did not start.
 5. If a knowledge base is configured, brief a knowledge-keeper worker to update its status page.

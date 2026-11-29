@@ -30,6 +30,6 @@ Coordinator (or `game-studio:coordinator-helper`). Follows section 15 of the `ga
    calls, and name start points (files, functions, line anchors).
 6. Add the role-specific lines from the template. In Claude, launch with the Agent tool using
    `subagent_type: "game-studio:<role>"`. In Codex, use `collaboration.spawn_agent` with `task_name`,
-   `message`, the mapped `model`, and `fork_turns: "none"` for a fresh worker. Record the launch in the queue doc.
+   `message`, the mapped `model`, and `fork_turns: "none"` for a fresh worker. Set the LEDGER line (the command printed at session start, the task ID and its scope row) and mark the task running: `start ID --owner <role> --evidence <folder>`.
 
 Return the brief text (or launch it, if asked to).

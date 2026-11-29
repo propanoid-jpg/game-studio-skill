@@ -12,6 +12,7 @@ CHUNK MODEL: <runtime-valid model>; complexity: <light | medium | complex | hard
 VALIDATION HANDOFF: <focused checks retained; exact routine checks and next fresh cheaper-tier owner after design settles>
 BUDGET: about <80> tool calls, then hand off PARTIAL with a resume point; image reads <12>, boards first
 SKILL DIR: <skill_dir>
+LEDGER: python <skill_dir>/../../scripts/ledger.py (run from the project root); your task <id> on scope row <key>
 ROLE: <Feature/system worker | Art owner | Prep worker | Integration/validation worker |
        QA/test-health worker | Game designer | Balance worker | Visual polish/review worker | Knowledge keeper |
        Release manager>  (definitions: <skill_dir>/references/roles.md)
@@ -64,7 +65,8 @@ HANDOFF
 - Write <evidence folder>/handoff.txt using <skill_dir>/templates/handoff.md.
 - Next owner after you: <e.g. integration worker runs sweeps X, Y>.
 - Vault: <pages for a knowledge-keeper update brief | "none: no decision or system fact introduced">. Report any vault gap as a finding; never file a routine lookup to the vault yourself.
-- Return a concise report: status, files, decisions, numbers, test counts, image paths, findings.
+- Findings: record each gap you did not fix with `LEDGER finding "<what>" --row <key> --sev <S0-S3> --evidence <path>`; never label one out of scope or for later.
+- Return a concise report: status, files, decisions, numbers, test counts, image paths, finding IDs.
 ```
 
 ## Role-specific additions

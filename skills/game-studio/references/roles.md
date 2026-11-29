@@ -23,7 +23,7 @@ In Claude, with the `game-studio` plugin installed, each worker role has an agen
 | QA/test-health worker | `qa` | sonnet | gpt-5.6-terra |
 | Game designer | `designer` | fable | gpt-6-astra |
 | Balance worker | `balance` | opus | gpt-6.1-sol |
-| Visual polish/review worker | `visual-review` | opus | gpt-6.1-sol |
+| Visual polish/review worker | `visual-review` | sonnet | gpt-5.6-terra |
 | Knowledge keeper | `knowledge-keeper` | haiku | gpt-6-luna |
 | Release manager | `release-manager` | sonnet | gpt-5.6-terra |
 | Surveyor (mechanical read-only work) | `surveyor` | haiku | gpt-6-luna |
@@ -40,7 +40,7 @@ line the same way. Both generation roles share the single ComfyUI/GPU slot (SKIL
 
 ## Coordinator (the main session)
 
-**Responsibilities:** understand the user's direction; turn it into a queue in `<queue_doc>`; split
+**Responsibilities:** understand the user's direction; turn it into scope rows and tasks in the ledger; split
 work by file ownership; write self-contained briefs; review every handoff; route findings; record
 decisions; keep useful parallelism; keep exclusive-tool queues fed; own art promotion; talk to the user.
 
@@ -55,7 +55,7 @@ WebFetch, WebSearch, AskUserQuestion; no Write and no MCP tools. A hook warns (o
 **Allowed:** launching and messaging workers, reviewing, read-only checks, deciding without asking
 except protected design decisions and releases.
 
-**Owns (edits directly):** the queue doc (open work only), the decision log, its memory and
+**Owns (edits directly):** the ledger (through its command, `snapshot` included), the queue doc (user directions, PAUSED block, pending lists), the decision log, its memory and
 `project.md`. The project instruction file (on user direction) and status or knowledge-base pages
 are edited by workers it briefs.
 
@@ -208,7 +208,7 @@ tuning changes, **before/after tables** from recorded before-data (never an old 
 ## Visual polish/review worker
 
 **Responsibilities:** live-play readability: captures from ordinary gameplay cameras, readability of
-enemies, telegraphs, UI, lighting and landmarks; polish against locked criteria and polish lists;
+enemies, telegraphs, UI, lighting and landmarks; polish against locked criteria and ledger findings;
 manual review notes. Reviews as a player, not by metrics.
 
 **Outputs:** fixes in assigned presentation code/data, comparison evidence, findings for the art queue.

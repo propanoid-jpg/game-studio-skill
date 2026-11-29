@@ -29,10 +29,11 @@ RESULTS
 - Evidence pruned: yes/no; folder size <N>; kept: <handoff, criteria, references, boards, ...>.
 
 NOT DONE / LIMITS
-- <what is not verified or not claimed, honestly>
+- <what is not verified or not claimed, honestly. Anything here that is work still owed is also
+  either the PARTIAL resume point below or a ledger finding; prose alone loses it.>
 
-FOR THE COORDINATOR (outside my scope; not edited)
-1. [S0|S1|S2|S3] <area/owner>: <finding> - evidence: <path, seed, command, log line>.
+FINDINGS (gaps and defects I did not fix; each one is already in the ledger on its scope row)
+1. [S0|S1|S2|S3] ledger finding <id>, row <key>: <finding> - evidence: <path, seed, command, log line>.
 
 NEXT
 - Remaining validation: <exact checks/criteria/evidence; settled design or unresolved root cause>.

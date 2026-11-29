@@ -47,10 +47,10 @@ something needs re-running, that is a follow-up brief.
 
 ## Decide and record
 
-- [ ] Verdict: accept / accept with follow-ups / follow-up brief (same worker if running, else fresh).
-- [ ] `<queue_doc>`: accepted item deleted (open work only), follow-ups added as one line each; decisions in the decision log.
+- [ ] Verdict: accept / follow-up brief on the same task (same worker if running, else fresh).
+- [ ] Ledger: accepted task marked `done`; decisions in the decision log; `snapshot` taken after the batch.
 - [ ] Vault (when configured): any decision or system fact introduced, and any reported vault gap, is on the queue doc's "Vault pending" list for the next batched knowledge-keeper brief; decision log updated.
-- [ ] Each "For the coordinator" finding routed (S0 now; S1 next brief; S2/S3 polish list).
+- [ ] Every gap the handoff or the review names is a ledger finding on its scope row (S0 launched now); none dropped, parked or called out of scope. Only the user defers.
 - [ ] Finished worker cleaned up (shells, monitors, idle tools); every free slot filled with independent
       queue items; freed exclusive-tool slot refilled first; load and free disk checked; other
       running workers checked for stalls.

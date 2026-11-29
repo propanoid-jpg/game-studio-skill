@@ -1,0 +1,122 @@
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+LEDGER = str(Path(__file__).resolve().parents[1] / "scripts" / "ledger.py")
+GIT = shutil.which("git")
+
+
+class LedgerTests(unittest.TestCase):
+    def setUp(self):
+        self.project = tempfile.mkdtemp()
+        self.studio = Path(self.project, ".claude", "game-studio")
+        self.studio.mkdir(parents=True)
+        self.addCleanup(shutil.rmtree, self.project, ignore_errors=True)
+
+    def run_ledger(self, *args, ok=True):
+        r = subprocess.run([sys.executable, LEDGER, *args], cwd=self.project, capture_output=True, text=True)
+        if ok:
+            self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout + r.stderr
+
+    def test_row_is_done_only_when_every_task_and_finding_is_closed(self):
+        self.run_ledger("row", "add", "101", "Hub town")
+        self.run_ledger("row", "add", "102", "Boss")
+        self.assertIn("0/2 scope rows done (0.0%)", self.run_ledger("status"))  # no tasks proves nothing
+        self.run_ledger("add", "build hub", "--row", "101")
+        self.assertIn("1/2 scope rows done (50.0%)", self.run_ledger("done", "1"))
+        # A gap found later reopens the row: the percentage drops instead of the gap being lost.
+        out = self.run_ledger("finding", "well has no roof support", "--row", "101", "--sev", "S2")
+        self.assertIn("row is open", out)
+        self.assertIn("0/2 scope rows done", self.run_ledger("status"))
+        self.assertIn("101 | OPEN | 1 open tasks", self.run_ledger("row", "list", "--open"))
+        self.assertIn("well has no roof support", self.run_ledger("next"))
+        self.assertIn("1/2 scope rows done", self.run_ledger("done", "2"))
+
+    def test_only_the_user_can_defer_and_blocked_keeps_the_row_open(self):
+        self.run_ledger("row", "add", "101", "Hub town")
+        self.run_ledger("add", "build hub", "--row", "101")
+        self.assertIn("--user", self.run_ledger("defer", "1", ok=False))
+        self.assertIn("0/1 scope rows done", self.run_ledger("block", "1", "--note", "failed review three times"))
+        self.assertIn("1 blocked on the user", self.run_ledger("status"))
+        out = self.run_ledger("defer", "1", "--user", "2026-11-29: cut the hub from alpha")
+        self.assertIn("1/1 scope rows done", out)
+        self.assertIn("deferred by the user: 1", out)
+
+    def test_finding_without_a_row_is_counted_and_unknown_rows_are_refused(self):
+        self.assertIn("EMPTY, no scope rows yet. Migrate", self.run_ledger("status"))
+        self.run_ledger("row", "add", "1", "Other")
+        self.assertIn("WITHOUT a row", self.run_ledger("finding", "odd crash"))
+        self.assertIn("open findings: 1 (1 without a row)", self.run_ledger("status"))
+        self.assertIn("no scope row", self.run_ledger("move", "1", "--row", "nope", ok=False))
+        self.run_ledger("row", "add", "7", "Stability")
+        self.run_ledger("move", "1", "--row", "7")
+        self.assertIn("(0 without a row)", self.run_ledger("status"))
+
+    def test_import_and_restore_from_the_text_copy(self):
+        tsv = Path(self.project, "rows.tsv")
+        tsv.write_text("1\tIntro\tDONE\n2\tAct I\tOPEN\n3\tAct II\n", encoding="utf-8")
+        self.assertIn("1/3 scope rows done (33.3%)", self.run_ledger("row", "import", str(tsv)))
+        self.run_ledger("dump")
+        self.assertEqual((self.studio / ".gitignore").read_text().split()[0], "ledger.db*")
+        os.remove(self.studio / "ledger.db")
+        self.assertIn("1/3 scope rows done", self.run_ledger("status"))
+
+    def test_next_follows_dependencies_then_priority(self):
+        self.run_ledger("row", "add", "1", "Row")
+        self.run_ledger("add", "wire it in", "--row", "1")                          # 1, P2
+        self.run_ledger("add", "review it", "--row", "1", "--pri", "0", "--after", "1")  # 2 waits for 1
+        self.run_ledger("add", "urgent other", "--row", "1", "--pri", "1")         # 3
+        self.run_ledger("finding", "crash on load", "--row", "1", "--sev", "S0", "--pri", "3")  # 4
+        ids = [line.split(" | ")[0] for line in self.run_ledger("next").splitlines()]
+        self.assertEqual(ids, ["4", "3", "1"])  # S0 first, then priority; 2 is hidden while 1 is open
+        self.assertIn("(1 waiting on another task)", self.run_ledger("status"))
+        self.assertIn("waits for 1", self.run_ledger("list", "--row", "1"))
+        self.assertIn("already waits", self.run_ledger("dep", "1", "--after", "2", ok=False))
+        self.assertIn("no task 99", self.run_ledger("dep", "1", "--after", "99", ok=False))
+        self.run_ledger("done", "1")
+        self.assertEqual(self.run_ledger("next").splitlines()[1].split(" | ")[0], "2")  # P0, now free
+        self.run_ledger("pri", "3", "0")
+        self.run_ledger("dep", "3", "--after", "2")
+        self.assertIn("waits for nothing open", self.run_ledger("dep", "3", "--drop", "2"))
+
+    def test_parallel_writers_lose_nothing(self):
+        self.run_ledger("row", "add", "1", "Row")
+        procs = [subprocess.Popen([sys.executable, LEDGER, "finding", f"gap {i}", "--row", "1"], cwd=self.project,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) for i in range(12)]
+        for p in procs:
+            self.assertEqual(p.wait(), 0, p.stderr.read())
+            p.stderr.close()
+        self.assertIn("open findings: 12", self.run_ledger("status"))
+
+    @unittest.skipUnless(GIT, "git not available")
+    def test_snapshot_commits_locally_and_leaves_out_large_untracked_files(self):
+        self.assertIn("not a git repository", self.run_ledger("snapshot"))
+        for cmd in (["init", "-q"], ["config", "user.email", "t@example.invalid"], ["config", "user.name", "t"]):
+            subprocess.run([GIT, *cmd], cwd=self.project, check=True)
+        self.run_ledger("row", "add", "1", "Row")
+        Path(self.project, "plan.md").write_text("scope\n", encoding="utf-8")
+        for odd in ("]", "-4+closed@-5", "a b[1].txt"):  # names git would read as globs or options
+            Path(self.project, odd).write_text("x", encoding="utf-8")
+        with open(Path(self.project, "big.bin"), "wb") as f:
+            f.truncate(21 * 1024 * 1024)
+        out = self.run_ledger("snapshot")
+        self.assertIn("committed", out)
+        self.assertIn("left out (over 20 MB, untracked): big.bin", out)
+        tracked = subprocess.run([GIT, "ls-files"], cwd=self.project, capture_output=True, text=True).stdout.split()
+        self.assertIn("plan.md", tracked)
+        listing = subprocess.run([GIT, "ls-files", "-z"], cwd=self.project, capture_output=True, text=True).stdout.split("\0")
+        for odd in ("]", "-4+closed@-5", "a b[1].txt"):
+            self.assertIn(odd, listing)
+        self.assertIn(".claude/game-studio/ledger.sql", tracked)
+        self.assertNotIn("big.bin", tracked)
+        self.assertNotIn(".claude/game-studio/ledger.db", tracked)
+        self.assertIn("nothing to commit", self.run_ledger("snapshot"))
+
+
+if __name__ == "__main__":
+    unittest.main()

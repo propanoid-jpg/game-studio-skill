@@ -110,7 +110,7 @@ a missing vault with ad-hoc docs.
 - Reference set (`<quality_refs>`): <the accepted assets, areas and screens that define "good
   enough", per class (character, enemy, boss, area, hub, UI screen), plus style references. The
   studio's acceptance reviews judge against these; the user is not asked to review boards.>
-- Max workers (`<max_workers>`): <e.g. 18; below the runtime's concurrent-agent limit>
+- Max workers (`<max_workers>`): <e.g. 8; every worker return wakes the coordinator and re-reads its whole context, so more workers than it can review cost more than they deliver; always below the runtime's concurrent-agent limit>
 
 ## Opt-in policies (delete what you do not want)
 

@@ -18,14 +18,15 @@ Follows section 4 of the `game-studio` skill (`${CLAUDE_PLUGIN_ROOT}/skills/game
      evidence folder pruned to the disk budget;
    - judge art and UI as a player; a numeric pass alone never accepts, and visual work needs its
      independent acceptance review (skill, "Quality without the user") before the item closes.
-3. Verdict: accept, accept with routed follow-ups, or a follow-up brief (same worker if it is still
+3. Verdict: accept, or a follow-up brief on the same task (same worker if it is still
    running, otherwise a fresh one; reassess remaining chunk complexity and cite a concrete reason for any escalation).
    After two failed passes on the same item the next brief is a diagnosis, not a third pass.
    Once complex design is settled, route repeated validation to a fresh mid-tier worker; fixed named runs may use the cheapest. Preserve focused implementation checks and one quick gameplay review.
-4. Delete the accepted item from the queue doc (open work only) and add follow-ups as one line each;
-   record decisions in the decision log; add knowledge-base updates to the queue doc's "Vault pending" list if a vault is configured (one knowledge-keeper brief per milestone or about five lines; at once for a user decision). Route each "For the coordinator" finding (S0 now, S1 next brief, S2/S3 polish list).
+4. Mark the accepted task `done` in the ledger; check every gap the handoff or your review names
+   is a ledger finding on its scope row and add any that is missing (`finding --row`);
+   record decisions in the decision log; add knowledge-base updates to the queue doc's "Vault pending" list if a vault is configured (one knowledge-keeper brief per milestone or about five lines; at once for a user decision). Launch S0 findings now; the rest come up through `next`. Never drop, park or rule out a finding: only the user defers. Take a `snapshot` after the batch.
 5. Clean up the worker's background shells and monitors, then fill every free slot with independent
-   queue items, refilling a freed exclusive-tool slot first. Check the other running workers for
+   ledger tasks (`next`), refilling a freed exclusive-tool slot first. Check the other running workers for
    stalls (no new evidence for `<stall_minutes>`) and relaunch any that are stuck.
 
 Reply with a short verdict: status, what was checked, decisions, routed findings, next launch.

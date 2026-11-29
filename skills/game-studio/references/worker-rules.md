@@ -20,6 +20,16 @@ Paths, tools and numbers come from `project.md`.
 - Edit only files your brief assigns. Shared files: re-read, targeted edits only, never rewrite
   whole, never revert others' work. Keep every file building, parseable and validly encoded between
   edits.
+- Docs, plans and logs: edit with the Edit tool only, never with `sed`, a redirect or a script,
+  and never rewrite one whole. A script that must write a file writes a temporary file beside
+  it and renames it, so a failed write never leaves the target empty. No git command that
+  changes history or the tree (`commit`, `checkout`, `reset`, `stash`, `clean`, `push`) unless
+  your brief asks for it.
+- Findings are scope: a gap or defect you find and cannot fix inside your brief goes into the
+  ledger at once (`<LEDGER command from the brief> finding "<what>" --row <scope row> --sev
+  S0-S3 --evidence <path>`) and into the handoff. Never call one out of scope, minor or "for
+  later": only the user removes work from the scope. `finding` is the only ledger command you
+  run; marking work done, blocked or deferred is the coordinator's.
 - Exclusive tools: only a worker whose brief names "owner, slot X" drives that tool, and only on
   that slot. Edit only the source files your brief assigns. Never close a session you did not launch.
 - Engine runs: every run under `<timeout>`; isolated user-data dirs (absolute paths) in your
@@ -162,6 +172,6 @@ Follow SKILL.md "Route by current chunk complexity". Keep focused checks with co
 ## Handoff
 
 Write the handoff with `templates/handoff.md`: status, files, decisions, numbers, test counts, image
-paths, vault lookup and any vault gap, "For the coordinator" findings, next owner. Update docs only
+paths, vault lookup and any vault gap, the ledger findings you recorded, next owner. Update docs only
 where they have lasting value and the knowledge-base pages your brief names. Then return a concise
 report.

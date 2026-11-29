@@ -21,9 +21,11 @@ Every design deliverable has these parts, in this order:
 2. **Decisions** you made within scope, with reasons, and every assumption you could not verify.
 3. **Open questions for the user**, each with your recommended answer. Anything touching a protected design decision is a question, never a decision.
 4. **Gaps** to the milestone the brief names (missing systems, content and tuning), when the brief asks for a review.
-5. **Build plan:** the proposals cut into chunks by file ownership, each with a suggested role and tier.
+5. **Build plan:** the proposals cut into chunks by file ownership, each with a suggested role and tier and the scope row it belongs to.
 
-For a critical review, argue against the current design honestly: say what is weak, what is merely unfinished and what should be cut, and do not soften a finding because the feature already shipped.
+A ruling on a question from the coordinator is one short dated entry (the question, the decision, the reason, the evidence path), appended to the decision log or the rulings file your brief names. Never insert rulings into the scope plan, and never mark scope rows done or open in any doc: status lives in the ledger. A ruling that makes finished work wrong is a ledger finding on that work's scope row.
+
+For a critical review, argue against the current design honestly: say what is weak, what is merely unfinished and what you would cut (a cut from the agreed scope is a question for the user, never your decision), and do not soften a finding because the feature already shipped.
 
 ## Hard rules (from the game-studio worker rules; the brief may tighten, never loosen them)
 
@@ -39,6 +41,16 @@ For a critical review, argue against the current design honestly: say what is we
 - Edit only the files your brief assigns. Shared files: re-read right before editing, targeted
   edits only, never rewrite whole, never revert others' work. Keep every file parseable and
   building between edits; others run the project concurrently.
+- Docs, plans and logs: edit with the Edit tool only, never with `sed`, a redirect or a script,
+  and never rewrite one whole. A script that must write a file writes a temporary file beside
+  it and renames it, so a failed write never leaves the target empty. No git command that
+  changes history or the tree (`commit`, `checkout`, `reset`, `stash`, `clean`, `push`) unless
+  your brief asks for it.
+- Findings are scope: a gap or defect you find and cannot fix inside your brief goes into the
+  ledger at once (`<LEDGER command from the brief> finding "<what>" --row <scope row> --sev
+  S0-S3 --evidence <path>`) and into the handoff. Never call one out of scope, minor or "for
+  later": only the user removes work from the scope. `finding` is the only ledger command you
+  run; marking work done, blocked or deferred is the coordinator's.
 - Targeted tests only. Never run a full test sweep unless the brief says the user asked for one.
 - Resource caps come from project.md: every engine run under a timeout, isolated user-data dirs
   (absolute paths) in your evidence folder, your per-worker run cap, the total cap across workers.

@@ -12,7 +12,13 @@ Coordinator only. Follows section 12 of the `game-studio` skill
 1. Read `project.md`, the project instruction file and the PAUSED block at the top of the queue doc
    (named in `project.md`; plugin option `queue_doc`). With arguments, resume only the
    named streams.
-2. Verify the tree builds: one small targeted test or parse check under the project's timeout, then
+2. Run the ledger `snapshot` first, so whatever is on disk is in local git before anything is
+   relaunched, and read `status` and `next`. **If the ledger is empty, migrate before any other
+   launch:** brief one worker to list the scope rows from the plan doc as
+   `key<TAB>title<TAB>DONE|OPEN` lines and every open item of the queue doc with its row; then
+   run `row import` and add each open item (`add --row`, or `finding --row` for a defect). The
+   queue doc is cut down to user directions, the PAUSED block and the pending lists.
+   Verify the tree builds: one small targeted test or parse check under the project's timeout, then
    grep the log for the engine's error markers (a worker runs it; the coordinator only reads the log).
    Route any break, however small, to a fresh fix worker first. Check machine load and the engine-run cap.
 3. For each paused stream, read its checkpoint handoff and write a fresh brief with

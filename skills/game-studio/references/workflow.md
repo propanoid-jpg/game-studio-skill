@@ -10,8 +10,10 @@ content, UI, art and tuning at any stage. Paths and tools come from `project.md`
 2. Check the knowledge base (if any) for current state, owners and past decisions.
 3. If the direction needs a design decision nobody has made (a mechanic, rule, curve, economy or
    endgame question), brief a `designer` first and build from its accepted doc.
-4. Break the direction into tasks that own disjoint files. For a large programme write one plan doc
-   with numbered decisions and phases; reuse existing plan docs.
+4. Break the direction into scope rows and tasks that own disjoint files, in the ledger
+   (SKILL.md "The ledger"). For a large programme write one plan doc with the scope and design;
+   reuse existing plan docs. Status, rulings and progress never go into the plan doc: status is
+   the ledger, rulings are short dated entries in the decision log.
 5. Order: data and logic before presentation; prep before exclusive-tool work; that work before its
    integration sweep. Pull non-exclusive parts of later phases forward.
 6. Launch as many parallel workers as the caps allow; one owner per exclusive-tool slot.
@@ -76,7 +78,7 @@ obsolete compatibility paths in the system you change (not unrelated ones).
    reference set and its concept (SKILL.md "Quality without the user"); the builder's verdict
    does not count and the user is not asked.
 7. **Coordinator promotion:** only after a PASS; run the project's acceptance checklist; record
-   accepted, needs-iteration with the reviewer's defects, or below bar after the pass cap.
+   accepted, needs-iteration with the reviewer's defects, or blocked in the ledger after the pass cap (its row stays open).
 
 **Generation branch** (local pipelines; replaces steps 2–3 for generated batches, then joins
 at step 4): the prep worker's locked criteria gate generated output exactly like sketches —
@@ -111,4 +113,5 @@ output that has not been compared against them is a draft.
 - Changed code builds/parses; affected scenes/levels load; targeted tests pass; logs grep clean.
 - Visual changes: locked criteria pass on final captures at every resolution, plus a written manual
   review as a player.
-- Owning docs updated; handoff written; out-of-scope findings listed.
+- Owning docs updated; handoff written; every gap you found and did not fix recorded as a ledger
+  finding on its scope row.

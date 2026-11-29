@@ -19,11 +19,21 @@ done
 # The queue doc is read and edited all session: flag it when it has turned into a log.
 if [ -n "$queue" ] && [ -f "$root/$queue" ]; then
   qsize=$(wc -c < "$root/$queue" | tr -dc '0-9')
-  [ "${qsize:-0}" -gt 30720 ] && echo "game-studio: $queue is $((qsize / 1024)) KB. It holds open work only, one line per item: brief a coordinator-helper to archive finished and stale lines and cut it under 30 KB."
+  [ "${qsize:-0}" -gt 30720 ] && echo "game-studio: $queue is $((qsize / 1024)) KB. It holds user directions, the PAUSED block and the pending lists only; tasks live in the ledger. Brief a coordinator-helper to move open items into the ledger, archive the rest and cut it under 30 KB."
 fi
-echo "game-studio: before planning or delegating, read $found (top of the queue first: pauses, urgent items, latest user directions)."
+echo "game-studio: before planning or delegating, read $found (top of the queue doc first: pauses, latest user directions)."
+# Tasks, findings and scope rows live in the ledger: give its absolute command, for briefs too.
+here=$(cd "$(dirname "$0")" && pwd)
+command -v cygpath >/dev/null 2>&1 && here=$(cygpath -m "$here")  # a path PowerShell accepts too
+py=""
+for c in python python3 py; do "$c" -c "" >/dev/null 2>&1 && { py=$c; break; }; done  # skips the Windows store stub
+if [ -n "$py" ] && [ -d "$root/.claude/game-studio" ]; then
+  echo "game-studio: LEDGER command = $py \"$here/ledger.py\" (run it from the project; put this line in every brief). Tasks, findings and scope rows live there, not in the queue doc; the percentage comes from its status line only."
+  (cd "$root" && "$py" "$here/ledger.py" status 2>/dev/null)
+fi
+"$here/git-due.sh" "$root"
 # After a compaction the session is long: suggest a fresh one at the next quiet point.
 case "$input" in *'"compact"'*)
-  echo "game-studio: this session was compacted. Your memory of what ran is no longer reliable: before any launch, reconcile the queue doc with the workers actually running and check the item is not already done or live; keep the CHUNK MODEL line on every brief. Check the queue doc and decision log are current; at the next quiet point (goal done, or no workers running) tell the user once to start a fresh session with /game-studio:studio-resume; do not wait for a second compaction." ;;
+  echo "game-studio: this session was compacted. Your memory of what ran is no longer reliable: before any launch, reconcile the ledger (list --status running) with the workers actually running and check the item is not already done or live; keep the CHUNK MODEL line on every brief. Check the ledger, queue doc and decision log are current; at the next quiet point (goal done, or no workers running) tell the user once to start a fresh session with /game-studio:studio-resume; do not wait for a second compaction." ;;
 esac
 exit 0

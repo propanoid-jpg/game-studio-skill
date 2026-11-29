@@ -61,5 +61,5 @@ approval. Commands, presets and output paths come from `project.md`.
 
 - [ ] A release status doc: deliverables with sizes and hashes, validation actually performed, what
       is NOT claimed, save behaviour, rebuild command, log paths.
-- [ ] Coordinator reviews, records acceptance in `<queue_doc>` and updates the knowledge base.
+- [ ] Coordinator reviews, records acceptance in the ledger and the decision log and updates the knowledge base.
 - No publishing, uploading or signing unless the user asks.

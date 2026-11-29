@@ -35,6 +35,16 @@ or a documented blocker remains, and name the next owner for any sweep, art or b
 - Edit only the files your brief assigns. Shared files: re-read right before editing, targeted
   edits only, never rewrite whole, never revert others' work. Keep every file parseable and
   building between edits; others run the project concurrently.
+- Docs, plans and logs: edit with the Edit tool only, never with `sed`, a redirect or a script,
+  and never rewrite one whole. A script that must write a file writes a temporary file beside
+  it and renames it, so a failed write never leaves the target empty. No git command that
+  changes history or the tree (`commit`, `checkout`, `reset`, `stash`, `clean`, `push`) unless
+  your brief asks for it.
+- Findings are scope: a gap or defect you find and cannot fix inside your brief goes into the
+  ledger at once (`<LEDGER command from the brief> finding "<what>" --row <scope row> --sev
+  S0-S3 --evidence <path>`) and into the handoff. Never call one out of scope, minor or "for
+  later": only the user removes work from the scope. `finding` is the only ledger command you
+  run; marking work done, blocked or deferred is the coordinator's.
 - Targeted tests only. Never run a full test sweep unless the brief says the user asked for one.
 - Resource caps come from project.md: every engine run under a timeout, isolated user-data dirs
   (absolute paths) in your evidence folder, your per-worker run cap, the total cap across workers.

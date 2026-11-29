@@ -99,10 +99,10 @@ caps in `worker-rules.md`. Commands come from `project.md`.
 
 | Severity | Examples | Action |
 |---|---|---|
-| S0 blocker | parse/build error, crash, hang, save or data loss, generator error without fallback | top of `<queue_doc>`; fix worker now; message affected running workers |
-| S1 major | feature broken, progression blocked, real test failure, visual regression failing locked criteria | owner's next brief (or a new worker now if the owner is idle) |
-| S2 moderate | balance deviation, readability issue, comparison near-miss, over-long test | polish list or balance/polish queue |
-| S3 minor | cosmetic, doc drift, nice-to-have | polish list or knowledge keeper |
+| S0 blocker | parse/build error, crash, hang, save or data loss, generator error without fallback | ledger finding; fix worker now; message affected running workers |
+| S1 major | feature broken, progression blocked, real test failure, visual regression failing locked criteria | ledger finding on its scope row; owner's next brief (or a new worker now if the owner is idle) |
+| S2 moderate | balance deviation, readability issue, comparison near-miss, over-long test | ledger finding on its scope row; launched from `next` |
+| S3 minor | cosmetic, doc drift, nice-to-have | ledger finding on its scope row; launched from `next` |
 
 Every routed finding carries evidence: path, seed, command, log line or probe.
 

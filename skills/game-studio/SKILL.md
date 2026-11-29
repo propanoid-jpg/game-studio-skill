@@ -26,7 +26,7 @@ clone (`~/.claude/plugins/marketplaces/game-studio/skills/game-studio/`), which
 **Plugin install.** When this skill is installed as the `game-studio` plugin:
 
 - The main session runs as the `game-studio:coordinator` agent (plugin setting `agent`): it can
-  launch and message workers, read, run read-only shell checks and edit only the queue doc, the
+  launch and message workers, read, run read-only shell checks and the ledger command, and edit only the queue doc, the
   decision log, its memory and `project.md`. It has no Write or MCP tools. Opt out with your own
   `agent` setting (see the plugin README).
 - In Claude, launch workers as the role agents `game-studio:<role>` (`feature-dev`, `ui-dev`, `art-owner`,
@@ -46,7 +46,8 @@ clone (`~/.claude/plugins/marketplaces/game-studio/skills/game-studio/`), which
   reminder when a worker reports back, a session-start pointer to `project.md`
   and the queue doc (with a warning when the queue doc or the instruction file has grown), a
   reminder when a launch above the role default has no CHUNK MODEL reason, a warning on
-  recursive deletes, and a delegation check that warns when the main session (never a worker)
+  recursive deletes, a commit reminder when the tree has uncommitted work and the last local
+  commit is over an hour old (session start and every worker return), and a delegation check that warns when the main session (never a worker)
   writes any other file or calls a write-like MCP tool. Only the delegation check can block, and
   only with `enforce_delegation: block`.
 
@@ -76,8 +77,8 @@ resource checks, read [references/codex.md](references/codex.md). In Codex, pref
 
 ## 1. Start of a session or workstream
 
-1. Read `project.md`, the project's instruction file and the task queue (`<queue_doc>`): pauses,
-   urgent items, latest user directions.
+1. Read `project.md`, the project's instruction file, the top of `<queue_doc>` (pauses, latest
+   user directions) and the ledger (`status`, `next`): the tasks, findings and scope rows.
 2. If a vault is configured, query it first (its `wiki/index.md`, then the relevant
    pages) before grepping raw docs for any knowledge question; if no vault is
    configured, the first task for knowledge work is `/game-studio:studio-setup-wiki`.
@@ -101,7 +102,7 @@ Full definitions in `references/roles.md`.
 | QA/test-health worker | Suite sweep (only when asked); fixes stale tests; routes bugs | parallel | mid |
 | Game designer | Design decisions and docs: mechanics, progression, economy, endgame, encounter rules, design critiques | parallel | top |
 | Balance worker | Reusable probes; before/after tables against the designer's targets | parallel | strongest |
-| Visual polish/review worker | Live-play readability against locked criteria | parallel | strongest |
+| Visual polish/review worker | Live-play readability against locked criteria | parallel | mid (strongest to re-review a failed or disputed item) |
 | Knowledge keeper | Vault sync, compile and lint; owns the vault | parallel | cheapest |
 | Release manager | Packages a release, ONLY on explicit user approval | one | mid |
 | Surveyor | Read-only inventories, grep audits, log summaries | parallel | cheapest |
@@ -187,8 +188,12 @@ corpus integration, or `model: "gpt-6-luna"` for an exact named-test run. Claude
   coordinator's memory: paths, decisions, limits and prior evidence go in the brief.
 - **Workers never talk to the user and never launch sub-workers.** They decide within scope and
   record decisions in the handoff.
-- **Out-of-scope findings** go in the handoff under "For the coordinator" with evidence (path, seed,
-  log line, probe). Workers do not fix other owners' files; the coordinator routes each finding.
+- **Findings are scope.** A gap or defect a worker finds and cannot fix inside its brief is
+  recorded in the ledger at once (`finding "<what>" --row <scope row> --sev S0-S3 --evidence
+  <path>`) and named in the handoff. It keeps its scope row open, and reopens a done row, until
+  it is closed. Nobody but the user rules a finding out of scope or postpones it: no polish
+  list, no "later", no "below bar" parking. Workers do not fix other owners' files; the
+  coordinator turns each finding into a launch.
 - **The coordinator may message a running worker** with corrections, a tighter cap or a stop. That is
   a brief amendment, never consent for anything outside the rules or the user's protections.
 - **Design decisions belong to the designer or the user.** A change to how the game plays (a
@@ -209,35 +214,36 @@ corpus integration, or `model: "gpt-6-luna"` for an exact named-test run. Claude
   is stalled: stop it and relaunch fresh from its checkpoint; do not nurse it or wait for the user
   to notice.
 - **Before any relaunch or rebuild**, confirm the previous worker has ended (its final
-  notification, or your TaskStop) and Grep the queue and Glob for its handoff or promoted output.
+  notification, or your TaskStop), check its ledger task and Glob for its handoff or promoted output.
   After a compaction do this for every launch: your memory of what ran is no longer reliable.
 
 ## 4. The coordinator loop (every handoff)
 
 1. **Review** with `templates/review-checklist.md`: open the key images yourself, check claims against
    logs, grep logs for errors, confirm scope was respected and nothing was loosened.
-2. **Decide:** accept, accept with routed follow-ups, or send a follow-up brief (same worker if
-   still running, else fresh). Never accept on a numeric pass alone.
+2. **Decide:** accept, or send a follow-up brief on the same task (same worker if
+   still running, else fresh). Gaps that remain are ledger findings, not "follow-ups". Never accept on a numeric pass alone.
    **Pass cap:** when the same item has failed review twice, the third chunk is a diagnosis, not
    another pass. It names the cause as one of: model capability (escalate one tier), a missing
    asset or tool (build that first), a bad gate or capture (fix the criteria or the capture), or
    a brief that is too large (split it). Only then does a build pass run again. If that pass
-   fails too, park the item: keep its best version in the game, move its line to the queue doc's
-   "Below bar" list with the defects and the diagnosis, and carry on with the milestone. A parked
-   item is never called done; the user hears about it in plain words at the next report.
-3. **Record:** delete the accepted item from `<queue_doc>` (the queue holds open work only, one
-   line per item; the handoff is the record) and add its follow-ups as new lines; decisions go in the
-   decision log. Make all of a review's queue changes in one Edit, and Grep the queue section you
-   need instead of re-reading the doc. A decision or system fact the handoff introduces, or a vault
+   fails too, block the task in the ledger (`block ID --note` with the defects and the
+   diagnosis), keep its best version in the game and carry on with the milestone. A blocked
+   task keeps its scope row open and is never called done; the user hears about it in plain
+   words at the next report and decides: another approach, or `defer`.
+3. **Record:** mark the accepted task `done` in the ledger (the handoff is the record) and add
+   every remaining gap as a finding on its row; decisions go in the
+   decision log. Take a `snapshot` (local git commit) after every accepted batch, at least
+   hourly. A decision or system fact the handoff introduces, or a vault
    gap it reports, becomes a line under the queue doc's "Vault pending" list; one knowledge-keeper
    brief clears the list at each milestone or when it reaches about five lines (at once for a user
    decision or correction).
-4. **Route findings:** urgent defects to the top of the queue and a brief now; the rest to the
-   owner's next brief or a polish list.
+4. **Route findings:** S0 gets a brief now; every other finding is a queued ledger task on
+   its scope row and is launched like any other. None is dropped, parked or called out of scope.
 5. **Clean up:** stop the finished worker's background shells and monitors, and close idle tools it
    launched (after checking there is no unsaved work). Never close what you did not start. Confirm
    the worker pruned its evidence folder to the disk budget.
-6. **Fill every free slot now**, not just one: launch all queue items that do not depend on a
+6. **Fill every free slot now**, not just one: launch all ledger tasks (`next`) that do not depend on a
    running worker, up to the caps (not while paused or when the user said to hold launches). Refill a freed exclusive-tool slot first. A task waiting for
    a busy tool or slot never holds back the other launches.
 
@@ -251,8 +257,9 @@ the best already-shipped peer of the same class. The studio holds that bar itsel
 
 - **Independent acceptance review.** A builder never accepts its own visual work, and the
   coordinator's glance is a sanity check, not the gate. An art, area or UI item is accepted only
-  after a fresh `visual-review` worker (strongest tier; one brief per batch of up to about six
-  items of one class) has judged it. That brief carries the item, the reference set and the
+  after a fresh `visual-review` worker (mid tier; one brief per batch of up to about six
+  items of one class, never one worker per item; the strongest tier only to re-review an item
+  that failed or whose verdict is disputed) has judged it. That brief carries the item, the reference set and the
   concept, and not the builder's verdict. The reviewer puts the item next to its reference at
   native resolution (a sharp close-up and an ordinary gameplay view, never an upscaled crop),
   proves the subject is in frame at the stated distance, and returns PASS or FAIL per item with
@@ -265,13 +272,42 @@ the best already-shipped peer of the same class. The studio holds that bar itsel
   or hub against its accepted peer in the reference set.
 - **No closing on a failure.** A scope row never closes on a PARTIAL handoff or with locked
   criteria failing. If the criteria are wrong, version them (`workflow.md`, visual workflow); if
-  the item is still below the bar after the pass cap, it goes on the "Below bar" list (section
-  4, step 2). A milestone report says: done, or done except these named items.
+  the item is still below the bar after the pass cap, its task is blocked in the ledger (section
+  4, step 2) and its row stays open. A milestone report says: done, or done except these named items.
 
-The coordinator keeps `<queue_doc>` as the single queue: what runs, who owns it, where evidence is.
-A launch changes its item's line to a short running tag (worker, evidence folder), never a new
-line or a note. Keep the doc under about 200 lines and 30 KB; brief a helper to archive it when
-it grows.
+### The ledger
+
+Tasks, findings and scope rows live in one local SQLite database, `.claude/game-studio/ledger.db`,
+driven by `python <plugin>/scripts/ledger.py` (the absolute command is printed at session start;
+in a brief it is `<skill_dir>/../../scripts/ledger.py`, run from the project). It is the single
+queue: what is open, what runs, who owns it, where the evidence is.
+
+| Command | Use |
+|---|---|
+| `row add KEY TITLE`, `row import FILE`, `row list [--open]` | the scope: one row per scope item (`import`: `key<TAB>title[<TAB>DONE]` per line) |
+| `add TITLE --row KEY [--pri 0-3] [--after IDS]` | a task on a scope row; priority 0 is first, 2 the default; `--after 12,15` makes it wait for those tasks |
+| `finding TITLE --row KEY --sev S0-S3 --evidence PATH` | a gap or defect; workers run this themselves (same `--pri`, `--after`) |
+| `pri ID 0-3`, `dep ID --after IDS`, `dep ID --drop IDS` | change a priority; add or remove a dependency (loops are refused) |
+| `next [N]`, `list [--row KEY] [--status S]` | what to launch: only tasks with nothing open to wait for, S0 first, then priority, then the rows closest to done; what is open |
+| `start ID --owner ROLE --evidence FOLDER`, `done ID`, `requeue ID` | launch, accept, put back |
+| `block ID --note REASON` | cannot move without the user; the row stays open |
+| `defer ID --user "WORDS, DATE"` | removed from this scope, on the user's own words only |
+| `status` | the one progress line; quote it, never count by hand |
+| `snapshot` | write the text copy `ledger.sql` and commit the whole tree locally; never pushes |
+
+- Order is data, not memory: give every task its priority, and record "B needs A" as a
+  dependency when the task is added, so `next` is the launch order. Priorities come from the
+  user's direction; when the user re-orders work, change `pri`, do not keep it in your head.
+- A scope row is DONE only when it has tasks and every one is done or deferred by the user. A
+  new finding on a done row reopens it and the percentage drops; that is the honest number.
+- `<queue_doc>` holds only dated user directions, the PAUSED block and the "Design pending" and
+  "Vault pending" lists. No task, status or percentage is written there or in a plan doc.
+- Plan docs hold scope and design. Rulings go to the decision log as short dated entries, and
+  nobody rewrites a doc whole or edits one with a script (section 9).
+- **Git:** the project is a local git repository and the coordinator takes a `snapshot` at
+  resume, at pause, after every accepted batch and at least hourly. A hook reminds it. The
+  database itself is git-ignored; the tracked copy is `ledger.sql`, and a missing database is
+  rebuilt from it.
 
 ## 5. Parallelism and exclusive tool slots
 
@@ -363,6 +399,9 @@ it grows.
 
 - Edit only files your brief assigns. In shared files: re-read right before editing, make
   targeted edits, never rewrite whole, never revert others' work.
+- Docs, plans and logs are edited with the Edit tool only, never with `sed`, a redirect or a
+  script. A script that must write a file writes a temporary file beside it and renames it,
+  so a failed write never leaves the target empty.
 - Keep every file building and valid between edits; others run the project concurrently. Add a
   complete function rather than leave one half-edited.
 - Grep every run log for the engine's error markers before trusting a round. A compile break from
@@ -402,15 +441,16 @@ it grows.
 | Fun-profile playtest | profile or moment-target milestones | visual polish / balance worker |
 
 Tests are deterministic (fixed seeds, fixed timestep, simulation time not wall clock). Findings are
-triaged S0-S3; S0 (build break, crash, hang, data loss) goes to the top of the queue with a worker now.
+triaged S0-S3 and recorded as ledger findings; S0 (build break, crash, hang, data loss) gets a worker now.
 
 ## 12. Pause and resume
 
 **Pause:** tell running workers to stop at a building state and write a partial handoff (done,
 half-done, files touched, next step); add a `PAUSED <date>` block at the top of `<queue_doc>` with
-each in-flight stream's evidence folder as a checkpoint; brief a knowledge-keeper vault update.
+each in-flight stream's evidence folder as a checkpoint; `requeue` their ledger tasks; brief a
+knowledge-keeper vault update; take a `snapshot`.
 
-**Resume:** have a worker verify the tree builds (one small suite, grep for errors); fix or route breaks; relaunch
+**Resume:** take a `snapshot` first; have a worker verify the tree builds (one small suite, grep for errors); fix or route breaks; relaunch
 every paused stream as a **fresh** worker whose brief points at its checkpoint and warns edits may be
 partial; clear each PAUSED line as it is relaunched or delivered.
 

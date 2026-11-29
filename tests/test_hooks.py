@@ -22,11 +22,11 @@ class HookTests(unittest.TestCase):
         self.project = tempfile.mkdtemp()
         os.makedirs(os.path.join(self.project, ".claude", "game-studio"))
         open(os.path.join(self.project, ".claude", "game-studio", "project.md"), "w").close()
-        self.addCleanup(shutil.rmtree, self.project)
+        self.addCleanup(shutil.rmtree, self.project, ignore_errors=True)
 
     def test_worker_return_fires_only_for_worker_reports_in_studio_projects(self):
         note = '{"prompt":"<task-notification><status>completed</status></task-notification>"}'
-        self.assertIn("fill EVERY free slot", run("worker-return.sh", note, CLAUDE_PROJECT_DIR=self.project))
+        self.assertIn("only the user defers", run("worker-return.sh", note, CLAUDE_PROJECT_DIR=self.project))
         self.assertEqual(run("worker-return.sh", '{"prompt":"status?"}', CLAUDE_PROJECT_DIR=self.project), "")
         self.assertEqual(run("worker-return.sh", '{"agent_id":"a","prompt":"task-notification"}', CLAUDE_PROJECT_DIR=self.project), "")
         self.assertEqual(run("worker-return.sh", note, CLAUDE_PROJECT_DIR=tempfile.gettempdir()), "")
@@ -68,14 +68,43 @@ class HookTests(unittest.TestCase):
         self.assertIn("no CHUNK MODEL reason", launch("feature-dev", "opus", "fix it"))
         self.assertIn("no CHUNK MODEL reason", launch("knowledge-keeper", "sonnet", "sync"))
         self.assertIn("no CHUNK MODEL reason", launch("prep", "fable", "plan"))
+        self.assertIn("no CHUNK MODEL reason", launch("visual-review", "opus", "review"))
         general = run("worker-review.sh", '{"tool_input":{"subagent_type":"general-purpose","model":"opus","prompt":"x"}}')
         self.assertNotIn("no CHUNK MODEL reason", general)
         for role, model, prompt in (("feature-dev", "opus", "CHUNK MODEL: opus; reason: unknown cause"),
-                                    ("feature-dev", "sonnet", "fix it"), ("art-owner", "opus", "build"),
+                                    ("feature-dev", "sonnet", "fix it"), ("art-owner", "opus", "build"), ("visual-review", "sonnet", "review"),
                                     ("designer", "fable", "design the endgame")):
             out = launch(role, model, prompt)
             self.assertIn("launched", out)
             self.assertNotIn("no CHUNK MODEL reason", out)
+
+    def test_session_start_prints_the_ledger_command_and_status(self):
+        out = run("session-start.sh", '{"source":"startup"}', CLAUDE_PROJECT_DIR=self.project)
+        self.assertIn("LEDGER command = py", out)
+        self.assertIn("ledger: EMPTY", out)
+
+    @unittest.skipUnless(shutil.which("git"), "git not available")
+    def test_commit_reminder_only_when_work_is_uncommitted_and_old(self):
+        note = '{"prompt":"<task-notification><status>completed</status></task-notification>"}'
+        self.assertIn("not a git repository", subprocess.run([BASH, str(ROOT / "scripts" / "git-due.sh"), self.project], capture_output=True, text=True).stdout)
+        git = lambda *a, **env: subprocess.run(["git", "-C", self.project, *a], check=True, capture_output=True,
+                                               env={**os.environ, **env})
+        git("init", "-q")
+        git("config", "user.email", "t@example.invalid")
+        git("config", "user.name", "t")
+        old = {"GIT_AUTHOR_DATE": "2020-01-01T00:00:00", "GIT_COMMITTER_DATE": "2020-01-01T00:00:00"}
+        git("add", "-A")
+        git("commit", "-q", "-m", "old", **old)
+        self.assertNotIn("uncommitted", run("worker-return.sh", note, CLAUDE_PROJECT_DIR=self.project))
+        open(os.path.join(self.project, "new.txt"), "w").close()
+        out = run("worker-return.sh", note, CLAUDE_PROJECT_DIR=self.project)
+        self.assertIn("uncommitted work and the last local commit is", out)
+        import json
+        json.loads(out)
+        git("add", "-A")
+        git("commit", "-q", "-m", "fresh")
+        open(os.path.join(self.project, "newer.txt"), "w").close()
+        self.assertNotIn("uncommitted", run("worker-return.sh", note, CLAUDE_PROJECT_DIR=self.project))
 
     def test_engine_cap_skips_console_launchers(self):
         self.assertIn('grep -vci -- "_console"', (ROOT / "scripts" / "engine-cap.sh").read_text(encoding="utf-8"))

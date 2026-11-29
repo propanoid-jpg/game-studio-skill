@@ -98,7 +98,7 @@ hooks/hooks.json, scripts/        hooks
 The plugin's `settings.json` sets `"agent": "game-studio:coordinator"`, so every session in a
 project with the plugin enabled runs as the coordinator. Its tools are limited to managing:
 Agent, SendMessage, TaskStop and Monitor for workers; Read, Glob and Grep for review; Bash and
-PowerShell for read-only checks (load, logs, `git status`); Edit only for the queue doc, the
+PowerShell for read-only checks (load, logs, `git status`) and the ledger command; Edit only for the queue doc, the
 decision log, its memory and `project.md`; Skill, WebFetch, WebSearch and AskUserQuestion. It has
 no Write, notebook or MCP tools (MCP tools cannot be split into read and write tools generically,
 so all are excluded). Everything else goes to a worker, however small; management questions
@@ -173,7 +173,7 @@ role agents in Codex. Never pass `haiku`, `sonnet` or `opus` as a Codex model.
 | `qa` | Test sweeps (only when the user asks), stale and flaky tests | sonnet |
 | `designer` | Game design decisions and docs: mechanics, progression, economy, endgame, design critiques | fable |
 | `balance` | Probes, tuning, before/after tables | opus |
-| `visual-review` | Live-play readability review and presentation polish | opus |
+| `visual-review` | Live-play readability review and presentation polish | sonnet |
 | `knowledge-keeper` | Vault setup, sync, compile and lint | haiku |
 | `release-manager` | Release checklist and packaging, only on user approval | sonnet |
 | `surveyor` | Read-only inventories, grep audits, log summaries | haiku |
@@ -198,15 +198,17 @@ Hooks are advisory and never block, except the delegation check when `enforce_de
   `max_engine_runs`. An empty process name or a cap of 0 turns it off. Also warns on a wasteful
   wait (a bare sleep over 270 s) and on a recursive delete outside the evidence folder.
 - **PostToolUse (Agent):** after the coordinator launches a `game-studio:*` or general-purpose
-  worker, reminds it to tag the queue line and fill the remaining free slots with independent queue
-  items, and flags a role agent launched above its default model with no CHUNK MODEL reason.
+  worker, reminds it to mark the task running in the ledger and fill the remaining free slots, and flags a role agent launched above its default model with no CHUNK MODEL reason.
 - **UserPromptSubmit:** when a background worker reports back to the main session, reminds the
-  coordinator to review the handoff with the checklist, clean up, refill every free slot and
-  relaunch stalled workers. Silent on typed prompts and outside studio projects. (A SubagentStop
+  coordinator to review the handoff, record the result and every finding in the ledger, refill
+  free slots and stay silent when nothing changed; adds a commit reminder when the tree has
+  uncommitted work and the last local commit is over an hour old. Silent on typed prompts and outside studio projects. (A SubagentStop
   hook is deliberately not used: its context goes to the finishing worker.)
 - **SessionStart:** if the project has `.claude/game-studio/project.md` (or
   `.claude/skills/game-studio/project.md`) or the queue doc, adds a one-line reminder to read them,
-  and warns when the queue doc passes 30 KB or the instruction file passes 10 KB.
+  and warns when the queue doc passes 30 KB or the instruction file passes 10 KB. Prints the
+  absolute ledger command and its status line, and a commit reminder when a snapshot is overdue
+  or the project is not a git repository.
   Silent in other projects.
 
 ### Options
@@ -254,7 +256,36 @@ ownership, writes one brief per task with `/game-studio:studio-brief`, launches 
 `game-studio:ui-dev` workers, and reviews each `handoff.txt` with `/game-studio:studio-review`
 before recording acceptance and launching the next task.
 
+## The ledger
+
+Tasks, findings and scope rows live in a local SQLite database, `.claude/game-studio/ledger.db`,
+driven by `scripts/ledger.py` (Python standard library only). A scope row is done only when
+every task and finding on it is done or deferred by the user, so the progress percentage is
+computed (`status`) and drops when a new gap is found. Tasks carry a priority (`--pri 0-3`) and
+dependencies (`--after IDS`); `next` lists only tasks with nothing open to wait for, in priority
+order. Workers record gaps themselves with
+`finding`; only `defer --user "<your words>"` takes work out of the scope. `snapshot` writes the
+tracked text copy `ledger.sql` and commits the whole tree locally (never a push; untracked files
+over 20 MB are left out and listed). To move an existing scope table in, write one
+`key<TAB>title<TAB>DONE|OPEN` line per row and run `row import FILE`. Run `python
+scripts/ledger.py -h` for the commands.
+
 ## Changelog
+
+- **1.9.0** (planning rethink after a session that lost its plan file and made little progress)
+  - Work ledger in SQLite (`scripts/ledger.py`): scope rows, tasks and findings, with task
+    priorities and dependencies; the percentage is computed, never typed. The queue doc keeps only user directions, the PAUSED block and
+    the pending lists; plan docs hold scope and design, and rulings go to the decision log.
+  - Findings are scope: a gap a worker finds is a ledger finding on its scope row and keeps the
+    row open. The "polish list", "accept with follow-ups" and "Below bar" parking are gone;
+    only the user defers work.
+  - Git: `ledger.py snapshot` (local commit) at resume, pause and after every accepted batch,
+    with a reminder hook when uncommitted work is over an hour old.
+  - Docs are edited with the Edit tool only; scripts that write a file write a temporary file
+    and rename it.
+  - Token use: no coordinator reply when nothing changed, acceptance reviews batched on the mid
+    tier (`visual-review` default is now `sonnet`; `opus` needs a CHUNK MODEL reason), and a
+    lower example worker cap.
 
 - **1.8.0** (game design on the top tier, from the Alpha 0.6 sessions)
   - New `designer` role, default `fable` (`gpt-6-astra` in Codex): mechanics, combat rules,

@@ -1,0 +1,376 @@
+#!/usr/bin/env python3
+"""game-studio work ledger: scope rows, tasks and findings in a local SQLite database.
+
+The database is <project>/.claude/game-studio/ledger.db (git-ignored); `dump` writes the
+tracked text copy ledger.sql beside it, and a missing database is rebuilt from that copy.
+A scope row is DONE only when it has tasks and every one is done or deferred by the user,
+so the percentage is counted here and never typed by hand.
+"""
+import argparse
+import os
+import sqlite3
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS rows (
+  key TEXT PRIMARY KEY, title TEXT NOT NULL, milestone TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS tasks (
+  id INTEGER PRIMARY KEY, row TEXT REFERENCES rows(key), title TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'task' CHECK (kind IN ('task','finding')),
+  sev TEXT NOT NULL DEFAULT '' CHECK (sev IN ('','S0','S1','S2','S3')),
+  status TEXT NOT NULL DEFAULT 'queued'
+    CHECK (status IN ('queued','running','done','blocked','deferred')),
+  owner TEXT NOT NULL DEFAULT '', evidence TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+  created TEXT NOT NULL, updated TEXT NOT NULL,
+  pri INTEGER NOT NULL DEFAULT 2 CHECK (pri BETWEEN 0 AND 3));
+CREATE TABLE IF NOT EXISTS deps (
+  task INTEGER NOT NULL REFERENCES tasks(id), needs INTEGER NOT NULL REFERENCES tasks(id),
+  PRIMARY KEY (task, needs), CHECK (task <> needs));
+"""
+# A task waits while any task it needs is not closed.
+WAITS = ("(SELECT group_concat(d.needs) FROM deps d JOIN tasks n ON n.id=d.needs"
+         " WHERE d.task=t.id AND n.status NOT IN ('done','deferred'))")
+CLOSED = "('done','deferred')"
+BIG = 20 * 1024 * 1024  # untracked files above this are left out of a snapshot
+
+
+def studio_dir(start=None):
+    env = os.environ.get("GAME_STUDIO_DIR")
+    if env:
+        return Path(env)
+    here = Path(start or os.getcwd()).resolve()
+    for d in (here, *here.parents):
+        if (d / ".claude" / "game-studio").is_dir():
+            return d / ".claude" / "game-studio"
+    sys.exit("ledger: no .claude/game-studio folder here or above; run from the project.")
+
+
+def write_atomic(path, text):
+    """Write beside the target and rename: a failed write never leaves a truncated file."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8", newline="\n")
+    os.replace(tmp, path)
+
+
+def connect(d):
+    db, sql = d / "ledger.db", d / "ledger.sql"
+    restore = not db.exists() and sql.exists()
+    con = sqlite3.connect(db, timeout=60, isolation_level=None)
+    con.execute("PRAGMA foreign_keys=ON")
+    if restore:
+        con.executescript(sql.read_text(encoding="utf-8"))
+    con.executescript(SCHEMA)
+    if "pri" not in [c[1] for c in con.execute("PRAGMA table_info(tasks)")]:  # ledger made by 1.9.0
+        con.execute("ALTER TABLE tasks ADD COLUMN pri INTEGER NOT NULL DEFAULT 2 CHECK (pri BETWEEN 0 AND 3)")
+    ignore = d / ".gitignore"
+    if not ignore.exists():
+        ignore.write_text("ledger.db*\n*.tmp\n", encoding="utf-8")
+    return con
+
+
+def now():
+    return time.strftime("%Y-%m-%d %H:%M")
+
+
+def write(con, sql, args=()):
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        cur = con.execute(sql, args)
+        con.execute("COMMIT")
+        return cur
+    except BaseException:
+        con.execute("ROLLBACK")
+        raise
+
+
+def need_row(con, key):
+    if key is not None and not con.execute("SELECT 1 FROM rows WHERE key=?", (key,)).fetchone():
+        sys.exit(f"ledger: no scope row '{key}' (see: row list).")
+
+
+def need_task(con, tid):
+    r = con.execute("SELECT id FROM tasks WHERE id=?", (tid,)).fetchone()
+    if not r:
+        sys.exit(f"ledger: no task {tid}.")
+
+
+def add_task(con, title, row, kind="task", sev="", evidence="", note="", status="queued", pri=2, after=""):
+    need_row(con, row)
+    needs = parse_ids(con, after)
+    t = now()
+    tid = write(con, "INSERT INTO tasks(row,title,kind,sev,status,evidence,note,created,updated,pri)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?)", (row, title, kind, sev, status, evidence, note, t, t, pri)).lastrowid
+    add_deps(con, tid, needs)
+    return tid
+
+
+def parse_ids(con, text):
+    try:
+        ids = [int(x) for x in text.replace(",", " ").split()]
+    except ValueError:
+        sys.exit("ledger: --after takes task IDs, e.g. --after 12,15")
+    for i in ids:
+        need_task(con, i)
+    return ids
+
+
+def add_deps(con, tid, needs):
+    """tid waits for every task in needs. A dependency that would close a loop is refused."""
+    for n in needs:
+        loop = n == tid or con.execute(
+            "WITH RECURSIVE up(id) AS (SELECT needs FROM deps WHERE task=? UNION SELECT d.needs FROM deps d"
+            " JOIN up ON d.task=up.id) SELECT 1 FROM up WHERE id=?", (n, tid)).fetchone()
+        if loop:
+            sys.exit(f"ledger: task {tid} cannot wait for {n}: {n} already waits for {tid}.")
+        write(con, "INSERT OR IGNORE INTO deps(task,needs) VALUES(?,?)", (tid, n))
+
+
+def set_status(con, tid, status, note="", owner=None, evidence=None):
+    need_task(con, tid)
+    sets, args = ["status=?", "updated=?"], [status, now()]
+    for col, val in (("owner", owner), ("evidence", evidence)):
+        if val:
+            sets.append(f"{col}=?")
+            args.append(val)
+    if note:
+        sets.append("note=trim(note || ' | ' || ?, ' |')")
+        args.append(note)
+    write(con, f"UPDATE tasks SET {', '.join(sets)} WHERE id=?", (*args, tid))
+
+
+def status_line(con):
+    total = con.execute("SELECT count(*) FROM rows").fetchone()[0]
+    done = con.execute(
+        "SELECT count(*) FROM rows r WHERE EXISTS (SELECT 1 FROM tasks t WHERE t.row=r.key)"
+        f" AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.row=r.key AND t.status NOT IN {CLOSED})"
+    ).fetchone()[0]
+    n = dict(con.execute("SELECT status, count(*) FROM tasks GROUP BY status").fetchall())
+    waiting = con.execute(f"SELECT count(*) FROM tasks t WHERE status='queued' AND {WAITS} IS NOT NULL").fetchone()[0]
+    findings, loose = con.execute(
+        f"SELECT count(*), coalesce(sum(row IS NULL),0) FROM tasks WHERE kind='finding' AND status NOT IN {CLOSED}"
+    ).fetchone()
+    if not total:
+        return ("ledger: EMPTY, no scope rows yet. Migrate before any launch: import the scope rows "
+                "(row import), then add every open item as a task or finding on its row.")
+    pct = f"{100 * done / total:.1f}%"
+    return (f"ledger: {done}/{total} scope rows done ({pct}) | tasks: {n.get('queued', 0)} queued "
+            f"({waiting} waiting on another task), "
+            f"{n.get('running', 0)} running, {n.get('blocked', 0)} blocked on the user | open findings: "
+            f"{findings} ({loose} without a row) | deferred by the user: {n.get('deferred', 0)}")
+
+
+def show(rows):
+    for r in rows:
+        print(" | ".join("" if v is None else str(v) for v in r))
+
+
+def dump(con, d):
+    con.execute("BEGIN")  # one consistent read, even while workers write
+    try:
+        text = "\n".join(con.iterdump()) + "\n"
+    finally:
+        con.execute("ROLLBACK")
+    write_atomic(d / "ledger.sql", text)
+
+
+def git(root, *args, stdin=None, check=False):
+    r = subprocess.run(["git", "--literal-pathspecs", "-C", str(root), *args], input=stdin, capture_output=True)
+    for _ in range(5):  # another git process holds the index: wait and retry
+        if r.returncode == 0 or b"index.lock" not in r.stderr:
+            break
+        time.sleep(2)
+        r = subprocess.run(["git", "--literal-pathspecs", "-C", str(root), *args], input=stdin, capture_output=True)
+    if check and r.returncode:
+        sys.exit(f"ledger: git {args[0]} failed, nothing committed: " + r.stderr.decode(errors="replace").strip()[:400])
+    return r
+
+
+def snapshot(con, d, message):
+    """Local commit of the whole tree. Never pushes, never checks out, resets or stashes."""
+    top = git(d, "rev-parse", "--show-toplevel")
+    if top.returncode:
+        print("ledger: not a git repository, nothing committed. Work here has no backup: "
+              "have a worker run git init.")
+        return
+    root = Path(top.stdout.decode().strip())
+    dump(con, d)
+    git(root, "add", "-u", check=True)
+    skipped, keep = [], []
+    for name in git(root, "ls-files", "-o", "--exclude-standard", "-z").stdout.split(b"\0"):
+        if not name:
+            continue
+        p = root / os.fsdecode(name)
+        (skipped if p.is_file() and p.stat().st_size > BIG else keep).append(name)
+    if keep:
+        git(root, "add", "--pathspec-from-file=-", "--pathspec-file-nul", stdin=b"\0".join(keep), check=True)
+    if git(root, "diff", "--cached", "--quiet").returncode == 0:
+        print("ledger: nothing to commit.")
+    else:
+        git(root, "commit", "-q", "-m", message or "Studio snapshot: " + status_line(con), check=True)
+        print("ledger: committed " + git(root, "log", "-1", "--format=%h %s").stdout.decode().strip()[:160])
+    for name in skipped[:20]:
+        print("  left out (over 20 MB, untracked): " + os.fsdecode(name))
+    if skipped:
+        print(f"  {len(skipped)} large untracked file(s) left out: add them to .gitignore or Git LFS.")
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="ledger.py", description=__doc__.split("\n")[0])
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("init", help="create the database")
+    sub.add_parser("status", help="one line: rows done, percentage, task counts")
+    # Workers run `finding` only; every other command is the coordinator's.
+    sub.add_parser("dump", help="write the tracked text copy ledger.sql")
+    s = sub.add_parser("snapshot", help="dump, then commit the whole tree locally (never pushes)")
+    s.add_argument("-m", "--message", default="")
+
+    s = sub.add_parser("row", help="scope rows: add | import | list")
+    s.add_argument("action", choices=["add", "import", "list"])
+    s.add_argument("args", nargs="*", help="add: KEY TITLE | import: FILE (key<TAB>title[<TAB>DONE]) | list")
+    s.add_argument("--milestone", default="")
+    s.add_argument("--open", action="store_true", help="list: open rows only")
+
+    s = sub.add_parser("add", help="add a task to a scope row")
+    s.add_argument("title")
+    s.add_argument("--row", required=True)
+    s.add_argument("--note", default="")
+    s.add_argument("--pri", type=int, default=2, choices=[0, 1, 2, 3], help="0 first ... 3 last (default 2)")
+    s.add_argument("--after", default="", help="task IDs this one waits for, e.g. 12,15")
+
+    s = sub.add_parser("finding", help="record a gap or defect; it keeps its row open until closed")
+    s.add_argument("title")
+    s.add_argument("--row", help="scope row it belongs to; leave out only if you cannot tell")
+    s.add_argument("--sev", default="S2", choices=["S0", "S1", "S2", "S3"])
+    s.add_argument("--evidence", default="")
+    s.add_argument("--pri", type=int, default=2, choices=[0, 1, 2, 3], help="0 first ... 3 last (default 2)")
+    s.add_argument("--after", default="", help="task IDs this one waits for, e.g. 12,15")
+
+    for name, hlp in (("start", "mark running"), ("done", "accept: mark done"),
+                      ("requeue", "back to queued"), ("block", "cannot move without the user; row stays open")):
+        s = sub.add_parser(name, help=hlp)
+        s.add_argument("id", type=int)
+        s.add_argument("--note", default="", required=(name == "block"))
+        s.add_argument("--owner", default="")
+        s.add_argument("--evidence", default="")
+
+    s = sub.add_parser("defer", help="out of this scope, ONLY on the user's own words")
+    s.add_argument("id", type=int)
+    s.add_argument("--user", required=True, help="the user's words, quoted, with the date")
+
+    s = sub.add_parser("pri", help="set a task's priority: 0 first ... 3 last")
+    s.add_argument("id", type=int)
+    s.add_argument("value", type=int, choices=[0, 1, 2, 3])
+
+    s = sub.add_parser("dep", help="make a task wait for others (--after), or stop waiting (--drop)")
+    s.add_argument("id", type=int)
+    s.add_argument("--after", default="")
+    s.add_argument("--drop", default="")
+
+    s = sub.add_parser("move", help="attach a task or finding to a scope row")
+    s.add_argument("id", type=int)
+    s.add_argument("--row", required=True)
+
+    s = sub.add_parser("list", help="tasks, open ones by default")
+    s.add_argument("--row")
+    s.add_argument("--status")
+    s.add_argument("--all", action="store_true")
+
+    s = sub.add_parser("next", help="launchable tasks (nothing they wait for is open): S0, then priority, "
+                       "then rows closest to done")
+    s.add_argument("n", nargs="?", type=int, default=10)
+
+    a = p.parse_args(argv)
+    d = studio_dir()
+    con = connect(d)
+
+    if a.cmd == "init":
+        print(f"ledger: ready at {d / 'ledger.db'}")
+    elif a.cmd == "status":
+        print(status_line(con))
+    elif a.cmd == "dump":
+        dump(con, d)
+        print(f"ledger: wrote {d / 'ledger.sql'}")
+    elif a.cmd == "snapshot":
+        snapshot(con, d, a.message)
+    elif a.cmd == "row":
+        if a.action == "add":
+            if len(a.args) != 2:
+                sys.exit("ledger: row add KEY TITLE")
+            write(con, "INSERT INTO rows(key,title,milestone) VALUES(?,?,?)", (*a.args, a.milestone))
+            print(f"row {a.args[0]} added")
+        elif a.action == "import":
+            if len(a.args) != 1:
+                sys.exit("ledger: row import FILE")
+            count = 0
+            for line in Path(a.args[0]).read_text(encoding="utf-8").splitlines():
+                f = [x.strip() for x in line.split("\t")]
+                if len(f) < 2 or not f[0]:
+                    continue
+                write(con, "INSERT OR IGNORE INTO rows(key,title,milestone) VALUES(?,?,?)", (f[0], f[1], a.milestone))
+                if len(f) > 2 and f[2].upper() == "DONE" and not con.execute(
+                        "SELECT 1 FROM tasks WHERE row=?", (f[0],)).fetchone():
+                    add_task(con, "imported as done", f[0], status="done")
+                count += 1
+            print(f"{count} rows imported; {status_line(con)}")
+        else:
+            q = ("SELECT r.key, CASE WHEN count(t.id)>0 AND sum(t.status NOT IN %s)=0 THEN 'DONE' ELSE 'OPEN' END,"
+                 " coalesce(sum(t.status NOT IN %s),0) || ' open tasks', r.title FROM rows r"
+                 " LEFT JOIN tasks t ON t.row=r.key GROUP BY r.key %s ORDER BY r.rowid") % (
+                     CLOSED, CLOSED, f"HAVING count(t.id)=0 OR sum(t.status NOT IN {CLOSED})>0" if a.open else "")
+            show(con.execute(q).fetchall())
+    elif a.cmd == "add":
+        print(f"task {add_task(con, a.title, a.row, note=a.note, pri=a.pri, after=a.after)} queued on row {a.row}")
+    elif a.cmd == "pri":
+        need_task(con, a.id)
+        write(con, "UPDATE tasks SET pri=?, updated=? WHERE id=?", (a.value, now(), a.id))
+        print(f"task {a.id} priority {a.value}")
+    elif a.cmd == "dep":
+        need_task(con, a.id)
+        add_deps(con, a.id, parse_ids(con, a.after))
+        for n in parse_ids(con, a.drop):
+            write(con, "DELETE FROM deps WHERE task=? AND needs=?", (a.id, n))
+        waits = con.execute(f"SELECT {WAITS} FROM tasks t WHERE t.id=?", (a.id,)).fetchone()[0]
+        print(f"task {a.id} " + (f"waits for {waits}" if waits else "waits for nothing open"))
+    elif a.cmd == "finding":
+        tid = add_task(con, a.title, a.row, kind="finding", sev=a.sev, evidence=a.evidence, pri=a.pri, after=a.after)
+        print(f"finding {tid} recorded" + (f" on row {a.row}; the row is open until it is closed" if a.row
+              else " WITHOUT a row: the coordinator attaches it (move) or asks the user"))
+    elif a.cmd in ("start", "done", "requeue", "block"):
+        st = {"start": "running", "done": "done", "requeue": "queued", "block": "blocked"}[a.cmd]
+        set_status(con, a.id, st, a.note, a.owner, a.evidence)
+        print(f"task {a.id} {st}; {status_line(con)}")
+    elif a.cmd == "defer":
+        set_status(con, a.id, "deferred", "deferred by the user: " + a.user)
+        print(f"task {a.id} deferred on the user's word; {status_line(con)}")
+    elif a.cmd == "move":
+        need_task(con, a.id)
+        need_row(con, a.row)
+        write(con, "UPDATE tasks SET row=?, updated=? WHERE id=?", (a.row, now(), a.id))
+        print(f"task {a.id} on row {a.row}")
+    elif a.cmd == "list":
+        where, args = [], []
+        if a.row:
+            where.append("row=?")
+            args.append(a.row)
+        if a.status:
+            where.append("status=?")
+            args.append(a.status)
+        elif not a.all:
+            where.append(f"status NOT IN {CLOSED}")
+        q = ("SELECT id, coalesce(row,'NO ROW'), status, 'P' || pri, kind || ' ' || sev, title,"
+             f" coalesce('waits for ' || {WAITS}, ''), owner, evidence, note FROM tasks t")
+        show(con.execute(q + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY id", args).fetchall())
+    elif a.cmd == "next":
+        show(con.execute(
+            "SELECT t.id, coalesce(t.row,'NO ROW'), 'P' || t.pri, t.kind || ' ' || t.sev, t.title, t.note FROM tasks t"
+            f" WHERE t.status='queued' AND {WAITS} IS NULL ORDER BY (t.sev='S0') DESC, t.pri,"
+            f" (SELECT count(*) FROM tasks o WHERE o.row=t.row AND o.status NOT IN {CLOSED}), t.id LIMIT ?",
+            (a.n,)).fetchall())
+    con.close()
+
+
+if __name__ == "__main__":
+    main()
