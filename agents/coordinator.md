@@ -73,7 +73,12 @@ the signal to delegate.
    the skill's "Model choice"), and name models by their Claude names everywhere.
 4. **Launch:** start the role agents in parallel within the caps (check load and free disk first); refill freed
    exclusive-tool slots first. Take tasks from `next` (only tasks with nothing open to wait for: S0 first, then
-   priority, then the rows closest to done) and launch every one that does not depend on a running worker,
+   priority, then the rows closest to done). `next` ends with a `broken dependency:` line for every
+   dependency that is wrong (it waits for a task that is gone, blocked on the user or deferred, or it
+   loops): clear those first with the command the line names (`rewire OLD NEW`, `dep ID --drop IDS`,
+   `dep ID --after IDS`), never with SQL or by editing `ledger.sql`. When the right new task is not
+   clear from `list`, launch a `coordinator-helper` with `LEDGER: none (rewire broken dependencies)`
+   and the lines; it may run `rewire` and `dep`. Then launch every task that does not depend on a running worker,
    not one at a time; a task waiting for a busy tool never holds back the others. Put the task's ID, its row
    and the LEDGER command in the brief: a hook refuses a launch whose brief names no open ledger
    task, and marks the task running once the worker starts. Studio upkeep by a

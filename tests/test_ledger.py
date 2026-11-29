@@ -1,5 +1,6 @@
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -61,9 +62,14 @@ class LedgerTests(unittest.TestCase):
         tsv = Path(self.project, "rows.tsv")
         tsv.write_text("1\tIntro\tDONE\n2\tAct I\tOPEN\n3\tAct II\n", encoding="utf-8")
         self.assertIn("1/3 scope rows done (33.3%)", self.run_ledger("row", "import", str(tsv)))
+        self.run_ledger("add", "build", "--row", "2")
+        self.run_ledger("add", "review", "--row", "2", "--after", "2")  # the copy lists deps before tasks
         self.run_ledger("dump")
         self.assertEqual((self.studio / ".gitignore").read_text().split()[0], "ledger.db*")
         os.remove(self.studio / "ledger.db")
+        self.assertIn("1/3 scope rows done", self.run_ledger("status"))
+        self.assertIn("review | waits for 2", self.run_ledger("list"))
+        (self.studio / "ledger.db").write_bytes(b"")  # an empty database does not hide the copy
         self.assertIn("1/3 scope rows done", self.run_ledger("status"))
 
     def test_next_follows_dependencies_then_priority(self):
@@ -105,6 +111,37 @@ class LedgerTests(unittest.TestCase):
         self.run_ledger("requeue", "2")
         shutil.rmtree(stray)
         self.assertIn("0 problem(s)", self.run_ledger("audit", "ev"))
+
+    def test_next_reports_broken_dependencies_and_rewire_fixes_them(self):
+        self.run_ledger("row", "add", "1", "Row")
+        for title in ("old build", "wire", "review", "new build", "ask"):
+            self.run_ledger("add", title, "--row", "1")
+        self.run_ledger("dep", "2", "--after", "1,5")
+        self.run_ledger("dep", "3", "--after", "1,2")
+        self.assertNotIn("broken dependency", self.run_ledger("next"))
+        self.run_ledger("defer", "1", "--user", "cut, 2026-11-29")
+        self.run_ledger("block", "5", "--note", "needs the user")
+        con = sqlite3.connect(Path(self.project, ".claude", "game-studio", "ledger.db"))
+        con.execute("INSERT INTO deps VALUES (4, 99)")  # a hand edit: task 99 does not exist
+        con.commit()
+        con.close()
+        out = self.run_ledger("next")
+        self.assertIn("task 2 waits for task 1, which was deferred", out)
+        self.assertIn("task 3 waits for task 1, which was deferred", out)
+        self.assertIn("task 2 waits for task 5, which is blocked on the user", out)
+        self.assertIn("task 4 waits for task 99, which does not exist", out)
+        self.assertIn("4 problem(s)", self.run_ledger("audit"))
+        # Task 4 may not replace task 1 while it waits for task 3, one of the waiters: nothing moves.
+        self.run_ledger("dep", "4", "--after", "3")
+        self.assertIn("nothing changed", self.run_ledger("rewire", "1", "4", ok=False))
+        self.assertIn("task 2 waits for task 1", self.run_ledger("next"))
+        self.run_ledger("dep", "4", "--drop", "3,99")
+        self.assertIn("2 task(s) now wait for 4 instead of 1: 2, 3", self.run_ledger("rewire", "1", "4"))
+        self.run_ledger("requeue", "5")
+        out = self.run_ledger("next")
+        self.assertNotIn("broken dependency", out)
+        self.assertIn("new build", out)
+        self.assertIn("2 | 1 | queued | P2 | task  | wire | waits for 4,5", self.run_ledger("list"))
 
     def test_parallel_writers_lose_nothing(self):
         self.run_ledger("row", "add", "1", "Row")

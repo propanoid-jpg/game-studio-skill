@@ -288,7 +288,8 @@ queue: what is open, what runs, who owns it, where the evidence is.
 | `add TITLE --row KEY [--pri 0-3] [--after IDS]` | a task on a scope row; priority 0 is first, 2 the default; `--after 12,15` makes it wait for those tasks |
 | `finding TITLE --row KEY --sev S0-S3 --evidence PATH` | a gap or defect; workers run this themselves (same `--pri`, `--after`) |
 | `pri ID 0-3`, `dep ID --after IDS`, `dep ID --drop IDS` | change a priority; add or remove a dependency (loops are refused) |
-| `next [N]`, `list [--row KEY] [--status S]` | what to launch: only tasks with nothing open to wait for, S0 first, then priority, then the rows closest to done; what is open |
+| `rewire OLD NEW` | every open task that waits for OLD waits for NEW instead (all or none): the fix when a task was replaced, deferred or split |
+| `next [N]`, `list [--row KEY] [--status S]` | what to launch: only tasks with nothing open to wait for, S0 first, then priority, then the rows closest to done, then a `broken dependency:` line with its fix for every dependency on a task that is gone, blocked on the user or deferred, and every loop; what is open |
 | `start ID --owner ROLE --evidence FOLDER`, `done ID`, `requeue ID` | launch, accept, put back |
 | `block ID --note REASON` | cannot move without the user; the row stays open |
 | `defer ID --user "WORDS, DATE"` | removed from this scope, on the user's own words only |

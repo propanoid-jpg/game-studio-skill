@@ -282,6 +282,13 @@ scripts/ledger.py -h` for the commands.
 
 ## Changelog
 
+- **1.9.3** (broken dependencies are reported and fixed from the command line)
+  - `ledger.py next` and `audit` end with a `broken dependency:` line, with its fix, for every
+    dependency on a task that is gone, blocked on the user or deferred, every loop, and a queue
+    where nothing can launch. New `rewire OLD NEW` moves every waiter in one step, all or none;
+    `dep --drop` now removes a dependency on a task that no longer exists.
+  - Fix: a lost `ledger.db` could not be rebuilt from `ledger.sql` once any task had a
+    dependency, and the failed rebuild left an empty database behind.
 - **1.9.2** (from 11 sessions and 1,482 worker runs since 1.8.0)
   - Waiting: long runs start in the background and the worker goes idle until the exit
     notification, with no polling (the prompt cache lives an hour, so idling is free). Blocking

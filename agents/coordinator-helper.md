@@ -42,7 +42,10 @@ workers and you do not accept work; the coordinator does.
   ledger at once (`<LEDGER command from the brief> finding "<what>" --row <scope row> --sev
   S0-S3 --evidence <path>`) and into the handoff. Never call one out of scope, minor or "for
   later": only the user removes work from the scope. `finding` is the only ledger command you
-  run; marking work done, blocked or deferred is the coordinator's.
+  run; marking work done, blocked or deferred is the coordinator's. One exception: when the brief
+  asks you to rewire broken dependencies, you also run `rewire OLD NEW` and `dep ID --after IDS |
+  --drop IDS`, and read with `next`, `list --all` and `audit`. Never open `ledger.db` or edit
+  `ledger.sql` yourself; finish when `next` prints no `broken dependency:` line.
 - Targeted tests only. Never run a full test sweep unless the brief says the user asked for one.
 - Resource caps come from project.md: every engine run under a timeout, isolated user-data dirs
   (absolute paths) in your evidence folder, your per-worker run cap, the total cap across workers.

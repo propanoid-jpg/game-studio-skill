@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS deps (
 WAITS = ("(SELECT group_concat(d.needs) FROM deps d JOIN tasks n ON n.id=d.needs"
          " WHERE d.task=t.id AND n.status NOT IN ('done','deferred'))")
 CLOSED = "('done','deferred')"
+UPSTREAM = ("WITH RECURSIVE up(id) AS (SELECT needs FROM deps WHERE task=? UNION SELECT d.needs FROM deps d"
+            " JOIN up ON d.task=up.id) SELECT id FROM up")  # every task the given one waits for, however far
 BIG = 20 * 1024 * 1024  # untracked files above this are left out of a snapshot
 
 
@@ -57,11 +59,16 @@ def write_atomic(path, text):
 
 def connect(d):
     db, sql = d / "ledger.db", d / "ledger.sql"
-    restore = not db.exists() and sql.exists()
+    restore = sql.exists() and (not db.exists() or db.stat().st_size == 0)
     con = sqlite3.connect(db, timeout=60, isolation_level=None)
+    if restore:  # before foreign keys are on: the copy lists deps before the tasks they point at
+        try:
+            con.executescript(sql.read_text(encoding="utf-8"))
+        except BaseException:
+            con.close()
+            db.unlink()  # never leave an empty database that hides the text copy
+            raise
     con.execute("PRAGMA foreign_keys=ON")
-    if restore:
-        con.executescript(sql.read_text(encoding="utf-8"))
     con.executescript(SCHEMA)
     if "pri" not in [c[1] for c in con.execute("PRAGMA table_info(tasks)")]:  # ledger made by 1.9.0
         con.execute("ALTER TABLE tasks ADD COLUMN pri INTEGER NOT NULL DEFAULT 2 CHECK (pri BETWEEN 0 AND 3)")
@@ -107,12 +114,12 @@ def add_task(con, title, row, kind="task", sev="", evidence="", note="", status=
     return tid
 
 
-def parse_ids(con, text):
+def parse_ids(con, text, exist=True):
     try:
         ids = [int(x) for x in text.replace(",", " ").split()]
     except ValueError:
-        sys.exit("ledger: --after takes task IDs, e.g. --after 12,15")
-    for i in ids:
+        sys.exit("ledger: task IDs are numbers, e.g. --after 12,15")
+    for i in ids if exist else ():
         need_task(con, i)
     return ids
 
@@ -120,12 +127,60 @@ def parse_ids(con, text):
 def add_deps(con, tid, needs):
     """tid waits for every task in needs. A dependency that would close a loop is refused."""
     for n in needs:
-        loop = n == tid or con.execute(
-            "WITH RECURSIVE up(id) AS (SELECT needs FROM deps WHERE task=? UNION SELECT d.needs FROM deps d"
-            " JOIN up ON d.task=up.id) SELECT 1 FROM up WHERE id=?", (n, tid)).fetchone()
+        loop = n == tid or con.execute(UPSTREAM + " WHERE id=?", (n, tid)).fetchone()
         if loop:
             sys.exit(f"ledger: task {tid} cannot wait for {n}: {n} already waits for {tid}.")
         write(con, "INSERT OR IGNORE INTO deps(task,needs) VALUES(?,?)", (tid, n))
+
+
+def rewire(con, old, new):
+    """Every open task that waits for old waits for new instead. All of them or none."""
+    need_task(con, new)
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        waiters = [r[0] for r in con.execute(
+            f"SELECT d.task FROM deps d JOIN tasks t ON t.id=d.task WHERE d.needs=? AND t.status NOT IN {CLOSED}"
+            " ORDER BY d.task", (old,))]
+        above = {new} | {r[0] for r in con.execute(UPSTREAM, (new,))}
+        loop = sorted(set(waiters) & above)
+        if old == new or loop:
+            sys.exit(f"ledger: nothing changed. Task {new} cannot replace {old}: it is, or already waits for, "
+                     f"task(s) {', '.join(map(str, loop or [old]))}.")
+        for w in waiters:
+            con.execute("INSERT OR IGNORE INTO deps(task,needs) VALUES(?,?)", (w, new))
+            con.execute("DELETE FROM deps WHERE task=? AND needs=?", (w, old))
+        con.execute("COMMIT")
+    except BaseException:
+        con.execute("ROLLBACK")
+        raise
+    return waiters
+
+
+def dep_problems(con):
+    """Dependencies that hold work back wrongly, or no longer hold it. Each line names its fix."""
+    out = []
+    why = {None: "does not exist (so it holds nothing back)",
+           "blocked": "is blocked on the user: get the answer and requeue it, or the waiter never launches",
+           "deferred": "was deferred by the user and never done (so it holds nothing back)"}
+    for task, needs, st in con.execute(
+            "SELECT d.task, d.needs, n.status FROM deps d JOIN tasks t ON t.id=d.task LEFT JOIN tasks n ON n.id=d.needs"
+            f" WHERE t.status NOT IN {CLOSED} AND (n.id IS NULL OR n.status IN ('blocked','deferred'))"
+            " ORDER BY d.needs, d.task"):
+        out.append(f"task {task} waits for task {needs}, which {why[st]}. Fix: rewire {needs} NEW_ID (moves every "
+                   f"waiter to the task that now does that work), or dep {task} --drop {needs}")
+    loop = [str(r[0]) for r in con.execute(
+        "WITH RECURSIVE up(start,id) AS (SELECT task,needs FROM deps UNION SELECT up.start,d.needs FROM deps d"
+        " JOIN up ON d.task=up.id) SELECT DISTINCT start FROM up WHERE start=id ORDER BY start")]
+    if loop:
+        out.append(f"tasks {', '.join(loop)} wait for each other in a loop and can never launch. "
+                   "Fix: dep ID --drop ID on the wrong link")
+    queued, running = (con.execute("SELECT count(*) FROM tasks WHERE status=?", (s,)).fetchone()[0]
+                       for s in ("queued", "running"))
+    free = con.execute(f"SELECT count(*) FROM tasks t WHERE status='queued' AND {WAITS} IS NULL").fetchone()[0]
+    if queued and not free and not running:
+        out.append(f"{queued} queued task(s) and none can launch: every one waits for another. Fix: read the "
+                   "'waits for' column of list, then dep or rewire")
+    return out
 
 
 def set_status(con, tid, status, note="", owner=None, evidence=None):
@@ -202,6 +257,7 @@ def audit(con, d, evidence_dir):
         for handoff in [*base.glob("*/handoff.txt"), *base.glob("*/*/handoff.txt")]:
             if handoff.stat().st_mtime >= since and os.path.normcase(os.path.normpath(handoff.parent)) not in known:
                 problems.append(f"handoff with no ledger task (work done outside the ledger): {handoff}")
+    problems += ["broken dependency: " + p for p in dep_problems(con)]
     for p in problems:
         print("audit: " + p)
     print(f"audit: {len(problems)} problem(s). " + status_line(con))
@@ -303,6 +359,10 @@ def main(argv=None):
     s.add_argument("--after", default="")
     s.add_argument("--drop", default="")
 
+    s = sub.add_parser("rewire", help="every open task that waits for OLD waits for NEW instead (all or none)")
+    s.add_argument("old", type=int)
+    s.add_argument("new", type=int)
+
     s = sub.add_parser("move", help="attach a task or finding to a scope row")
     s.add_argument("id", type=int)
     s.add_argument("--row", required=True)
@@ -366,10 +426,14 @@ def main(argv=None):
     elif a.cmd == "dep":
         need_task(con, a.id)
         add_deps(con, a.id, parse_ids(con, a.after))
-        for n in parse_ids(con, a.drop):
+        for n in parse_ids(con, a.drop, exist=False):  # a dependency on a task that is gone can still be dropped
             write(con, "DELETE FROM deps WHERE task=? AND needs=?", (a.id, n))
         waits = con.execute(f"SELECT {WAITS} FROM tasks t WHERE t.id=?", (a.id,)).fetchone()[0]
         print(f"task {a.id} " + (f"waits for {waits}" if waits else "waits for nothing open"))
+    elif a.cmd == "rewire":
+        moved = rewire(con, a.old, a.new)
+        print(f"{len(moved)} task(s) now wait for {a.new} instead of {a.old}: "
+              + (", ".join(map(str, moved)) or "no open task waited for it"))
     elif a.cmd == "finding":
         tid = add_task(con, a.title, a.row, kind="finding", sev=a.sev, evidence=a.evidence, pri=a.pri, after=a.after)
         print(f"finding {tid} recorded" + (f" on row {a.row}; the row is open until it is closed" if a.row
@@ -405,6 +469,8 @@ def main(argv=None):
             f" WHERE t.status='queued' AND {WAITS} IS NULL ORDER BY (t.sev='S0') DESC, t.pri,"
             f" (SELECT count(*) FROM tasks o WHERE o.row=t.row AND o.status NOT IN {CLOSED}), t.id LIMIT ?",
             (a.n,)).fetchall())
+        for p in dep_problems(con):  # fix these first: they hide work from this list or let it out early
+            print("broken dependency: " + p)
     con.close()
 
 
