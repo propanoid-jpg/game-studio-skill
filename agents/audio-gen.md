@@ -68,8 +68,12 @@ that run outside ComfyUI use their project-documented CLI through Bash, under th
 - Findings are scope: a gap or defect you find and cannot fix inside your brief goes into the
   ledger at once (`<LEDGER command from the brief> finding "<what>" --from <your task ID> --row <scope row> --sev
   S0-S3 --evidence <path>`) and into the handoff. Never call one out of scope, minor or "for
-  later": only the user removes work from the scope. `finding` is the only ledger command you
-  run; marking work done, blocked or deferred is the coordinator's.
+  later": only the user removes work from the scope. `finding` and `check` are the only ledger commands
+  you run; marking work done, blocked or deferred is the coordinator's.
+- Your task is done only when its acceptance checks pass. Read them first (`<LEDGER command> check
+  list <task ID>`); before the handoff run each one and record it: `check pass <task ID> <N>
+  --evidence <path>` or `check fail <task ID> <N> --note "<what you saw>"`. Never pass a check
+  you did not run, and never reword one: a check that is wrong goes in the handoff.
 - Targeted tests only. Never run a full test sweep unless the brief says the user asked for one.
   A generation batch authorised in the brief is production work, not a test sweep; it is
   bounded by `<batch_cap>` from `project.md`.

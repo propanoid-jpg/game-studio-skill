@@ -30,6 +30,11 @@ CREATE TABLE IF NOT EXISTS tasks (
 CREATE TABLE IF NOT EXISTS deps (
   task INTEGER NOT NULL REFERENCES tasks(id), needs INTEGER NOT NULL REFERENCES tasks(id),
   PRIMARY KEY (task, needs), CHECK (task <> needs));
+CREATE TABLE IF NOT EXISTS checks (
+  task INTEGER NOT NULL REFERENCES tasks(id), n INTEGER NOT NULL, text TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open','passed','replaced')),
+  evidence TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', updated TEXT NOT NULL,
+  PRIMARY KEY (task, n));
 """
 # A task waits while any task it needs is not closed.
 WAITS = ("(SELECT group_concat(d.needs) FROM deps d JOIN tasks n ON n.id=d.needs"
@@ -109,6 +114,27 @@ def need_task(con, tid):
         sys.exit(f"ledger: no task {tid}.")
 
 
+def vet_checks(texts):
+    for text in texts:
+        if len(text.strip()) < 20:
+            sys.exit(f"ledger: the check '{text}' is too vague. A check names the command to run or the result "
+                     "to see, e.g. \"run_tests.sh combat passes\" or \"the 1280x720 capture shows the bar above the map\".")
+
+
+def add_checks(con, tid, texts):
+    """Acceptance checks: what must be shown before the task can be done. Never edited or deleted."""
+    vet_checks(texts)
+    for text in texts:
+        write(con, "INSERT INTO checks(task,n,text,updated) VALUES(?1,(SELECT coalesce(max(n),0)+1 FROM checks"
+              " WHERE task=?1),?2,?3)", (tid, text.strip(), now()))
+
+
+def checks_left(con, tid):
+    """(live checks, those not passed yet) for a task."""
+    rows = con.execute("SELECT n, state FROM checks WHERE task=? AND state<>'replaced' ORDER BY n", (tid,)).fetchall()
+    return len(rows), [str(n) for n, state in rows if state == "open"]
+
+
 def chain(con, tid):
     """tid, the task it came from, and so on back to the first task of the chain."""
     ids = [tid]
@@ -120,7 +146,7 @@ def chain(con, tid):
 
 
 def add_task(con, title, row, kind="task", sev="", evidence="", note="", status="queued", pri=2, after="",
-             parent=None):
+             parent=None, checks=()):
     """Returns the line to print. A third generation of follow-ups is not a new item: it goes on
     the first task of its chain, which opens again, so a chain cannot run on forever."""
     if str(parent or "none").lower() == "none":
@@ -133,6 +159,7 @@ def add_task(con, title, row, kind="task", sev="", evidence="", note="", status=
         need_task(con, parent)
         row = row or con.execute("SELECT row FROM tasks WHERE id=?", (parent,)).fetchone()[0]
     need_row(con, row)
+    vet_checks(checks)
     needs = parse_ids(con, after)
     t = now()
     if parent:
@@ -142,12 +169,14 @@ def add_task(con, title, row, kind="task", sev="", evidence="", note="", status=
             what = " ".join(x for x in (f"[{kind} {sev}".strip() + f" from task {parent}, {t}]", title, evidence) if x)
             write(con, "UPDATE tasks SET status=CASE status WHEN 'done' THEN 'queued' ELSE status END, updated=?,"
                   " note=trim(note || ' | ' || ?, ' |') WHERE id=?", (t, what, first))
+            add_checks(con, first, [f"fixed and shown fixed: {title}", *checks])  # it cannot close again without this
             return (f"NOT a new item: task {parent} is already a follow-up of a follow-up (chain "
                     f"{' > '.join(map(str, reversed(ids)))}). Recorded on task {first}, which is open again: its "
                     "next worker finishes everything in its note in one go, starting from the root cause.")
     tid = write(con, "INSERT INTO tasks(row,title,kind,sev,status,evidence,note,created,updated,pri,parent)"
                 " VALUES(?,?,?,?,?,?,?,?,?,?,?)", (row, title, kind, sev, status, evidence, note, t, t, pri, parent)).lastrowid
     add_deps(con, tid, needs)
+    add_checks(con, tid, checks)
     if kind == "task":
         return f"task {tid} queued on row {row}"
     return f"finding {tid} recorded" + (f" on row {row}; the row is open until it is closed" if row
@@ -375,6 +404,8 @@ def main(argv=None):
     s.add_argument("--pri", type=int, default=2, choices=[0, 1, 2, 3], help="0 first ... 3 last (default 2)")
     s.add_argument("--after", default="", help="task IDs this one waits for, e.g. 12,15")
     s.add_argument("--from", dest="parent", default="none", help="ID of the task this is a follow-up of")
+    s.add_argument("--check", action="append", default=[], help="acceptance check: the command to run or the result "
+                   "to see that proves the task is done; repeat for more. Needed before the task can launch")
 
     s = sub.add_parser("finding", help="record a gap or defect; it keeps its row open until closed")
     s.add_argument("title")
@@ -386,6 +417,14 @@ def main(argv=None):
     s.add_argument("--from", dest="parent", required=True,
                    help="ID of the task you were working on when you found it (its row is used if --row is left "
                         "out), or none")
+
+    s = sub.add_parser("check", help="acceptance checks of a task: add | list | pass | fail | replace")
+    s.add_argument("action", choices=["add", "list", "pass", "fail", "replace"])
+    s.add_argument("id", type=int, help="task ID")
+    s.add_argument("args", nargs="*", help="add: TEXT...; pass, fail: N; replace: N TEXT")
+    s.add_argument("--evidence", default="", help="pass: the log, capture or handoff that shows it")
+    s.add_argument("--note", default="", help="fail: what was seen")
+    s.add_argument("--why", default="", help="replace: why the old check was wrong")
 
     for name, hlp in (("start", "mark running"), ("done", "accept: mark done"),
                       ("requeue", "back to queued"), ("block", "cannot move without the user; row stays open")):
@@ -467,7 +506,7 @@ def main(argv=None):
                      CLOSED, CLOSED, f"HAVING count(t.id)=0 OR sum(t.status NOT IN {CLOSED})>0" if a.open else "")
             show(con.execute(q).fetchall())
     elif a.cmd == "add":
-        print(add_task(con, a.title, a.row, note=a.note, pri=a.pri, after=a.after, parent=a.parent))
+        print(add_task(con, a.title, a.row, note=a.note, pri=a.pri, after=a.after, parent=a.parent, checks=a.check))
     elif a.cmd == "pri":
         need_task(con, a.id)
         write(con, "UPDATE tasks SET pri=?, updated=? WHERE id=?", (a.value, now(), a.id))
@@ -479,6 +518,39 @@ def main(argv=None):
             write(con, "DELETE FROM deps WHERE task=? AND needs=?", (a.id, n))
         waits = con.execute(f"SELECT {WAITS} FROM tasks t WHERE t.id=?", (a.id,)).fetchone()[0]
         print(f"task {a.id} " + (f"waits for {waits}" if waits else "waits for nothing open"))
+    elif a.cmd == "check":
+        need_task(con, a.id)
+        if a.action == "list":
+            show(con.execute("SELECT n, state, text, evidence, note FROM checks WHERE task=? ORDER BY n", (a.id,)).fetchall())
+        elif a.action == "add":
+            if not a.args:
+                sys.exit("ledger: check add ID \"<command or result>\" ...")
+            if con.execute(f"SELECT status IN {CLOSED} FROM tasks WHERE id=?", (a.id,)).fetchone()[0]:
+                sys.exit(f"ledger: task {a.id} is closed. New work on it is a finding (finding --from {a.id}).")
+            add_checks(con, a.id, a.args)
+        else:
+            if not a.args or not a.args[0].isdigit() or not con.execute(
+                    "SELECT 1 FROM checks WHERE task=? AND n=? AND state<>'replaced'", (a.id, a.args[0])).fetchone():
+                sys.exit(f"ledger: name a live check number of task {a.id} (check list {a.id}).")
+            n = int(a.args[0])
+            if a.action == "pass":
+                if not a.evidence:
+                    sys.exit("ledger: check pass needs --evidence PATH (the log, capture or handoff that shows it).")
+                write(con, "UPDATE checks SET state='passed', evidence=?, updated=? WHERE task=? AND n=?",
+                      (a.evidence, now(), a.id, n))
+            elif a.action == "fail":
+                write(con, "UPDATE checks SET state='open', evidence='', note=?, updated=? WHERE task=? AND n=?",
+                      (a.note, now(), a.id, n))
+            else:  # replace: the old text stays on record, a check is never edited or deleted
+                if len(a.args) < 2 or not a.why:
+                    sys.exit("ledger: check replace ID N \"<new text>\" --why \"<why the old check was wrong>\"")
+                vet_checks(a.args[1:])
+                write(con, "UPDATE checks SET state='replaced', note=?, updated=? WHERE task=? AND n=?",
+                      (a.why, now(), a.id, n))
+                add_checks(con, a.id, a.args[1:])
+        total, open_ = checks_left(con, a.id)
+        if a.action != "list":
+            print(f"task {a.id}: {total} check(s), " + (f"not passed: {', '.join(open_)}" if open_ else "all passed"))
     elif a.cmd == "rewire":
         moved = rewire(con, a.old, a.new)
         print(f"{len(moved)} task(s) now wait for {a.new} instead of {a.old}: "
@@ -495,6 +567,11 @@ def main(argv=None):
             sys.exit(f"ledger: task {a.id} is not done: its follow-up task(s) {', '.join(left)} are the rest of the "
                      f"same work and are still open. Finish them first, or keep one task: requeue {a.id} --note "
                      "\"<what remains>\".")
+        total, open_ = checks_left(con, a.id) if st == "done" else (1, [])
+        if not total or open_:
+            sys.exit(f"ledger: task {a.id} is not done: " + (f"check(s) {', '.join(open_)} have not passed (check list "
+                     f"{a.id}; check pass {a.id} N --evidence PATH)." if total else "it has no acceptance check. Add "
+                     f"what must be shown (check add {a.id} \"<command or result>\"), then pass it with evidence."))
         set_status(con, a.id, st, a.note, a.owner, a.evidence)
         print(f"task {a.id} {st}; {status_line(con)}")
     elif a.cmd == "defer":

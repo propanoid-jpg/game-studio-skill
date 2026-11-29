@@ -82,6 +82,10 @@ def launch(event, tool_input, root):
     if row[0] in ("done", "deferred", "blocked"):
         say(event, f"game-studio: launch refused. Ledger task {tid} is {row[0]}. New work on it is a new "
             "finding on its scope row; a blocked task is requeued first.", True)
+    if not ledger.checks_left(con, tid)[0]:
+        say(event, f"game-studio: launch refused. Ledger task {tid} has no acceptance check. Write what must be shown "
+            f"for it to be done before work starts (check add {tid} \"<command to run or result to see>\"), and paste "
+            f"check list {tid} into the brief.", True)
     if row[0] == "queued" and row[1]:
         say(event, f"game-studio: launch refused. Ledger task {tid} waits for task(s) {row[1]}. Launch those "
             "first, or remove the dependency (dep --drop) if it is wrong.", True)

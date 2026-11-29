@@ -282,6 +282,12 @@ scripts/ledger.py -h` for the commands.
 
 ## Changelog
 
+- **1.9.5** (acceptance checks: done is shown, not declared)
+  - Every task carries acceptance checks, written before work starts (`add --check`, `check add`).
+    The ledger gate refuses a launch for a task with none.
+  - Workers record each check (`check pass --evidence`, `check fail`); `done` is refused until
+    every check has passed. Checks are never edited or deleted, only replaced with a reason.
+  - A follow-up folded back onto its chain's first task becomes a new check on that task.
 - **1.9.4** (tasks get finished, not passed on)
   - Every finding names the task it came out of (`finding --from ID`, required; `add --from ID`).
   - `done` is refused while a follow-up task of the same work is open: finish it, or `requeue`

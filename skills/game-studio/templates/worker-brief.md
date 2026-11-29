@@ -65,6 +65,7 @@ HANDOFF
 - Write <evidence folder>/handoff.txt using <skill_dir>/templates/handoff.md.
 - Next owner after you: <e.g. integration worker runs sweeps X, Y>.
 - Vault: <pages for a knowledge-keeper update brief | "none: no decision or system fact introduced">. Report any vault gap as a finding; never file a routine lookup to the vault yourself.
+- Acceptance checks (paste `LEDGER check list <id>` here): the task is done only when each has passed. Run each one and record it with `LEDGER check pass <id> <N> --evidence <path>` or `LEDGER check fail <id> <N> --note "<what you saw>"`.
 - Findings: record each gap you did not fix with `LEDGER finding "<what>" --from <your task ID> --row <key> --sev <S0-S3> --evidence <path>`; never label one out of scope or for later.
 - Return a concise report: status, files, decisions, numbers, test counts, image paths, finding IDs.
 ```

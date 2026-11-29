@@ -41,7 +41,9 @@ class GateTests(unittest.TestCase):
         self.assertNotIn("permissionDecision", self.launch("feature-dev", "no ledger line"))  # empty ledger: warn
         self.ledger("row", "add", "1", "Row")
         self.ledger("add", "build", "--row", "1")
-        self.ledger("add", "review", "--row", "1", "--after", "1")
+        self.ledger("add", "review", "--row", "1", "--after", "1", "--check", "the review handoff says PASS")
+        self.assertIn("no acceptance check", self.launch("feature-dev", brief % 1)["permissionDecisionReason"])
+        self.ledger("check", "add", "1", "run_tests.sh build passes")
         self.assertEqual(self.launch("feature-dev", "no ledger line")["permissionDecision"], "deny")
         self.assertIn("does not exist", self.launch("feature-dev", brief % 9)["permissionDecisionReason"])
         self.assertIn("waits for task(s) 1", self.launch("visual-review", brief % 2)["permissionDecisionReason"])
@@ -55,6 +57,7 @@ class GateTests(unittest.TestCase):
         # After the launch the task is marked running, with its role and evidence folder.
         self.launch("feature-dev", brief % 1, event="PostToolUse")
         self.assertIn("1 | 1 | running | P2 | task  | build |  | feature-dev | ev/a/b/", self.ledger("list"))
+        self.ledger("check", "pass", "1", "1", "--evidence", "ev/a/b/tests.log")
         self.ledger("done", "1")
         self.assertIn("is done", self.launch("feature-dev", brief % 1)["permissionDecisionReason"])
 

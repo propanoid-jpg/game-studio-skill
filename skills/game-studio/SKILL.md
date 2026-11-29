@@ -288,6 +288,9 @@ queue: what is open, what runs, who owns it, where the evidence is.
 | `add TITLE --row KEY [--pri 0-3] [--after IDS] [--from ID]` | a task on a scope row; priority 0 is first, 2 the default; `--after 12,15` makes it wait for those tasks |
 | `finding TITLE --from ID --row KEY --sev S0-S3 --evidence PATH` | a gap or defect; workers run this themselves (same `--pri`, `--after`). `--from` is the task it came out of (or `none`). A third generation of follow-ups is not a new item: it is written on the first task of the chain, which opens again |
 | `pri ID 0-3`, `dep ID --after IDS`, `dep ID --drop IDS` | change a priority; add or remove a dependency (loops are refused) |
+| `add ... --check TEXT`, `check add ID TEXT`, `check list ID` | acceptance checks: the command to run or the result to see that proves the task done. A task with none cannot launch |
+| `check pass ID N --evidence PATH`, `check fail ID N --note TEXT` | record a check's result (workers run these); `done` is refused until every check has passed |
+| `check replace ID N TEXT --why REASON` | the only way to change a check: the old text stays on record |
 | `rewire OLD NEW` | every open task that waits for OLD waits for NEW instead (all or none): the fix when a task was replaced, deferred or split |
 | `next [N]`, `list [--row KEY] [--status S]` | what to launch: only tasks with nothing open to wait for, S0 first, then priority, then the rows closest to done, then a `broken dependency:` line with its fix for every dependency on a task that is gone, blocked on the user or deferred, and every loop; what is open |
 | `start ID --owner ROLE --evidence FOLDER`, `done ID`, `requeue ID` | launch, accept, put back |

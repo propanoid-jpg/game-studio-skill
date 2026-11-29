@@ -19,6 +19,12 @@ class LedgerTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.project, ignore_errors=True)
 
     def run_ledger(self, *args, ok=True):
+        if ok and args[0] == "done":  # accepted work: its checks exist and have passed
+            subprocess.run([sys.executable, LEDGER, "check", "add", args[1], "the targeted test for this passes"],
+                           cwd=self.project, capture_output=True)
+            for line in self.run_ledger("check", "list", args[1]).splitlines():
+                if " | open | " in line:
+                    self.run_ledger("check", "pass", args[1], line.split(" | ")[0], "--evidence", "ev/log.txt")
         r = subprocess.run([sys.executable, LEDGER, *args], cwd=self.project, capture_output=True, text=True)
         if ok:
             self.assertEqual(r.returncode, 0, r.stderr)
@@ -167,7 +173,33 @@ class LedgerTests(unittest.TestCase):
         self.assertIn("[finding S3 from task 4,", listed)
         self.assertIn("hinge still clips ev/x", listed)
         self.assertNotIn("\n5 | ", listed)
+        self.assertIn("open | fixed and shown fixed: hinge still clips", self.run_ledger("check", "list", "1"))
         self.assertRegex(self.run_ledger("status"), r"today: 4 opened, 2 closed")
+
+    def test_done_needs_every_acceptance_check_passed(self):
+        self.run_ledger("row", "add", "1", "Row")
+        self.assertIn("too vague", self.run_ledger("add", "gate", "--row", "1", "--check", "works", ok=False))
+        self.run_ledger("add", "gate", "--row", "1", "--check", "run_tests.sh gate passes",
+                        "--check", "the 1280x720 capture shows the gate closed")
+        self.run_ledger("add", "bare", "--row", "1")
+        self.assertIn("no acceptance check", self.run_ledger("done", "2", ok=False))
+        self.assertIn("check(s) 1, 2 have not passed", self.run_ledger("done", "1", ok=False))
+        self.assertIn("--evidence", self.run_ledger("check", "pass", "1", "1", ok=False))
+        self.run_ledger("check", "pass", "1", "1", "--evidence", "ev/gate/tests.log")
+        self.assertIn("not passed: 2", self.run_ledger("check", "pass", "1", "1", "--evidence", "ev/gate/tests.log"))
+        self.run_ledger("check", "pass", "1", "2", "--evidence", "ev/gate/shot.png")
+        self.run_ledger("check", "fail", "1", "2", "--note", "gate is open in the capture")
+        self.assertIn("check(s) 2 have not passed", self.run_ledger("done", "1", ok=False))
+        # A wrong check is replaced with a reason; the old text stays on record.
+        self.assertIn("--why", self.run_ledger("check", "replace", "1", "2", "the capture shows the gate half open", ok=False))
+        self.run_ledger("check", "replace", "1", "2", "the capture shows the gate half open", "--why", "ruling FZ1")
+        listed = self.run_ledger("check", "list", "1")
+        self.assertIn("2 | replaced | the 1280x720 capture shows the gate closed |  | ruling FZ1", listed)
+        self.assertIn("3 | open | the capture shows the gate half open", listed)
+        self.run_ledger("check", "pass", "1", "3", "--evidence", "ev/gate/shot2.png")
+        self.assertIn("task 1 done", subprocess.run([sys.executable, LEDGER, "done", "1"], cwd=self.project,
+                                                    capture_output=True, text=True).stdout)
+        self.assertIn("closed", self.run_ledger("check", "add", "1", "one more thing must be shown", ok=False))
 
     def test_parallel_writers_lose_nothing(self):
         self.run_ledger("row", "add", "1", "Row")
