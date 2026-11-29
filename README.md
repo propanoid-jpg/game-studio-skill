@@ -282,6 +282,13 @@ scripts/ledger.py -h` for the commands.
 
 ## Changelog
 
+- **1.9.4** (tasks get finished, not passed on)
+  - Every finding names the task it came out of (`finding --from ID`, required; `add --from ID`).
+  - `done` is refused while a follow-up task of the same work is open: finish it, or `requeue`
+    the one task with what remains.
+  - A third generation of follow-ups is not a new item: it is written on the first task of its
+    chain, which opens again, so a fix, re-check, new-miss chain cannot run on forever.
+  - `status` ends with `today: N opened, M closed`.
 - **1.9.3** (broken dependencies are reported and fixed from the command line)
   - `ledger.py next` and `audit` end with a `broken dependency:` line, with its fix, for every
     dependency on a task that is gone, blocked on the user or deferred, every loop, and a queue

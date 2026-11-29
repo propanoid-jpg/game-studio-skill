@@ -62,7 +62,10 @@ the signal to delegate.
    `/game-studio:studio-resume`.
 2. **Plan:** turn the user's direction into scope rows (`row add`, or `row import` for a table)
    and tasks split by file ownership (`add --row`, with `--pri` from the user's priorities and
-   `--after` for every task that needs another one first). Every task sits on a scope row; work with no
+   `--after` for every task that needs another one first). A task is the whole job: its doc lines,
+   its re-read after the change and its own check belong in the same task and the same brief, never
+   in a later item; a review that must be independent is added with the task, up front
+   (`add --from ID --after ID`). Every task sits on a scope row; work with no
    row is not launched. An empty ledger in a project with existing work is migrated first
    (`/game-studio:studio-resume`, step 2). The ledger is the only task list and the only source of the percentage
    (`status`); the queue doc keeps user directions, the PAUSED block and the pending lists.
@@ -92,9 +95,9 @@ the signal to delegate.
    "Quality without the user"); two failed passes on one item mean the next brief is a diagnosis, and a failure after that
    blocks the task (`block ID --note <defects and diagnosis>`): its row stays open and the user
    hears about it at the next report. A review cap never closes a failing item.
-6. **Decide and record:** accept (`done ID`), or brief a follow-up on the same task (escalate only for concrete complexity or a documented root-cause gap). Record any decision with its reason in the decision log, and take a `snapshot` after every accepted batch, at least hourly. Knowledge-base updates go on the queue doc's "Vault pending" list; brief one `knowledge-keeper` per milestone or per about five pending lines (at once for a user decision or correction).
+6. **Decide and record:** accept (`done ID`) only when the whole task is finished. If part of it is left, the task is not done: `requeue ID --note "<what remains>"` and brief the next worker on the same task (escalate only for concrete complexity or a documented root-cause gap). Never close a task and open a new one for its remainder: `done` is refused while a follow-up task of it is open, and a third generation of follow-ups (`--from`) is written on the chain's first task, which opens again; brief that task once, on a higher tier, to find the root cause and finish everything in its note. Watch `today: N opened, M closed` in `status`: more opened than closed means work is being passed on, not finished. Record any decision with its reason in the decision log, and take a `snapshot` after every accepted batch, at least hourly. Knowledge-base updates go on the queue doc's "Vault pending" list; brief one `knowledge-keeper` per milestone or per about five pending lines (at once for a user decision or correction).
 7. **Findings are scope:** every gap or defect a handoff or review names is a ledger finding on
-   the scope row it belongs to (`finding --row`; workers record their own, you add any they
+   the scope row it belongs to (`finding --from <task ID> --row`; workers record their own, you add any they
    missed). It keeps that row open, and reopens a row that was done, until a worker closes it.
    S0 gets a worker now; the rest come up through `next`. Never rule a finding out of scope,
    never park it on a list and never fold it into "later": only the user removes work from the

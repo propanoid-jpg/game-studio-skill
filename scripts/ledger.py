@@ -25,7 +25,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     CHECK (status IN ('queued','running','done','blocked','deferred')),
   owner TEXT NOT NULL DEFAULT '', evidence TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
   created TEXT NOT NULL, updated TEXT NOT NULL,
-  pri INTEGER NOT NULL DEFAULT 2 CHECK (pri BETWEEN 0 AND 3));
+  pri INTEGER NOT NULL DEFAULT 2 CHECK (pri BETWEEN 0 AND 3),
+  parent INTEGER REFERENCES tasks(id));
 CREATE TABLE IF NOT EXISTS deps (
   task INTEGER NOT NULL REFERENCES tasks(id), needs INTEGER NOT NULL REFERENCES tasks(id),
   PRIMARY KEY (task, needs), CHECK (task <> needs));
@@ -36,6 +37,7 @@ WAITS = ("(SELECT group_concat(d.needs) FROM deps d JOIN tasks n ON n.id=d.needs
 CLOSED = "('done','deferred')"
 UPSTREAM = ("WITH RECURSIVE up(id) AS (SELECT needs FROM deps WHERE task=? UNION SELECT d.needs FROM deps d"
             " JOIN up ON d.task=up.id) SELECT id FROM up")  # every task the given one waits for, however far
+DEPTH = 2  # a follow-up of a follow-up is the last new item in a chain; later ones go back to its first task
 BIG = 20 * 1024 * 1024  # untracked files above this are left out of a snapshot
 
 
@@ -70,8 +72,11 @@ def connect(d):
             raise
     con.execute("PRAGMA foreign_keys=ON")
     con.executescript(SCHEMA)
-    if "pri" not in [c[1] for c in con.execute("PRAGMA table_info(tasks)")]:  # ledger made by 1.9.0
-        con.execute("ALTER TABLE tasks ADD COLUMN pri INTEGER NOT NULL DEFAULT 2 CHECK (pri BETWEEN 0 AND 3)")
+    have = [c[1] for c in con.execute("PRAGMA table_info(tasks)")]
+    for col, ddl in (("pri", "INTEGER NOT NULL DEFAULT 2 CHECK (pri BETWEEN 0 AND 3)"),  # ledger made by 1.9.0
+                     ("parent", "INTEGER REFERENCES tasks(id)")):                        # ledger made before 1.9.4
+        if col not in have:
+            con.execute(f"ALTER TABLE tasks ADD COLUMN {col} {ddl}")
     ignore = d / ".gitignore"
     if not ignore.exists():
         ignore.write_text("ledger.db*\n*.tmp\n", encoding="utf-8")
@@ -104,14 +109,49 @@ def need_task(con, tid):
         sys.exit(f"ledger: no task {tid}.")
 
 
-def add_task(con, title, row, kind="task", sev="", evidence="", note="", status="queued", pri=2, after=""):
+def chain(con, tid):
+    """tid, the task it came from, and so on back to the first task of the chain."""
+    ids = [tid]
+    while True:
+        p = con.execute("SELECT parent FROM tasks WHERE id=?", (ids[-1],)).fetchone()[0]
+        if not p or p in ids:
+            return ids
+        ids.append(p)
+
+
+def add_task(con, title, row, kind="task", sev="", evidence="", note="", status="queued", pri=2, after="",
+             parent=None):
+    """Returns the line to print. A third generation of follow-ups is not a new item: it goes on
+    the first task of its chain, which opens again, so a chain cannot run on forever."""
+    if str(parent or "none").lower() == "none":
+        parent = None
+    else:
+        try:
+            parent = int(parent)
+        except ValueError:
+            sys.exit("ledger: --from takes the ID of the task this came out of, or none.")
+        need_task(con, parent)
+        row = row or con.execute("SELECT row FROM tasks WHERE id=?", (parent,)).fetchone()[0]
     need_row(con, row)
     needs = parse_ids(con, after)
     t = now()
-    tid = write(con, "INSERT INTO tasks(row,title,kind,sev,status,evidence,note,created,updated,pri)"
-                " VALUES(?,?,?,?,?,?,?,?,?,?)", (row, title, kind, sev, status, evidence, note, t, t, pri)).lastrowid
+    if parent:
+        ids = chain(con, parent)
+        first = ids[-1]
+        if len(ids) > DEPTH and con.execute("SELECT status FROM tasks WHERE id=?", (first,)).fetchone()[0] != "deferred":
+            what = " ".join(x for x in (f"[{kind} {sev}".strip() + f" from task {parent}, {t}]", title, evidence) if x)
+            write(con, "UPDATE tasks SET status=CASE status WHEN 'done' THEN 'queued' ELSE status END, updated=?,"
+                  " note=trim(note || ' | ' || ?, ' |') WHERE id=?", (t, what, first))
+            return (f"NOT a new item: task {parent} is already a follow-up of a follow-up (chain "
+                    f"{' > '.join(map(str, reversed(ids)))}). Recorded on task {first}, which is open again: its "
+                    "next worker finishes everything in its note in one go, starting from the root cause.")
+    tid = write(con, "INSERT INTO tasks(row,title,kind,sev,status,evidence,note,created,updated,pri,parent)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?)", (row, title, kind, sev, status, evidence, note, t, t, pri, parent)).lastrowid
     add_deps(con, tid, needs)
-    return tid
+    if kind == "task":
+        return f"task {tid} queued on row {row}"
+    return f"finding {tid} recorded" + (f" on row {row}; the row is open until it is closed" if row
+                                        else " WITHOUT a row: the coordinator attaches it (move) or asks the user")
 
 
 def parse_ids(con, text, exist=True):
@@ -207,6 +247,10 @@ def status_line(con):
     findings, loose = con.execute(
         f"SELECT count(*), coalesce(sum(row IS NULL),0) FROM tasks WHERE kind='finding' AND status NOT IN {CLOSED}"
     ).fetchone()
+    today = con.execute(  # more opened than closed, day after day: work is being passed on, not finished
+        "SELECT (SELECT count(*) FROM tasks WHERE created LIKE ?1 AND title<>'imported as done'),"
+        f" (SELECT count(*) FROM tasks WHERE updated LIKE ?1 AND status IN {CLOSED} AND title<>'imported as done')",
+        (now()[:10] + "%",)).fetchone()
     if not total:
         return ("ledger: EMPTY, no scope rows yet. Migrate before any launch: import the scope rows "
                 "(row import), then add every open item as a task or finding on its row.")
@@ -214,7 +258,8 @@ def status_line(con):
     return (f"ledger: {done}/{total} scope rows done ({pct}) | tasks: {n.get('queued', 0)} queued "
             f"({waiting} waiting on another task), "
             f"{n.get('running', 0)} running, {n.get('blocked', 0)} blocked on the user | open findings: "
-            f"{findings} ({loose} without a row) | deferred by the user: {n.get('deferred', 0)}")
+            f"{findings} ({loose} without a row) | deferred by the user: {n.get('deferred', 0)}"
+            f" | today: {today[0]} opened, {today[1]} closed")
 
 
 def show(rows):
@@ -329,6 +374,7 @@ def main(argv=None):
     s.add_argument("--note", default="")
     s.add_argument("--pri", type=int, default=2, choices=[0, 1, 2, 3], help="0 first ... 3 last (default 2)")
     s.add_argument("--after", default="", help="task IDs this one waits for, e.g. 12,15")
+    s.add_argument("--from", dest="parent", default="none", help="ID of the task this is a follow-up of")
 
     s = sub.add_parser("finding", help="record a gap or defect; it keeps its row open until closed")
     s.add_argument("title")
@@ -337,6 +383,9 @@ def main(argv=None):
     s.add_argument("--evidence", default="")
     s.add_argument("--pri", type=int, default=2, choices=[0, 1, 2, 3], help="0 first ... 3 last (default 2)")
     s.add_argument("--after", default="", help="task IDs this one waits for, e.g. 12,15")
+    s.add_argument("--from", dest="parent", required=True,
+                   help="ID of the task you were working on when you found it (its row is used if --row is left "
+                        "out), or none")
 
     for name, hlp in (("start", "mark running"), ("done", "accept: mark done"),
                       ("requeue", "back to queued"), ("block", "cannot move without the user; row stays open")):
@@ -418,7 +467,7 @@ def main(argv=None):
                      CLOSED, CLOSED, f"HAVING count(t.id)=0 OR sum(t.status NOT IN {CLOSED})>0" if a.open else "")
             show(con.execute(q).fetchall())
     elif a.cmd == "add":
-        print(f"task {add_task(con, a.title, a.row, note=a.note, pri=a.pri, after=a.after)} queued on row {a.row}")
+        print(add_task(con, a.title, a.row, note=a.note, pri=a.pri, after=a.after, parent=a.parent))
     elif a.cmd == "pri":
         need_task(con, a.id)
         write(con, "UPDATE tasks SET pri=?, updated=? WHERE id=?", (a.value, now(), a.id))
@@ -435,11 +484,17 @@ def main(argv=None):
         print(f"{len(moved)} task(s) now wait for {a.new} instead of {a.old}: "
               + (", ".join(map(str, moved)) or "no open task waited for it"))
     elif a.cmd == "finding":
-        tid = add_task(con, a.title, a.row, kind="finding", sev=a.sev, evidence=a.evidence, pri=a.pri, after=a.after)
-        print(f"finding {tid} recorded" + (f" on row {a.row}; the row is open until it is closed" if a.row
-              else " WITHOUT a row: the coordinator attaches it (move) or asks the user"))
+        print(add_task(con, a.title, a.row, kind="finding", sev=a.sev, evidence=a.evidence, pri=a.pri, after=a.after,
+                       parent=a.parent))
     elif a.cmd in ("start", "done", "requeue", "block"):
         st = {"start": "running", "done": "done", "requeue": "queued", "block": "blocked"}[a.cmd]
+        left = [str(r[0]) for r in con.execute(  # follow-up tasks that do not simply wait for this one
+            f"SELECT id FROM tasks c WHERE parent=? AND kind='task' AND status NOT IN {CLOSED} AND NOT EXISTS"
+            " (SELECT 1 FROM deps d WHERE d.task=c.id AND d.needs=c.parent)", (a.id,))] if st == "done" else []
+        if left:
+            sys.exit(f"ledger: task {a.id} is not done: its follow-up task(s) {', '.join(left)} are the rest of the "
+                     f"same work and are still open. Finish them first, or keep one task: requeue {a.id} --note "
+                     "\"<what remains>\".")
         set_status(con, a.id, st, a.note, a.owner, a.evidence)
         print(f"task {a.id} {st}; {status_line(con)}")
     elif a.cmd == "defer":
@@ -461,7 +516,8 @@ def main(argv=None):
         elif not a.all:
             where.append(f"status NOT IN {CLOSED}")
         q = ("SELECT id, coalesce(row,'NO ROW'), status, 'P' || pri, kind || ' ' || sev, title,"
-             f" coalesce('waits for ' || {WAITS}, ''), owner, evidence, note FROM tasks t")
+             f" trim(coalesce('waits for ' || {WAITS}, '') || coalesce(' follow-up of ' || parent, '')),"
+             " owner, evidence, note FROM tasks t")
         show(con.execute(q + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY id", args).fetchall())
     elif a.cmd == "next":
         show(con.execute(

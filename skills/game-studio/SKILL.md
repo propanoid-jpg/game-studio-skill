@@ -189,7 +189,7 @@ corpus integration, or `model: "gpt-6-luna"` for an exact named-test run. Claude
 - **Workers never talk to the user and never launch sub-workers.** They decide within scope and
   record decisions in the handoff.
 - **Findings are scope.** A gap or defect a worker finds and cannot fix inside its brief is
-  recorded in the ledger at once (`finding "<what>" --row <scope row> --sev S0-S3 --evidence
+  recorded in the ledger at once (`finding "<what>" --from <task ID> --row <scope row> --sev S0-S3 --evidence
   <path>`) and named in the handoff. It keeps its scope row open, and reopens a done row, until
   it is closed. Nobody but the user rules a finding out of scope or postpones it: no polish
   list, no "later", no "below bar" parking. Workers do not fix other owners' files; the
@@ -285,8 +285,8 @@ queue: what is open, what runs, who owns it, where the evidence is.
 | Command | Use |
 |---|---|
 | `row add KEY TITLE`, `row import FILE`, `row list [--open]` | the scope: one row per scope item (`import`: `key<TAB>title[<TAB>DONE]` per line) |
-| `add TITLE --row KEY [--pri 0-3] [--after IDS]` | a task on a scope row; priority 0 is first, 2 the default; `--after 12,15` makes it wait for those tasks |
-| `finding TITLE --row KEY --sev S0-S3 --evidence PATH` | a gap or defect; workers run this themselves (same `--pri`, `--after`) |
+| `add TITLE --row KEY [--pri 0-3] [--after IDS] [--from ID]` | a task on a scope row; priority 0 is first, 2 the default; `--after 12,15` makes it wait for those tasks |
+| `finding TITLE --from ID --row KEY --sev S0-S3 --evidence PATH` | a gap or defect; workers run this themselves (same `--pri`, `--after`). `--from` is the task it came out of (or `none`). A third generation of follow-ups is not a new item: it is written on the first task of the chain, which opens again |
 | `pri ID 0-3`, `dep ID --after IDS`, `dep ID --drop IDS` | change a priority; add or remove a dependency (loops are refused) |
 | `rewire OLD NEW` | every open task that waits for OLD waits for NEW instead (all or none): the fix when a task was replaced, deferred or split |
 | `next [N]`, `list [--row KEY] [--status S]` | what to launch: only tasks with nothing open to wait for, S0 first, then priority, then the rows closest to done, then a `broken dependency:` line with its fix for every dependency on a task that is gone, blocked on the user or deferred, and every loop; what is open |

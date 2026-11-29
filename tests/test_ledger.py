@@ -31,7 +31,7 @@ class LedgerTests(unittest.TestCase):
         self.run_ledger("add", "build hub", "--row", "101")
         self.assertIn("1/2 scope rows done (50.0%)", self.run_ledger("done", "1"))
         # A gap found later reopens the row: the percentage drops instead of the gap being lost.
-        out = self.run_ledger("finding", "well has no roof support", "--row", "101", "--sev", "S2")
+        out = self.run_ledger("finding", "well has no roof support", "--from", "none", "--row", "101", "--sev", "S2")
         self.assertIn("row is open", out)
         self.assertIn("0/2 scope rows done", self.run_ledger("status"))
         self.assertIn("101 | OPEN | 1 open tasks", self.run_ledger("row", "list", "--open"))
@@ -51,7 +51,7 @@ class LedgerTests(unittest.TestCase):
     def test_finding_without_a_row_is_counted_and_unknown_rows_are_refused(self):
         self.assertIn("EMPTY, no scope rows yet. Migrate", self.run_ledger("status"))
         self.run_ledger("row", "add", "1", "Other")
-        self.assertIn("WITHOUT a row", self.run_ledger("finding", "odd crash"))
+        self.assertIn("WITHOUT a row", self.run_ledger("finding", "odd crash", "--from", "none"))
         self.assertIn("open findings: 1 (1 without a row)", self.run_ledger("status"))
         self.assertIn("no scope row", self.run_ledger("move", "1", "--row", "nope", ok=False))
         self.run_ledger("row", "add", "7", "Stability")
@@ -77,7 +77,7 @@ class LedgerTests(unittest.TestCase):
         self.run_ledger("add", "wire it in", "--row", "1")                          # 1, P2
         self.run_ledger("add", "review it", "--row", "1", "--pri", "0", "--after", "1")  # 2 waits for 1
         self.run_ledger("add", "urgent other", "--row", "1", "--pri", "1")         # 3
-        self.run_ledger("finding", "crash on load", "--row", "1", "--sev", "S0", "--pri", "3")  # 4
+        self.run_ledger("finding", "crash on load", "--from", "none", "--row", "1", "--sev", "S0", "--pri", "3")  # 4
         ids = [line.split(" | ")[0] for line in self.run_ledger("next").splitlines()]
         self.assertEqual(ids, ["4", "3", "1"])  # S0 first, then priority; 2 is hidden while 1 is open
         self.assertIn("(1 waiting on another task)", self.run_ledger("status"))
@@ -143,9 +143,35 @@ class LedgerTests(unittest.TestCase):
         self.assertIn("new build", out)
         self.assertIn("2 | 1 | queued | P2 | task  | wire | waits for 4,5", self.run_ledger("list"))
 
+    def test_follow_ups_cannot_replace_finishing(self):
+        self.run_ledger("row", "add", "1", "Row")
+        self.run_ledger("add", "build the gate", "--row", "1")                                  # 1
+        self.assertIn("--from", self.run_ledger("finding", "gap", "--row", "1", ok=False))      # must name its task
+        # A follow-up task that is the rest of the same work keeps its parent open.
+        self.run_ledger("add", "paste the result into the doc", "--row", "1", "--from", "1")    # 2
+        self.assertIn("task 1 is not done", self.run_ledger("done", "1", ok=False))
+        self.run_ledger("done", "2")
+        # A review made to wait for the build does not: it is planned work, not a remainder.
+        self.run_ledger("add", "review the gate", "--row", "1", "--from", "1", "--after", "1")  # 3
+        self.run_ledger("done", "1")
+        # Findings never hold their parent, and take its row.
+        self.assertIn("finding 4 recorded on row 1", self.run_ledger("finding", "hinge clips", "--from", "3"))
+        self.assertIn("follow-up of 3", self.run_ledger("list"))
+        self.run_ledger("done", "3")
+        # Third generation: not a new item. It lands on the first task, which opens again.
+        out = self.run_ledger("finding", "hinge still clips", "--from", "4", "--sev", "S3", "--evidence", "ev/x")
+        self.assertIn("NOT a new item", out)
+        self.assertIn("chain 1 > 3 > 4", out)
+        listed = self.run_ledger("list")
+        self.assertIn("1 | 1 | queued | P2 | task  | build the gate", listed)
+        self.assertIn("[finding S3 from task 4,", listed)
+        self.assertIn("hinge still clips ev/x", listed)
+        self.assertNotIn("\n5 | ", listed)
+        self.assertRegex(self.run_ledger("status"), r"today: 4 opened, 2 closed")
+
     def test_parallel_writers_lose_nothing(self):
         self.run_ledger("row", "add", "1", "Row")
-        procs = [subprocess.Popen([sys.executable, LEDGER, "finding", f"gap {i}", "--row", "1"], cwd=self.project,
+        procs = [subprocess.Popen([sys.executable, LEDGER, "finding", f"gap {i}", "--from", "none", "--row", "1"], cwd=self.project,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) for i in range(12)]
         for p in procs:
             self.assertEqual(p.wait(), 0, p.stderr.read())

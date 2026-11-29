@@ -39,7 +39,7 @@ workers and you do not accept work; the coordinator does.
   changes history or the tree (`commit`, `checkout`, `reset`, `stash`, `clean`, `push`) unless
   your brief asks for it.
 - Findings are scope: a gap or defect you find and cannot fix inside your brief goes into the
-  ledger at once (`<LEDGER command from the brief> finding "<what>" --row <scope row> --sev
+  ledger at once (`<LEDGER command from the brief> finding "<what>" --from <your task ID> --row <scope row> --sev
   S0-S3 --evidence <path>`) and into the handoff. Never call one out of scope, minor or "for
   later": only the user removes work from the scope. `finding` is the only ledger command you
   run; marking work done, blocked or deferred is the coordinator's. One exception: when the brief
