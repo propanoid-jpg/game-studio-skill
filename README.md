@@ -282,6 +282,9 @@ scripts/ledger.py -h` for the commands.
 
 ## Changelog
 
+- **1.9.6** (a task with open defects is not done)
+  - `done` is refused while an S0-S2 finding recorded `--from` the task is open, the same as for
+    a follow-up task. S3 findings and items made to wait for the task (`--after`) do not hold it.
 - **1.9.5** (acceptance checks: done is shown, not declared)
   - Every task carries acceptance checks, written before work starts (`add --check`, `check add`).
     The ledger gate refuses a launch for a task with none.

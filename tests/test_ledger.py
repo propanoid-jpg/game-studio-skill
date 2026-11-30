@@ -160,9 +160,11 @@ class LedgerTests(unittest.TestCase):
         # A review made to wait for the build does not: it is planned work, not a remainder.
         self.run_ledger("add", "review the gate", "--row", "1", "--from", "1", "--after", "1")  # 3
         self.run_ledger("done", "1")
-        # Findings never hold their parent, and take its row.
+        # A finding takes its parent's row and holds it open until fixed; an S3 one does not.
         self.assertIn("finding 4 recorded on row 1", self.run_ledger("finding", "hinge clips", "--from", "3"))
         self.assertIn("follow-up of 3", self.run_ledger("list"))
+        self.assertIn("item(s) 4 came out of it", self.run_ledger("done", "3", ok=False))
+        self.run_ledger("done", "4")
         self.run_ledger("done", "3")
         # Third generation: not a new item. It lands on the first task, which opens again.
         out = self.run_ledger("finding", "hinge still clips", "--from", "4", "--sev", "S3", "--evidence", "ev/x")
@@ -174,7 +176,13 @@ class LedgerTests(unittest.TestCase):
         self.assertIn("hinge still clips ev/x", listed)
         self.assertNotIn("\n5 | ", listed)
         self.assertIn("open | fixed and shown fixed: hinge still clips", self.run_ledger("check", "list", "1"))
-        self.assertRegex(self.run_ledger("status"), r"today: 4 opened, 2 closed")
+        self.assertRegex(self.run_ledger("status"), r"today: 4 opened, 3 closed")
+
+    def test_s3_finding_does_not_hold_its_task(self):
+        self.run_ledger("row", "add", "1", "Row")
+        self.run_ledger("add", "build the gate", "--row", "1")
+        self.run_ledger("finding", "hinge is a shade dark", "--from", "1", "--sev", "S3")
+        self.run_ledger("done", "1")
 
     def test_done_needs_every_acceptance_check_passed(self):
         self.run_ledger("row", "add", "1", "Row")

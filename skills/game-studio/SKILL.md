@@ -286,7 +286,7 @@ queue: what is open, what runs, who owns it, where the evidence is.
 |---|---|
 | `row add KEY TITLE`, `row import FILE`, `row list [--open]` | the scope: one row per scope item (`import`: `key<TAB>title[<TAB>DONE]` per line) |
 | `add TITLE --row KEY [--pri 0-3] [--after IDS] [--from ID]` | a task on a scope row; priority 0 is first, 2 the default; `--after 12,15` makes it wait for those tasks |
-| `finding TITLE --from ID --row KEY --sev S0-S3 --evidence PATH` | a gap or defect; workers run this themselves (same `--pri`, `--after`). `--from` is the task it came out of (or `none`). A third generation of follow-ups is not a new item: it is written on the first task of the chain, which opens again |
+| `finding TITLE --from ID --row KEY --sev S0-S3 --evidence PATH` | a gap or defect; workers run this themselves (same `--pri`, `--after`). `--from` is the task it came out of (or `none`); that task cannot be `done` while the finding is open, unless it is S3. A third generation of follow-ups is not a new item: it is written on the first task of the chain, which opens again |
 | `pri ID 0-3`, `dep ID --after IDS`, `dep ID --drop IDS` | change a priority; add or remove a dependency (loops are refused) |
 | `add ... --check TEXT`, `check add ID TEXT`, `check list ID` | acceptance checks: the command to run or the result to see that proves the task done. A task with none cannot launch |
 | `check pass ID N --evidence PATH`, `check fail ID N --note TEXT` | record a check's result (workers run these); `done` is refused until every check has passed |

@@ -560,13 +560,13 @@ def main(argv=None):
                        parent=a.parent))
     elif a.cmd in ("start", "done", "requeue", "block"):
         st = {"start": "running", "done": "done", "requeue": "queued", "block": "blocked"}[a.cmd]
-        left = [str(r[0]) for r in con.execute(  # follow-up tasks that do not simply wait for this one
-            f"SELECT id FROM tasks c WHERE parent=? AND kind='task' AND status NOT IN {CLOSED} AND NOT EXISTS"
+        left = [str(r[0]) for r in con.execute(  # follow-ups and S0-S2 findings that do not simply wait for this one
+            f"SELECT id FROM tasks c WHERE parent=? AND sev<>'S3' AND status NOT IN {CLOSED} AND NOT EXISTS"
             " (SELECT 1 FROM deps d WHERE d.task=c.id AND d.needs=c.parent)", (a.id,))] if st == "done" else []
         if left:
-            sys.exit(f"ledger: task {a.id} is not done: its follow-up task(s) {', '.join(left)} are the rest of the "
-                     f"same work and are still open. Finish them first, or keep one task: requeue {a.id} --note "
-                     "\"<what remains>\".")
+            sys.exit(f"ledger: task {a.id} is not done: item(s) {', '.join(left)} came out of it (follow-up tasks, "
+                     f"S0-S2 findings) and are still open. Finish them first, or requeue {a.id} --note "
+                     "\"<what remains>\" and fix them in this task.")
         total, open_ = checks_left(con, a.id) if st == "done" else (1, [])
         if not total or open_:
             sys.exit(f"ledger: task {a.id} is not done: " + (f"check(s) {', '.join(open_)} have not passed (check list "
