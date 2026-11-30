@@ -77,7 +77,10 @@ HANDOFF
   integration worker's outstanding sweeps in your handoff".
 - **Prep worker:** assets, capture environment, resolutions, stability probes, proof the current
   state fails, spec discrepancies to report.
-- **Acceptance review (visual polish worker):** the items with their paths, the reference set
+- **Acceptance review (visual polish worker):** the reviewed task's ID and its acceptance checks
+  (paste `LEDGER check list <reviewed task ID>`): the verdict is recorded on them (`check fail
+  <reviewed task ID> <N> --note`), which opens that task again. The review's own task is created
+  with `add --from <reviewed ID> --after <reviewed ID>`. Then the items with their paths, the reference set
   (`<quality_refs>` for the class) and each concept, the capture distance and views; "judge against
   the references, not the builder's handoff; change nothing; PASS or FAIL per item with ranked
   defects". Do not paste the builder's verdict.

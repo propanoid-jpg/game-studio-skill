@@ -283,7 +283,8 @@ scripts/ledger.py -h` for the commands.
 ## Changelog
 
 - **1.10.0** (chains of "improvements" stop)
-  - Nice to have: an S2/S3 finding recorded from a review task, or past 10 follow-ups on its first
+  - Nice to have: an S2/S3 finding recorded from a review task (run by `visual-review`, created
+    with `add --from X --after X`), or past 10 follow-ups on its first
     task, is listed last and holds neither its row nor its task. The ledger decides, never a
     worker; S0/S1 are never nice to have. `status` ends with `nice to have: N`.
   - A review's verdict goes on the built task's checks: `check fail` on a done task opens it again

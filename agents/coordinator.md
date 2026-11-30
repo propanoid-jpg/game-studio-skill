@@ -115,7 +115,9 @@ the signal to delegate.
    never park it on a list and never fold it into "later": only the user removes work from the
    scope (`defer ID --user "<their words, dated>"`). The one exception is the user's standing
    decision (2026-11-30), which the ledger applies by itself: an S2 or S3 finding recorded from a
-   review task, or past 10 follow-ups on its first task, is **nice to have**. It stays in the ledger
+   review task (a `visual-review` task created with `add --from <reviewed ID> --after <reviewed ID>`;
+   its brief carries the reviewed task's ID and `check list`), or past 10 follow-ups on its first
+   task, is **nice to have**. It stays in the ledger
    and in `status`, is listed last and holds neither its row nor its task; you never mark one by
    judgement. A review's real verdict is a failed check on the built task (`check fail`, which opens
    that task again); a crash, dead end or broken feature is S0 or S1 and is never nice to have. For a

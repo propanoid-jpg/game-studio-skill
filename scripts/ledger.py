@@ -198,7 +198,9 @@ def add_task(con, title, row, kind="task", sev="", evidence="", note="", status=
         ids = chain(con, parent)
         first = ids[-1]
         if kind == "finding" and sev in ("S2", "S3"):  # S0/S1 are never nice to have
-            if con.execute("SELECT owner FROM tasks WHERE id=?", (parent,)).fetchone()[0] in REVIEWERS:
+            # A review is a reviewer's task made to wait for the task it reviews (add --from X --after X).
+            if con.execute("SELECT owner FROM tasks p WHERE id=? AND EXISTS (SELECT 1 FROM deps d WHERE d.task=p.id"
+                           " AND d.needs=p.parent)", (parent,)).fetchone() in [(r,) for r in REVIEWERS]:
                 nice = f"it is outside the checks of the review, task {parent}"
             elif pile(con, first)[0] >= CAP:
                 nice = f"task {first} already has {CAP} follow-ups"
