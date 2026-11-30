@@ -61,6 +61,15 @@ class GateTests(unittest.TestCase):
         self.ledger("done", "1")
         self.assertIn("is done", self.launch("feature-dev", brief % 1)["permissionDecisionReason"])
 
+    def test_a_pile_of_open_follow_ups_needs_a_root_cause_brief(self):
+        brief = "GOAL x\nLEDGER: python ledger.py; your task 1 on scope row 1\nEvidence folder: ev/a/b/"
+        self.ledger("row", "add", "1", "Row")
+        self.ledger("add", "build", "--row", "1", "--check", "run_tests.sh build passes")
+        for i in range(5):  # five follow-ups, none closed
+            self.ledger("finding", f"build defect {i}", "--from", "1")
+        self.assertIn("not closing it", self.launch("feature-dev", brief)["permissionDecisionReason"])
+        self.assertEqual(self.launch("feature-dev", brief + "\nROOT CAUSE: to be found by this worker"), {})
+
     def test_queue_doc_cannot_grow_past_the_limit(self):
         todo = Path(self.project, "docs", "TODO.md")
         todo.write_text("x" * 12000, encoding="utf-8")

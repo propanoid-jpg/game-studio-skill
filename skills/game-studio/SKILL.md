@@ -58,6 +58,7 @@ clone (`~/.claude/plugins/marketplaces/game-studio/skills/game-studio/`), which
 | `references/worker-rules.md` | CANONICAL worker rules; role agents carry the hard limits, so a brief pastes only `project.md` "Worker hard limits" (both blocks for Codex or general-purpose launches) |
 | `references/workflow.md` | planning or implementing a feature, UI/graphics or art change |
 | `references/qa.md` | testing, corpora, bots, balance tables, triage |
+| `references/proven-rules.md` | planning or checking code with one exact right answer (formulas, tables, state machines, generators): invariants over many seeds, and a Lean model as referee where Lean is set up |
 | `references/release.md` | only after explicit user approval of a release |
 | `references/licences.md` | before installing, downloading or using any generation engine or model, and before promoting or shipping any generated asset |
 | `references/asset-pipeline.md` | planning or running any local generation: ComfyUI topology, the single GPU slot, MCP vs REST batch routes, manifest contract |
@@ -289,10 +290,12 @@ queue: what is open, what runs, who owns it, where the evidence is.
 | `finding TITLE --from ID --row KEY --sev S0-S3 --evidence PATH` | a gap or defect; workers run this themselves (same `--pri`, `--after`). `--from` is the task it came out of (or `none`); that task cannot be `done` while the finding is open, unless it is S3. A third generation of follow-ups is not a new item: it is written on the first task of the chain, which opens again |
 | `pri ID 0-3`, `dep ID --after IDS`, `dep ID --drop IDS` | change a priority; add or remove a dependency (loops are refused) |
 | `add ... --check TEXT`, `check add ID TEXT`, `check list ID` | acceptance checks: the command to run or the result to see that proves the task done. A task with none cannot launch |
-| `check pass ID N --evidence PATH`, `check fail ID N --note TEXT` | record a check's result (workers run these); `done` is refused until every check has passed |
+| `check pass ID N --evidence PATH`, `check fail ID N --note TEXT` | record a check's result (workers run these); `done` is refused until every check has passed. `check fail` on a done task opens it again: a review's verdict goes on the built task's checks, not into a new finding |
 | `check replace ID N TEXT --why REASON` | the only way to change a check: the old text stays on record |
+| nice to have | set by the ledger, never by a worker: an S2/S3 finding recorded `--from` a review task (`visual-review`), or past 10 follow-ups on its first task, is listed last and holds neither its row nor its task. S0/S1 are never nice to have. `status` counts them |
+| `nice ID`, `confirm ID --by TASK` | coordinator only. `nice`: demote an open S2/S3 finding of a pile past 10 follow-ups. `confirm`: a nice-to-have finding that a second, different task also reported becomes real work again |
 | `rewire OLD NEW` | every open task that waits for OLD waits for NEW instead (all or none): the fix when a task was replaced, deferred or split |
-| `next [N]`, `list [--row KEY] [--status S]` | what to launch: only tasks with nothing open to wait for, S0 first, then priority, then the rows closest to done, then a `broken dependency:` line with its fix for every dependency on a task that is gone, blocked on the user or deferred, and every loop; what is open |
+| `next [N]`, `list [--row KEY] [--status S]` | what to launch: only tasks with nothing open to wait for, S0 first, then priority, then the rows closest to done, then a `broken dependency:` line with its fix for every dependency on a task that is gone, blocked on the user or deferred, and every loop, then a `not converging:` line for every first task with 5 or more follow-ups of which half or more are still open (a launch under it needs a `ROOT CAUSE:` line in the brief); what is open |
 | `start ID --owner ROLE --evidence FOLDER`, `done ID`, `requeue ID` | launch, accept, put back |
 | `block ID --note REASON` | cannot move without the user; the row stays open |
 | `defer ID --user "WORDS, DATE"` | removed from this scope, on the user's own words only |

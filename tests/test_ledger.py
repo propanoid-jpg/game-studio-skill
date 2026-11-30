@@ -178,6 +178,41 @@ class LedgerTests(unittest.TestCase):
         self.assertIn("open | fixed and shown fixed: hinge still clips", self.run_ledger("check", "list", "1"))
         self.assertRegex(self.run_ledger("status"), r"today: 4 opened, 3 closed")
 
+    def test_follow_ups_past_the_cap_are_nice_to_have_and_a_stuck_pile_is_reported(self):
+        self.run_ledger("row", "add", "1", "Row")
+        self.run_ledger("add", "build the gate", "--row", "1")                                   # 1
+        for i in range(10):                                                                      # 2..11
+            self.assertIn("row is open", self.run_ledger("finding", f"gate defect {i}", "--from", "1"))
+        self.assertIn("finding 12 recorded as NICE TO HAVE", self.run_ledger("finding", "hinge a shade dark", "--from", "1"))
+        self.assertIn("row is open", self.run_ledger("finding", "gate crashes", "--from", "1", "--sev", "S1"))  # 13
+        out = self.run_ledger("next", "20")
+        self.assertIn("not converging: task 1 has 11 follow-ups and 11 are still open", out)
+        self.assertIn("finding S2 nice-to-have | hinge a shade dark", out.splitlines()[12])      # listed last
+        self.assertIn("nice to have: 1", self.run_ledger("status"))
+        # The coordinator may demote an old S2/S3 of an over-cap pile, never an S0/S1 or one under the cap.
+        self.assertIn("nothing changed", self.run_ledger("nice", "13", ok=False))
+        self.assertIn("finding 5 is nice to have", self.run_ledger("nice", "5"))
+        self.assertIn("nothing changed", self.run_ledger("nice", "6", ok=False))
+
+    def test_review_findings_outside_the_checks_are_nice_to_have(self):
+        self.run_ledger("row", "add", "1", "Row")
+        self.run_ledger("add", "build the hall", "--row", "1")                                   # 1
+        self.run_ledger("done", "1")
+        self.run_ledger("add", "review the hall", "--row", "1")                                  # 2
+        self.run_ledger("start", "2", "--owner", "visual-review")
+        self.assertIn("NICE TO HAVE", self.run_ledger("finding", "lamp is a shade dark", "--from", "2"))   # 3
+        self.assertIn("row is open", self.run_ledger("finding", "door cannot open", "--from", "2", "--sev", "S1"))  # 4
+        self.run_ledger("done", "4")
+        self.run_ledger("done", "2")                                # the nice one holds neither the review ...
+        self.assertIn("1 | DONE | 0 open tasks", self.run_ledger("row", "list"))                 # ... nor the row
+        # The review's real verdict is a failed check on the built task, which opens it again: no new item.
+        self.assertIn("task 1 is open again", self.run_ledger("check", "fail", "1", "1", "--note", "lamp unlit"))
+        self.assertIn("1 | 1 | queued", self.run_ledger("list"))
+        # A second, different task reporting the same thing makes it real work.
+        self.assertIn("nothing changed", self.run_ledger("confirm", "3", "--by", "2", ok=False))
+        self.assertIn("real work again", self.run_ledger("confirm", "3", "--by", "1"))
+        self.assertIn("3 | 1 | queued | P2 | finding S2 |", self.run_ledger("list"))
+
     def test_s3_finding_does_not_hold_its_task(self):
         self.run_ledger("row", "add", "1", "Row")
         self.run_ledger("add", "build the gate", "--row", "1")

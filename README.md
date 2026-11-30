@@ -282,6 +282,18 @@ scripts/ledger.py -h` for the commands.
 
 ## Changelog
 
+- **1.10.0** (chains of "improvements" stop)
+  - Nice to have: an S2/S3 finding recorded from a review task, or past 10 follow-ups on its first
+    task, is listed last and holds neither its row nor its task. The ledger decides, never a
+    worker; S0/S1 are never nice to have. `status` ends with `nice to have: N`.
+  - A review's verdict goes on the built task's checks: `check fail` on a done task opens it again
+    instead of a new finding being written.
+  - `next` prints `not converging:` for a first task with 5 or more follow-ups of which half or
+    more are open; a launch under it is refused unless the brief has a `ROOT CAUSE:` line.
+  - `nice ID` demotes an open S2/S3 finding of a pile past 10 follow-ups; `confirm ID --by TASK`
+    promotes a nice-to-have finding that a second, different task also reported.
+  - New reference `proven-rules.md`: invariants over many seeds for code with one exact right
+    answer, and a Lean model as referee where the project sets Lean up.
 - **1.9.6** (a task with open defects is not done)
   - `done` is refused while an S0-S2 finding recorded `--from` the task is open, the same as for
     a follow-up task. S3 findings and items made to wait for the task (`--after`) do not hold it.

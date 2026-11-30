@@ -86,6 +86,13 @@ def launch(event, tool_input, root):
         say(event, f"game-studio: launch refused. Ledger task {tid} has no acceptance check. Write what must be shown "
             f"for it to be done before work starts (check add {tid} \"<command to run or result to see>\"), and paste "
             f"check list {tid} into the brief.", True)
+    hit = ledger.stuck(con, tid)
+    if hit and not re.search(r"^\s*ROOT CAUSE:\s*\S", prompt, re.M):
+        first, total, open_ = hit[0]
+        say(event, f"game-studio: launch refused. Task {first} has {total} follow-ups and {open_} are still open: more "
+            f"fixes are not closing it. The next brief on task {tid} is a root-cause diagnosis of the whole pile (line "
+            "ROOT CAUSE: to be found by this worker), and every later brief carries what it found (ROOT CAUSE: <the "
+            "cause>, <the diagnosis handoff>).", True)
     if row[0] == "queued" and row[1]:
         say(event, f"game-studio: launch refused. Ledger task {tid} waits for task(s) {row[1]}. Launch those "
             "first, or remove the dependency (dep --drop) if it is wrong.", True)

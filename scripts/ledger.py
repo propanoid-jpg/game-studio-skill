@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   owner TEXT NOT NULL DEFAULT '', evidence TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
   created TEXT NOT NULL, updated TEXT NOT NULL,
   pri INTEGER NOT NULL DEFAULT 2 CHECK (pri BETWEEN 0 AND 3),
-  parent INTEGER REFERENCES tasks(id));
+  parent INTEGER REFERENCES tasks(id), nice INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS deps (
   task INTEGER NOT NULL REFERENCES tasks(id), needs INTEGER NOT NULL REFERENCES tasks(id),
   PRIMARY KEY (task, needs), CHECK (task <> needs));
@@ -43,6 +43,14 @@ CLOSED = "('done','deferred')"
 UPSTREAM = ("WITH RECURSIVE up(id) AS (SELECT needs FROM deps WHERE task=? UNION SELECT d.needs FROM deps d"
             " JOIN up ON d.task=up.id) SELECT id FROM up")  # every task the given one waits for, however far
 DEPTH = 2  # a follow-up of a follow-up is the last new item in a chain; later ones go back to its first task
+# Nice to have (nice=1): recorded and listed last, but it holds neither its row nor the task it came out of.
+HOLDS = f"status NOT IN {CLOSED} AND nice=0"
+CAP = 10    # follow-ups under one first task; S2/S3 findings past this are nice to have
+STUCK = 5   # with this many follow-ups and half or more still open, fixes are not converging
+REVIEWERS = ("visual-review",)  # their S2/S3 findings are nice to have: a review fails checks, it does not add scope
+FOLDED = "fixed and shown fixed: "
+DOWN = ("WITH RECURSIVE down(id) AS (SELECT id FROM tasks WHERE parent=?1 UNION SELECT t.id FROM tasks t"
+        " JOIN down ON t.parent=down.id) ")  # every item that came out of the given task, however far
 BIG = 20 * 1024 * 1024  # untracked files above this are left out of a snapshot
 
 
@@ -79,7 +87,8 @@ def connect(d):
     con.executescript(SCHEMA)
     have = [c[1] for c in con.execute("PRAGMA table_info(tasks)")]
     for col, ddl in (("pri", "INTEGER NOT NULL DEFAULT 2 CHECK (pri BETWEEN 0 AND 3)"),  # ledger made by 1.9.0
-                     ("parent", "INTEGER REFERENCES tasks(id)")):                        # ledger made before 1.9.4
+                     ("parent", "INTEGER REFERENCES tasks(id)"),                         # ledger made before 1.9.4
+                     ("nice", "INTEGER NOT NULL DEFAULT 0")):                            # ledger made before 1.10.0
         if col not in have:
             con.execute(f"ALTER TABLE tasks ADD COLUMN {col} {ddl}")
     ignore = d / ".gitignore"
@@ -145,10 +154,32 @@ def chain(con, tid):
         ids.append(p)
 
 
+def pile(con, first):
+    """(follow-ups that came out of a first task, those still open). Nice-to-have ones are not counted."""
+    total, open_ = con.execute(DOWN + "SELECT count(*), coalesce(sum(status NOT IN ('done','deferred')),0) FROM tasks"
+                               " WHERE nice=0 AND id IN (SELECT id FROM down)", (first,)).fetchone()
+    folded, fopen = con.execute("SELECT count(*), coalesce(sum(state='open'),0) FROM checks WHERE task=? AND"
+                                " state<>'replaced' AND text LIKE ?", (first, FOLDED + "%")).fetchone()
+    return total + folded, open_ + fopen
+
+
+def stuck(con, tid=None):
+    """First tasks whose fixes are not converging: (task, follow-ups, still open). For one item's chain, or all."""
+    firsts = [chain(con, tid)[-1]] if tid else [r[0] for r in con.execute(
+        "SELECT DISTINCT p.id FROM tasks p JOIN tasks c ON c.parent=p.id WHERE p.parent IS NULL ORDER BY p.id")]
+    out = []
+    for f in firsts:
+        total, open_ = pile(con, f)
+        if total >= STUCK and open_ * 2 >= total:
+            out.append((f, total, open_))
+    return out
+
+
 def add_task(con, title, row, kind="task", sev="", evidence="", note="", status="queued", pri=2, after="",
              parent=None, checks=()):
     """Returns the line to print. A third generation of follow-ups is not a new item: it goes on
-    the first task of its chain, which opens again, so a chain cannot run on forever."""
+    the first task of its chain, which opens again, so a chain cannot run on forever. An S2/S3
+    finding from a review, or past the cap on its first task, is nice to have: it holds nothing."""
     if str(parent or "none").lower() == "none":
         parent = None
     else:
@@ -162,21 +193,32 @@ def add_task(con, title, row, kind="task", sev="", evidence="", note="", status=
     vet_checks(checks)
     needs = parse_ids(con, after)
     t = now()
+    nice = ""
     if parent:
         ids = chain(con, parent)
         first = ids[-1]
-        if len(ids) > DEPTH and con.execute("SELECT status FROM tasks WHERE id=?", (first,)).fetchone()[0] != "deferred":
+        if kind == "finding" and sev in ("S2", "S3"):  # S0/S1 are never nice to have
+            if con.execute("SELECT owner FROM tasks WHERE id=?", (parent,)).fetchone()[0] in REVIEWERS:
+                nice = f"it is outside the checks of the review, task {parent}"
+            elif pile(con, first)[0] >= CAP:
+                nice = f"task {first} already has {CAP} follow-ups"
+        if not nice and len(ids) > DEPTH and con.execute("SELECT status FROM tasks WHERE id=?", (first,)).fetchone()[0] != "deferred":
             what = " ".join(x for x in (f"[{kind} {sev}".strip() + f" from task {parent}, {t}]", title, evidence) if x)
             write(con, "UPDATE tasks SET status=CASE status WHEN 'done' THEN 'queued' ELSE status END, updated=?,"
                   " note=trim(note || ' | ' || ?, ' |') WHERE id=?", (t, what, first))
-            add_checks(con, first, [f"fixed and shown fixed: {title}", *checks])  # it cannot close again without this
+            add_checks(con, first, [FOLDED + title, *checks])  # it cannot close again without this
             return (f"NOT a new item: task {parent} is already a follow-up of a follow-up (chain "
                     f"{' > '.join(map(str, reversed(ids)))}). Recorded on task {first}, which is open again: its "
                     "next worker finishes everything in its note in one go, starting from the root cause.")
-    tid = write(con, "INSERT INTO tasks(row,title,kind,sev,status,evidence,note,created,updated,pri,parent)"
-                " VALUES(?,?,?,?,?,?,?,?,?,?,?)", (row, title, kind, sev, status, evidence, note, t, t, pri, parent)).lastrowid
+    tid = write(con, "INSERT INTO tasks(row,title,kind,sev,status,evidence,note,created,updated,pri,parent,nice)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                (row, title, kind, sev, status, evidence, note, t, t, 3 if nice else pri, parent, bool(nice))).lastrowid
     add_deps(con, tid, needs)
     add_checks(con, tid, checks)
+    if nice:
+        return (f"finding {tid} recorded as NICE TO HAVE ({nice}): it is listed last and holds neither its row "
+                f"nor task {parent}. A defect that breaks a check is recorded on the check (check fail), and a "
+                "crash, dead end or broken feature is S0 or S1.")
     if kind == "task":
         return f"task {tid} queued on row {row}"
     return f"finding {tid} recorded" + (f" on row {row}; the row is open until it is closed" if row
@@ -269,12 +311,13 @@ def status_line(con):
     total = con.execute("SELECT count(*) FROM rows").fetchone()[0]
     done = con.execute(
         "SELECT count(*) FROM rows r WHERE EXISTS (SELECT 1 FROM tasks t WHERE t.row=r.key)"
-        f" AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.row=r.key AND t.status NOT IN {CLOSED})"
+        f" AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.row=r.key AND {HOLDS})"
     ).fetchone()[0]
+    nice = con.execute(f"SELECT count(*) FROM tasks WHERE nice=1 AND status NOT IN {CLOSED}").fetchone()[0]
     n = dict(con.execute("SELECT status, count(*) FROM tasks GROUP BY status").fetchall())
     waiting = con.execute(f"SELECT count(*) FROM tasks t WHERE status='queued' AND {WAITS} IS NOT NULL").fetchone()[0]
     findings, loose = con.execute(
-        f"SELECT count(*), coalesce(sum(row IS NULL),0) FROM tasks WHERE kind='finding' AND status NOT IN {CLOSED}"
+        f"SELECT count(*), coalesce(sum(row IS NULL),0) FROM tasks WHERE kind='finding' AND {HOLDS}"
     ).fetchone()
     today = con.execute(  # more opened than closed, day after day: work is being passed on, not finished
         "SELECT (SELECT count(*) FROM tasks WHERE created LIKE ?1 AND title<>'imported as done'),"
@@ -288,7 +331,7 @@ def status_line(con):
             f"({waiting} waiting on another task), "
             f"{n.get('running', 0)} running, {n.get('blocked', 0)} blocked on the user | open findings: "
             f"{findings} ({loose} without a row) | deferred by the user: {n.get('deferred', 0)}"
-            f" | today: {today[0]} opened, {today[1]} closed")
+            f" | today: {today[0]} opened, {today[1]} closed | nice to have: {nice}")
 
 
 def show(rows):
@@ -451,6 +494,12 @@ def main(argv=None):
     s.add_argument("old", type=int)
     s.add_argument("new", type=int)
 
+    s = sub.add_parser("nice", help=f"make an open S2/S3 finding nice to have (only past {CAP} follow-ups on its first task)")
+    s.add_argument("id", type=int)
+    s = sub.add_parser("confirm", help="a nice-to-have finding is real work: a second, different task reported it too")
+    s.add_argument("id", type=int)
+    s.add_argument("--by", type=int, required=True, help="ID of the second task that reported it")
+
     s = sub.add_parser("move", help="attach a task or finding to a scope row")
     s.add_argument("id", type=int)
     s.add_argument("--row", required=True)
@@ -500,10 +549,10 @@ def main(argv=None):
                 count += 1
             print(f"{count} rows imported; {status_line(con)}")
         else:
-            q = ("SELECT r.key, CASE WHEN count(t.id)>0 AND sum(t.status NOT IN %s)=0 THEN 'DONE' ELSE 'OPEN' END,"
-                 " coalesce(sum(t.status NOT IN %s),0) || ' open tasks', r.title FROM rows r"
+            q = ("SELECT r.key, CASE WHEN count(t.id)>0 AND sum(%s)=0 THEN 'DONE' ELSE 'OPEN' END,"
+                 " coalesce(sum(%s),0) || ' open tasks', r.title FROM rows r"
                  " LEFT JOIN tasks t ON t.row=r.key GROUP BY r.key %s ORDER BY r.rowid") % (
-                     CLOSED, CLOSED, f"HAVING count(t.id)=0 OR sum(t.status NOT IN {CLOSED})>0" if a.open else "")
+                     HOLDS, HOLDS, f"HAVING count(t.id)=0 OR sum({HOLDS})>0" if a.open else "")
             show(con.execute(q).fetchall())
     elif a.cmd == "add":
         print(add_task(con, a.title, a.row, note=a.note, pri=a.pri, after=a.after, parent=a.parent, checks=a.check))
@@ -541,6 +590,9 @@ def main(argv=None):
             elif a.action == "fail":
                 write(con, "UPDATE checks SET state='open', evidence='', note=?, updated=? WHERE task=? AND n=?",
                       (a.note, now(), a.id, n))
+                if con.execute("SELECT status FROM tasks WHERE id=?", (a.id,)).fetchone()[0] == "done":
+                    set_status(con, a.id, "queued", f"open again: check {n} failed: {a.note}")  # not a new item
+                    print(f"task {a.id} is open again: the fix belongs to it, not to a new finding.")
             else:  # replace: the old text stays on record, a check is never edited or deleted
                 if len(a.args) < 2 or not a.why:
                     sys.exit("ledger: check replace ID N \"<new text>\" --why \"<why the old check was wrong>\"")
@@ -561,7 +613,7 @@ def main(argv=None):
     elif a.cmd in ("start", "done", "requeue", "block"):
         st = {"start": "running", "done": "done", "requeue": "queued", "block": "blocked"}[a.cmd]
         left = [str(r[0]) for r in con.execute(  # follow-ups and S0-S2 findings that do not simply wait for this one
-            f"SELECT id FROM tasks c WHERE parent=? AND sev<>'S3' AND status NOT IN {CLOSED} AND NOT EXISTS"
+            f"SELECT id FROM tasks c WHERE parent=? AND sev<>'S3' AND {HOLDS} AND NOT EXISTS"
             " (SELECT 1 FROM deps d WHERE d.task=c.id AND d.needs=c.parent)", (a.id,))] if st == "done" else []
         if left:
             sys.exit(f"ledger: task {a.id} is not done: item(s) {', '.join(left)} came out of it (follow-up tasks, "
@@ -577,6 +629,28 @@ def main(argv=None):
     elif a.cmd == "defer":
         set_status(con, a.id, "deferred", "deferred by the user: " + a.user)
         print(f"task {a.id} deferred on the user's word; {status_line(con)}")
+    elif a.cmd in ("nice", "confirm"):
+        need_task(con, a.id)
+        kind, sev, st, parent, nice = con.execute(
+            "SELECT kind, sev, status, parent, nice FROM tasks WHERE id=?", (a.id,)).fetchone()
+        if a.cmd == "nice":
+            first = chain(con, a.id)[-1]
+            if kind != "finding" or sev not in ("S2", "S3") or st in ("done", "deferred") or pile(con, first)[0] <= CAP:
+                sys.exit(f"ledger: nothing changed. Only an open S2 or S3 finding under a first task with more than "
+                         f"{CAP} follow-ups can be made nice to have; anything else leaves the scope only on the "
+                         "user's word (defer --user).")
+            write(con, "UPDATE tasks SET nice=1, pri=3, updated=?, note=trim(note || ' | ' || ?, ' |') WHERE id=?",
+                  (now(), f"nice to have: task {first} has more than {CAP} follow-ups", a.id))
+            print(f"finding {a.id} is nice to have; {status_line(con)}")
+        else:
+            need_task(con, a.by)
+            if not nice or a.by in (a.id, parent):
+                sys.exit(f"ledger: nothing changed. confirm promotes a nice-to-have finding that a second, different "
+                         f"task also reported; {a.id} is " + ("not nice to have." if not nice else
+                                                              f"confirmed only by a task other than {parent}."))
+            write(con, "UPDATE tasks SET nice=0, pri=2, updated=?, note=trim(note || ' | ' || ?, ' |') WHERE id=?",
+                  (now(), f"also reported by task {a.by}: real work", a.id))
+            print(f"finding {a.id} is real work again and holds its row; {status_line(con)}")
     elif a.cmd == "move":
         need_task(con, a.id)
         need_row(con, a.row)
@@ -592,18 +666,24 @@ def main(argv=None):
             args.append(a.status)
         elif not a.all:
             where.append(f"status NOT IN {CLOSED}")
-        q = ("SELECT id, coalesce(row,'NO ROW'), status, 'P' || pri, kind || ' ' || sev, title,"
+        q = ("SELECT id, coalesce(row,'NO ROW'), status, 'P' || pri,"
+             " kind || ' ' || sev || CASE nice WHEN 1 THEN ' nice-to-have' ELSE '' END, title,"
              f" trim(coalesce('waits for ' || {WAITS}, '') || coalesce(' follow-up of ' || parent, '')),"
              " owner, evidence, note FROM tasks t")
         show(con.execute(q + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY id", args).fetchall())
     elif a.cmd == "next":
         show(con.execute(
-            "SELECT t.id, coalesce(t.row,'NO ROW'), 'P' || t.pri, t.kind || ' ' || t.sev, t.title, t.note FROM tasks t"
-            f" WHERE t.status='queued' AND {WAITS} IS NULL ORDER BY (t.sev='S0') DESC, t.pri,"
-            f" (SELECT count(*) FROM tasks o WHERE o.row=t.row AND o.status NOT IN {CLOSED}), t.id LIMIT ?",
+            "SELECT t.id, coalesce(t.row,'NO ROW'), 'P' || t.pri,"
+            " t.kind || ' ' || t.sev || CASE t.nice WHEN 1 THEN ' nice-to-have' ELSE '' END, t.title, t.note FROM tasks t"
+            f" WHERE t.status='queued' AND {WAITS} IS NULL ORDER BY t.nice, (t.sev='S0') DESC, t.pri,"
+            f" (SELECT count(*) FROM tasks o WHERE o.row=t.row AND o.{HOLDS}), t.id LIMIT ?",
             (a.n,)).fetchall())
         for p in dep_problems(con):  # fix these first: they hide work from this list or let it out early
             print("broken dependency: " + p)
+        for first, total, open_ in stuck(con):
+            print(f"not converging: task {first} has {total} follow-ups and {open_} are still open. More fixes are "
+                  "not closing it: the next brief on it or any item under it is a root-cause diagnosis, and every "
+                  "later one carries the cause (a ROOT CAUSE: line; a launch without one is refused).")
     con.close()
 
 

@@ -25,7 +25,11 @@ not against the builder's claims. Put item and reference side by side at native 
 sharp close-up and an ordinary gameplay view; never an upscaled or smoothed crop) and first show
 the subject is in frame at the stated distance. Return PASS or FAIL per item with ranked defects.
 PASS means a player would take it for the same quality as the reference set; when unsure, FAIL
-with the reason. You change nothing in an acceptance review.
+with the reason. You change nothing in an acceptance review. Record the verdict on the reviewed
+task's own acceptance checks (the brief lists them): `check fail <reviewed task ID> <N> --note
+"<ranked defects>"` opens that task again, so its fix is not a new item. A crash, dead end or
+broken feature outside the checks is an S0 or S1 finding. Anything else you notice outside the
+checks is still recorded as an S2 or S3 finding; the ledger files it as nice to have.
 
 ## Hard rules (from the game-studio worker rules; the brief may tighten, never loosen them)
 

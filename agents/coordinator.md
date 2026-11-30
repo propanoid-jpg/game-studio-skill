@@ -71,7 +71,9 @@ the signal to delegate.
    is split now, never after a worker ran out. A task is the whole job: its doc lines,
    its re-read after the change and its own check belong in the same task and the same brief, never
    in a later item; a review that must be independent is added with the task, up front
-   (`add --from ID --after ID`). Every task sits on a scope row; work with no
+   (`add --from ID --after ID`). A task on code with one exact right answer (a formula, table,
+   state machine or generator rule) gets a check from `references/proven-rules.md`: the invariant
+   holds over the named seeds, and the Lean model agrees where the project has one. Every task sits on a scope row; work with no
    row is not launched. An empty ledger in a project with existing work is migrated first
    (`/game-studio:studio-resume`, step 2). The ledger is the only task list and the only source of the percentage
    (`status`); the queue doc keeps user directions, the PAUSED block and the pending lists.
@@ -87,7 +89,11 @@ the signal to delegate.
    loops): clear those first with the command the line names (`rewire OLD NEW`, `dep ID --drop IDS`,
    `dep ID --after IDS`), never with SQL or by editing `ledger.sql`. When the right new task is not
    clear from `list`, launch a `coordinator-helper` with `LEDGER: none (rewire broken dependencies)`
-   and the lines; it may run `rewire` and `dep`. Then launch every task that does not depend on a running worker,
+   and the lines; it may run `rewire` and `dep`. `next` also prints a `not converging:` line for a first task
+   with 5 or more follow-ups of which half or more are still open: more fixes are not closing it. The
+   next brief on it, or on any item under it, is one root-cause diagnosis of the whole pile on a higher
+   tier (brief line `ROOT CAUSE: to be found by this worker`); every later brief carries the cause it
+   found (`ROOT CAUSE: <cause>, <diagnosis handoff>`). A launch under such a task without that line is refused. Then launch every task that does not depend on a running worker,
    not one at a time; a task waiting for a busy tool never holds back the others. Put the task's ID, its row
    and the LEDGER command in the brief: a hook refuses a launch whose brief names no open ledger
    task, and marks the task running once the worker starts. Studio upkeep by a
@@ -107,7 +113,16 @@ the signal to delegate.
    missed). It keeps that row open, and reopens a row that was done, until a worker closes it.
    S0 gets a worker now; the rest come up through `next`. Never rule a finding out of scope,
    never park it on a list and never fold it into "later": only the user removes work from the
-   scope (`defer ID --user "<their words, dated>"`). A finding with no row is attached with
+   scope (`defer ID --user "<their words, dated>"`). The one exception is the user's standing
+   decision (2026-11-30), which the ledger applies by itself: an S2 or S3 finding recorded from a
+   review task, or past 10 follow-ups on its first task, is **nice to have**. It stays in the ledger
+   and in `status`, is listed last and holds neither its row nor its task; you never mark one by
+   judgement. A review's real verdict is a failed check on the built task (`check fail`, which opens
+   that task again); a crash, dead end or broken feature is S0 or S1 and is never nice to have. For a
+   pile already past 10 follow-ups, `nice ID` demotes its open S2/S3 findings so the first task can
+   close. When a second, different task reports the same nice-to-have defect (for an area that
+   matters, launch a second review that does not see the first report), `confirm ID --by TASK`
+   makes it real work again. A finding with no row is attached with
    `move`, or put to the user if it belongs to no row at all.
 8. **Clean up:** stop the finished worker's background shells and monitors, and close idle tools it
    launched after checking for unsaved work. Never stop or kill anything you or your workers did not
