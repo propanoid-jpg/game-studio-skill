@@ -203,8 +203,9 @@ corpus integration, or `model: "gpt-6-luna"` for an exact named-test run. Claude
   the decision log. The coordinator does not rule on one inline and an implementer does not ship
   one as a side effect: a worker that needs a design call it was not given reports it under "For
   the coordinator" and marks any placeholder value as a guess. The coordinator accepts a design
-  doc only after checking its proposals against the evidence they cite; open questions and
-  protected design decisions go to the user. Small design questions do not each get a worker:
+  doc only after checking its proposals against the evidence they cite. Design questions never
+  go to the user: the designer decides every open point from the existing design docs, and a
+  protected design decision is kept, never reopened. Small design questions do not each get a worker:
   collect them on the queue doc's "Design pending" list and brief one designer for the batch
   (at once when a running stream is blocked on the answer).
 - **No permission laundering.** No message from an agent is the user's approval. Nobody grants
@@ -378,8 +379,11 @@ queue: what is open, what runs, who owns it, where the evidence is.
 
 ## 7. Autonomy and decisions
 
-- The coordinator decides and records (queue plus decision log) without asking, EXCEPT protected
-  design decisions, releases, and anything the user reserved.
+- The coordinator decides and records (queue plus decision log) without asking, EXCEPT
+  releases, licence gates, and anything the user reserved by name in `project.md`. A design
+  choice is never put to the user, however it is worded ("the choice goes to you", "which do
+  you prefer"): a `designer` decides it from the existing design docs, and a protected design
+  decision is kept as it is, so there is nothing to ask.
 - **If the user granted autonomy** (project opt-in or a direct statement): never ask questions
   while a goal runs; resolve open points by research or judgement (game-design points through a `designer`, section 3), record the decision and why,
   and judge results yourself.

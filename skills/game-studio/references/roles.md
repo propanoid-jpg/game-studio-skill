@@ -53,7 +53,7 @@ WebFetch, WebSearch, AskUserQuestion; no Write and no MCP tools. A hook warns (o
 `enforce_delegation: block`) when the main session writes anything else.
 
 **Allowed:** launching and messaging workers, reviewing, read-only checks, deciding without asking
-except protected design decisions and releases.
+except releases, licence gates and what the user reserved by name in `project.md`. Design choices are never put to the user.
 
 **Owns (edits directly):** the ledger (through its command, `snapshot` included), the queue doc (user directions, PAUSED block, pending lists), the decision log, its memory and
 `project.md`. The project instruction file (on user direction) and status or knowledge-base pages
@@ -188,11 +188,11 @@ encounters).
 web research. No edits to game code, data, scenes or assets; no tuning by probe (balance worker).
 
 **Outputs:** numbered proposals with evidence, exact rules and numbers, build cost, risk and an
-in-play check; decisions and assumptions; open questions for the user with a recommendation;
+in-play check; decisions and assumptions; every open point decided from the existing design docs (none left for the user);
 gaps to the named milestone; a build plan cut into chunks with a role and tier each.
 
 **Hands off when:** the design doc is complete; the coordinator checks it against its evidence,
-takes open questions and protected decisions to the user, and briefs cheaper workers to build it.
+records the decisions, and briefs cheaper workers to build it. Nothing in it goes to the user.
 
 ---
 
@@ -243,11 +243,11 @@ user asks. **Hands off when:** COMPLETE or BLOCKED with the owner of each blocke
 | Generation defect (invalid seed, no fallback, overlap) | feature or integration worker |
 | Asset geometry/rig/material problem | exclusive-tool queue (with the prep packet) |
 | Placement, near-miss comparison | integration/validation worker |
-| Design question (a mechanic, rule, stat, curve or target nobody decided) | designer, then the user if protected |
+| Design question (a mechanic, rule, stat, curve or target nobody decided) | designer (decides it; a protected decision is kept) |
 | Tuning, difficulty, economy against set targets | balance worker |
 | Readability, lighting, UI clutter | visual polish/review worker |
 | Doc or vault drift | knowledge keeper |
-| Protected design conflict | coordinator, then the user |
+| Protected design conflict | designer: the protected decision stands, the conflicting work is a finding |
 | Generated-asset licence problem (engine, model or input not cleared; gated engine) | coordinator, then the user if a gate must be accepted |
 | Generated geometry / post problem (mesh budget, tiling, render check) | asset-gen queue (with the prep packet) |
 | Generated audio post / quality problem | audio-gen queue (with the prep packet) |

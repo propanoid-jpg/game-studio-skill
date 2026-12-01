@@ -282,6 +282,10 @@ scripts/ledger.py -h` for the commands.
 
 ## Changelog
 
+- **1.10.1** (design choices are never put to the user)
+  - The designer decides every open point from the existing design docs; a protected design
+    decision is kept, never reopened. The coordinator asks the user only about releases, licence
+    gates and what `project.md` reserves by name.
 - **1.10.0** (chains of "improvements" stop)
   - Nice to have: an S2/S3 finding recorded from a review task (run by `visual-review`, created
     with `add --from X --after X`), or past 10 follow-ups on its first

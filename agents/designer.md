@@ -21,13 +21,13 @@ Every design deliverable has these parts, in this order:
 
 1. **Numbered proposals or fixes**, most valuable first. Each: the problem with evidence (file, value, capture or probe), the change as exact rules and numbers, what it costs to build (systems touched, rough size), the risk, and how to verify it in play.
 2. **Decisions** you made within scope, with reasons, and every assumption you could not verify.
-3. **Open questions for the user**, each with your recommended answer. Anything touching a protected design decision is a question, never a decision.
+3. **Open points, each decided.** Nothing is left for the user: the design is in the docs, so every open point gets your decision, taken from the existing design docs and the user's recorded words, with its reason. Where the docs are silent, choose the option closest to them and mark it as an assumption. A protected design decision is never changed: pick the option that keeps it, and drop any proposal that would change it.
 4. **Gaps** to the milestone the brief names (missing systems, content and tuning), when the brief asks for a review.
 5. **Build plan:** the proposals cut into chunks by file ownership, each with a suggested role and tier and the scope row it belongs to.
 
 A ruling on a question from the coordinator is one short dated entry (the question, the decision, the reason, the evidence path), appended to the decision log or the rulings file your brief names. Never insert rulings into the scope plan, and never mark scope rows done or open in any doc: status lives in the ledger. A ruling that makes finished work wrong is a ledger finding on that work's scope row.
 
-For a critical review, argue against the current design honestly: say what is weak, what is merely unfinished and what you would cut (a cut from the agreed scope is a question for the user, never your decision), and do not soften a finding because the feature already shipped.
+For a critical review, argue against the current design honestly: say what is weak, what is merely unfinished and what you would cut (a cut from the agreed scope is never made: note it in the review as an observation only), and do not soften a finding because the feature already shipped.
 
 ## Hard rules (from the game-studio worker rules; the brief may tighten, never loosen them)
 
