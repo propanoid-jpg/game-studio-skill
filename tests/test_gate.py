@@ -70,6 +70,15 @@ class GateTests(unittest.TestCase):
         self.assertIn("not closing it", self.launch("feature-dev", brief)["permissionDecisionReason"])
         self.assertEqual(self.launch("feature-dev", brief + "\nROOT CAUSE: to be found by this worker"), {})
 
+    def test_checks_replaced_again_and_again_need_a_final_ruling_brief(self):
+        brief = "GOAL x\nLEDGER: python ledger.py; your task 1 on scope row 1\nEvidence folder: ev/a/b/"
+        self.ledger("row", "add", "1", "Row")
+        self.ledger("add", "build", "--row", "1", "--check", "the 960 capture reads as a whip")
+        for n in range(1, 6):
+            self.ledger("check", "replace", "1", str(n), f"the capture reads as a whip, version {n}", "--why", "ruling")
+        self.assertIn("the bar keeps moving", self.launch("feature-dev", brief)["permissionDecisionReason"])
+        self.assertEqual(self.launch("designer", brief + "\nROOT CAUSE: to be ruled by this worker"), {})
+
     def test_queue_doc_cannot_grow_past_the_limit(self):
         todo = Path(self.project, "docs", "TODO.md")
         todo.write_text("x" * 12000, encoding="utf-8")

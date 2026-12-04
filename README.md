@@ -282,6 +282,14 @@ scripts/ledger.py -h` for the commands.
 
 ## Changelog
 
+- **1.10.2** (a failed review is never blocked on the user)
+  - `block` needs `--for release|licence|reserved|access` and is refused without it. After a
+    diagnosis and one more failed pass, a top-tier designer's final ruling ends the item: one
+    different approach, or the best version stands and the failing check is replaced, naming what
+    was given up; the report lists it. Stop rules never end "goes to the user".
+  - `next` prints `not converging:` for an open task whose checks were replaced 5 times or more;
+    a launch under it is refused unless the brief has a `ROOT CAUSE:` line.
+  - The nice-to-have message says a regression is S0 or S1.
 - **1.10.1** (design choices are never put to the user)
   - The designer decides every open point from the existing design docs; a protected design
     decision is kept, never reopened. The coordinator asks the user only about releases, licence

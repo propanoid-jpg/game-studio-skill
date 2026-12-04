@@ -229,10 +229,16 @@ corpus integration, or `model: "gpt-6-luna"` for an exact named-test run. Claude
    another pass. It names the cause as one of: model capability (escalate one tier), a missing
    asset or tool (build that first), a bad gate or capture (fix the criteria or the capture), or
    a brief that is too large (split it). Only then does a build pass run again. If that pass
-   fails too, block the task in the ledger (`block ID --note` with the defects and the
-   diagnosis), keep its best version in the game and carry on with the milestone. A blocked
-   task keeps its scope row open and is never called done; the user hears about it in plain
-   words at the next report and decides: another approach, or `defer`.
+   fails too, the item gets one **final ruling** from a `designer` on the top tier, never a
+   question to the user. The ruling picks one: a different approach (one task, with what stands
+   if that fails too), or the best version stands and the failing check is replaced with what
+   that version does show (`check replace ... --why`, naming what was given up). Nothing runs on
+   the item after a final ruling but what it names. The next report lists each item closed that
+   way in one line ("below the first bar: <what was given up>"); the user may reopen any.
+   `block` is only for what the user alone can give (`block ID --for release|licence|reserved|access`:
+   a release OK, a licence gate, an item `project.md` reserves by name, access the studio does
+   not have); the ledger refuses any other block. A stop rule in a brief, ruling or plan never
+   ends "blocked, goes to the user": it ends at the final ruling.
 3. **Record:** mark the accepted task `done` in the ledger (the handoff is the record) and add
    every remaining gap as a finding on its row; decisions go in the
    decision log. Take a `snapshot` (local git commit) after every accepted batch, at least
@@ -274,8 +280,8 @@ the best already-shipped peer of the same class. The studio holds that bar itsel
   or hub against its accepted peer in the reference set.
 - **No closing on a failure.** A scope row never closes on a PARTIAL handoff or with locked
   criteria failing. If the criteria are wrong, version them (`workflow.md`, visual workflow); if
-  the item is still below the bar after the pass cap, its task is blocked in the ledger (section
-  4, step 2) and its row stays open. A milestone report says: done, or done except these named items.
+  the item is still below the bar after the pass cap, a designer's final ruling decides it (section
+  4, step 2): its row closes only with every check passed, as written or as replaced on that ruling. A milestone report says: done, or done except these named items.
 
 ### The ledger
 
@@ -296,9 +302,9 @@ queue: what is open, what runs, who owns it, where the evidence is.
 | nice to have | set by the ledger, never by a worker: an S2/S3 finding recorded `--from` a review task (run by `visual-review` and created with `add --from X --after X`), or past 10 follow-ups on its first task, is listed last and holds neither its row nor its task. S0/S1 are never nice to have. `status` counts them |
 | `nice ID`, `confirm ID --by TASK` | coordinator only. `nice`: demote an open S2/S3 finding of a pile past 10 follow-ups. `confirm`: a nice-to-have finding that a second, different task also reported becomes real work again |
 | `rewire OLD NEW` | every open task that waits for OLD waits for NEW instead (all or none): the fix when a task was replaced, deferred or split |
-| `next [N]`, `list [--row KEY] [--status S]` | what to launch: only tasks with nothing open to wait for, S0 first, then priority, then the rows closest to done, then a `broken dependency:` line with its fix for every dependency on a task that is gone, blocked on the user or deferred, and every loop, then a `not converging:` line for every first task with 5 or more follow-ups of which half or more are still open (a launch under it needs a `ROOT CAUSE:` line in the brief); what is open |
+| `next [N]`, `list [--row KEY] [--status S]` | what to launch: only tasks with nothing open to wait for, S0 first, then priority, then the rows closest to done, then a `broken dependency:` line with its fix for every dependency on a task that is gone, blocked on the user or deferred, and every loop, then a `not converging:` line for every first task with 5 or more follow-ups of which half or more are still open, and for every open task whose checks were replaced 5 times or more (a launch under either needs a `ROOT CAUSE:` line in the brief); what is open |
 | `start ID --owner ROLE --evidence FOLDER`, `done ID`, `requeue ID` | launch, accept, put back |
-| `block ID --note REASON` | cannot move without the user; the row stays open |
+| `block ID --for release\|licence\|reserved\|access --note REASON` | only what the user alone can give; refused without `--for`, so a failed review or a design, visual or quality call is never blocked on the user. The row stays open |
 | `defer ID --user "WORDS, DATE"` | removed from this scope, on the user's own words only |
 | `status` | the one progress line; quote it, never count by hand |
 | `audit EVIDENCE_DIR` | where the ledger and the evidence folders disagree: finished work still marked running, handoffs with no task |
@@ -380,10 +386,12 @@ queue: what is open, what runs, who owns it, where the evidence is.
 ## 7. Autonomy and decisions
 
 - The coordinator decides and records (queue plus decision log) without asking, EXCEPT
-  releases, licence gates, and anything the user reserved by name in `project.md`. A design
+  releases, licence gates, access the studio does not have (an account, a purchase, a login), and anything the user reserved by name in `project.md`. A design
   choice is never put to the user, however it is worded ("the choice goes to you", "which do
   you prefer"): a `designer` decides it from the existing design docs, and a protected design
-  decision is kept as it is, so there is nothing to ask.
+  decision is kept as it is, so there is nothing to ask. The same holds for a failed review, a
+  visual or pixel detail and any other quality call: none is ever a question for the user or a
+  block on the user, however many passes failed (section 4, step 2).
 - **If the user granted autonomy** (project opt-in or a direct statement): never ask questions
   while a goal runs; resolve open points by research or judgement (game-design points through a `designer`, section 3), record the decision and why,
   and judge results yourself.

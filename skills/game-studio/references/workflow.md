@@ -78,7 +78,7 @@ obsolete compatibility paths in the system you change (not unrelated ones).
    reference set and its concept (SKILL.md "Quality without the user"); the builder's verdict
    does not count and the user is not asked.
 7. **Coordinator promotion:** only after a PASS; run the project's acceptance checklist; record
-   accepted, needs-iteration with the reviewer's defects, or blocked in the ledger after the pass cap (its row stays open).
+   accepted, needs-iteration with the reviewer's defects, or, after the pass cap, sent to a designer's final ruling (SKILL.md section 4, step 2); never blocked on the user.
 
 **Generation branch** (local pipelines; replaces steps 2–3 for generated batches, then joins
 at step 4): the prep worker's locked criteria gate generated output exactly like sketches —

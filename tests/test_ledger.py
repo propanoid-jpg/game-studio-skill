@@ -48,7 +48,10 @@ class LedgerTests(unittest.TestCase):
         self.run_ledger("row", "add", "101", "Hub town")
         self.run_ledger("add", "build hub", "--row", "101")
         self.assertIn("--user", self.run_ledger("defer", "1", ok=False))
-        self.assertIn("0/1 scope rows done", self.run_ledger("block", "1", "--note", "failed review three times"))
+        # A failed review is never the user's to settle: only what the user alone can give blocks a task.
+        self.assertIn("never goes to the user", self.run_ledger("block", "1", "--note", "failed review three times", ok=False))
+        self.assertIn("0/1 scope rows done", self.run_ledger("block", "1", "--for", "release", "--note", "needs the OK"))
+        self.assertIn("blocked for release: needs the OK", self.run_ledger("list"))
         self.assertIn("1 blocked on the user", self.run_ledger("status"))
         out = self.run_ledger("defer", "1", "--user", "2026-11-29: cut the hub from alpha")
         self.assertIn("1/1 scope rows done", out)
@@ -126,7 +129,7 @@ class LedgerTests(unittest.TestCase):
         self.run_ledger("dep", "3", "--after", "1,2")
         self.assertNotIn("broken dependency", self.run_ledger("next"))
         self.run_ledger("defer", "1", "--user", "cut, 2026-11-29")
-        self.run_ledger("block", "5", "--note", "needs the user")
+        self.run_ledger("block", "5", "--for", "access", "--note", "needs the store login")
         con = sqlite3.connect(Path(self.project, ".claude", "game-studio", "ledger.db"))
         con.execute("INSERT INTO deps VALUES (4, 99)")  # a hand edit: task 99 does not exist
         con.commit()
@@ -196,6 +199,17 @@ class LedgerTests(unittest.TestCase):
         # Deep in the chain the cap still decides for S2, and an S1 still goes back onto the first task.
         self.assertIn("finding 14 recorded as NICE TO HAVE", self.run_ledger("finding", "crash fix left a seam", "--from", "13"))
         self.assertIn("NOT a new item", self.run_ledger("finding", "seam hides a hole", "--from", "14", "--sev", "S1"))
+
+    def test_a_task_whose_checks_keep_being_replaced_is_not_converging(self):
+        self.run_ledger("row", "add", "1", "Row")
+        self.run_ledger("add", "whip reads as a whip", "--row", "1", "--check", "the 960 capture reads as a whip")
+        for n in range(1, 6):
+            self.assertNotIn("checks were replaced", self.run_ledger("next"))
+            self.run_ledger("check", "replace", "1", str(n), f"the capture reads as a whip, version {n}", "--why", f"ruling {n}")
+        self.assertIn("not converging: task 1 is open and its checks were replaced 5 times", self.run_ledger("next"))
+        self.run_ledger("check", "pass", "1", "6", "--evidence", "ev/whip.png")
+        self.run_ledger("done", "1")
+        self.assertNotIn("checks were replaced", self.run_ledger("next"))
 
     def test_review_findings_outside_the_checks_are_nice_to_have(self):
         self.run_ledger("row", "add", "1", "Row")

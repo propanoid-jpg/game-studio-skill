@@ -93,6 +93,12 @@ def launch(event, tool_input, root):
             f"fixes are not closing it. The next brief on task {tid} is a root-cause diagnosis of the whole pile (line "
             "ROOT CAUSE: to be found by this worker), and every later brief carries what it found (ROOT CAUSE: <the "
             "cause>, <the diagnosis handoff>).", True)
+    moved = ledger.rewritten(con, tid)
+    if moved and not re.search(r"^\s*ROOT CAUSE:\s*\S", prompt, re.M):
+        say(event, f"game-studio: launch refused. Task {moved[0][0]} is open and its checks were replaced {moved[0][1]} "
+            "times: the bar keeps moving. The next brief on it is a top-tier designer's final ruling that settles its "
+            "checks and names what stands if the next pass fails (line ROOT CAUSE: to be ruled by this worker), and "
+            "every later brief carries it (ROOT CAUSE: <the ruling>, <its handoff>).", True)
     if row[0] == "queued" and row[1]:
         say(event, f"game-studio: launch refused. Ledger task {tid} waits for task(s) {row[1]}. Launch those "
             "first, or remove the dependency (dep --drop) if it is wrong.", True)

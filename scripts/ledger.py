@@ -47,6 +47,8 @@ DEPTH = 2  # a follow-up of a follow-up is the last new item in a chain; later o
 HOLDS = f"status NOT IN {CLOSED} AND nice=0"
 CAP = 10    # follow-ups under one first task; S2/S3 findings past this are nice to have
 STUCK = 5   # with this many follow-ups and half or more still open, fixes are not converging
+REWRITES = 5  # an open task whose checks were replaced this often has a bar that keeps moving
+USER_ONLY = ("release", "licence", "reserved", "access")  # all a task may be blocked on the user for
 REVIEWERS = ("visual-review",)  # their S2/S3 findings are nice to have: a review fails checks, it does not add scope
 FOLDED = "fixed and shown fixed: "
 DOWN = ("WITH RECURSIVE down(id) AS (SELECT id FROM tasks WHERE parent=?1 UNION SELECT t.id FROM tasks t"
@@ -175,6 +177,14 @@ def stuck(con, tid=None):
     return out
 
 
+def rewritten(con, tid=None):
+    """Open tasks whose checks were replaced REWRITES times or more: (task, times). For one item's chain, or all."""
+    ids = chain(con, tid) if tid else None
+    return [r for r in con.execute(
+        f"SELECT c.task, count(*) FROM checks c JOIN tasks t ON t.id=c.task WHERE c.state='replaced' AND t.status"
+        f" NOT IN {CLOSED} GROUP BY c.task HAVING count(*)>=? ORDER BY c.task", (REWRITES,)) if ids is None or r[0] in ids]
+
+
 def add_task(con, title, row, kind="task", sev="", evidence="", note="", status="queued", pri=2, after="",
              parent=None, checks=()):
     """Returns the line to print. A third generation of follow-ups is not a new item: it goes on
@@ -220,7 +230,7 @@ def add_task(con, title, row, kind="task", sev="", evidence="", note="", status=
     if nice:
         return (f"finding {tid} recorded as NICE TO HAVE ({nice}): it is listed last and holds neither its row "
                 f"nor task {parent}. A defect that breaks a check is recorded on the check (check fail), and a "
-                "crash, dead end or broken feature is S0 or S1.")
+                "crash, dead end, broken feature or anything that worked before this task and now fails is S0 or S1.")
     if kind == "task":
         return f"task {tid} queued on row {row}"
     return f"finding {tid} recorded" + (f" on row {row}; the row is open until it is closed" if row
@@ -472,9 +482,12 @@ def main(argv=None):
     s.add_argument("--why", default="", help="replace: why the old check was wrong")
 
     for name, hlp in (("start", "mark running"), ("done", "accept: mark done"),
-                      ("requeue", "back to queued"), ("block", "cannot move without the user; row stays open")):
+                      ("requeue", "back to queued"), ("block", "only the user can give what it needs; row stays open")):
         s = sub.add_parser(name, help=hlp)
         s.add_argument("id", type=int)
+        if name == "block":
+            s.add_argument("--for", dest="why", choices=USER_ONLY, help="what only the user can give: a release OK, "
+                           "a licence gate, an item project.md reserves by name, access the studio does not have")
         s.add_argument("--note", default="", required=(name == "block"))
         s.add_argument("--owner", default="")
         s.add_argument("--evidence", default="")
@@ -626,7 +639,12 @@ def main(argv=None):
             sys.exit(f"ledger: task {a.id} is not done: " + (f"check(s) {', '.join(open_)} have not passed (check list "
                      f"{a.id}; check pass {a.id} N --evidence PATH)." if total else "it has no acceptance check. Add "
                      f"what must be shown (check add {a.id} \"<command or result>\"), then pass it with evidence."))
-        set_status(con, a.id, st, a.note, a.owner, a.evidence)
+        if st == "blocked" and not a.why:
+            sys.exit(f"ledger: task {a.id} is not blocked. A task is blocked on the user only for what the user alone "
+                     f"can give (block {a.id} --for {'|'.join(USER_ONLY)} --note ...). A failed review, a visual "
+                     "detail, a design or quality call never goes to the user: requeue it and brief a top-tier "
+                     "designer for a final ruling that names what stands if the next pass fails.")
+        set_status(con, a.id, st, f"blocked for {a.why}: {a.note}" if st == "blocked" else a.note, a.owner, a.evidence)
         print(f"task {a.id} {st}; {status_line(con)}")
     elif a.cmd == "defer":
         set_status(con, a.id, "deferred", "deferred by the user: " + a.user)
@@ -686,6 +704,10 @@ def main(argv=None):
             print(f"not converging: task {first} has {total} follow-ups and {open_} are still open. More fixes are "
                   "not closing it: the next brief on it or any item under it is a root-cause diagnosis, and every "
                   "later one carries the cause (a ROOT CAUSE: line; a launch without one is refused).")
+        for tid, times in rewritten(con):
+            print(f"not converging: task {tid} is open and its checks were replaced {times} times: the bar keeps "
+                  "moving. The next brief on it is a top-tier designer's final ruling that settles its checks and "
+                  "names what stands if the next pass fails; every later one carries it (a ROOT CAUSE: line).")
     con.close()
 
 
