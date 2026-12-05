@@ -282,6 +282,14 @@ scripts/ledger.py -h` for the commands.
 
 ## Changelog
 
+- **1.11.0** (workers can load installed domain skills again)
+  - `feature-dev`, `ui-dev`, `visual-review`, `balance`, `integration`, `qa`, `art-owner`,
+    `audio-gen`, `asset-gen`, `designer` and `release-manager` get the Skill tool back (removed in
+    1.7.0). The studio skill
+    is still not preloaded.
+  - Worker briefs gain a SKILLS line: the coordinator names one or two installed domain skills
+    (for example an engine plugin's UI or shader skill) and the worker loads only those.
+
 - **1.10.2** (a failed review is never blocked on the user)
   - `block` needs `--for release|licence|reserved|access` and is refused without it. After a
     diagnosis and one more failed pass, a top-tier designer's final ruling ends the item: one

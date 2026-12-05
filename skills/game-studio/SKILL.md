@@ -32,7 +32,7 @@ clone (`~/.claude/plugins/marketplaces/game-studio/skills/game-studio/`), which
 - In Claude, launch workers as the role agents `game-studio:<role>` (`feature-dev`, `ui-dev`, `art-owner`,
   `prep`, `integration`, `qa`, `balance`, `visual-review`, `knowledge-keeper`, `release-manager`,
   `surveyor`, `coordinator-helper`, `asset-gen`, `audio-gen`, `designer`) instead of a general-purpose agent. Each
-  carries the hard worker rules in its own prompt and has no Agent, Skill or Monitor tool; the
+  carries the hard worker rules in its own prompt and has no Agent or Monitor tool; the roles that write engine code or content have the Skill tool, to load the domain skills the brief's SKILLS line names; the
   skill is not preloaded into workers, because every worker call re-reads its whole context. A `model` passed at launch overrides its default.
 - Coordinator commands: `/game-studio:studio-brief`, `/game-studio:studio-review`,
   `/game-studio:studio-pause`, `/game-studio:studio-resume`, `/game-studio:studio-setup-assets`,

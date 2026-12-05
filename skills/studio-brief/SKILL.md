@@ -27,7 +27,11 @@ Coordinator (or `game-studio:coordinator-helper`). Follows section 15 of the `ga
    skill's hard limits already; only for a Codex or general-purpose launch also paste the "Hard
    limits" block from `${CLAUDE_PLUGIN_ROOT}/skills/game-studio/references/worker-rules.md`.
    Set SKILL DIR to `${CLAUDE_PLUGIN_ROOT}/skills/game-studio`, size the chunk for about 80 tool
-   calls, and name start points (files, functions, line anchors).
+   calls, and name start points (files, functions, line anchors). Set the SKILLS line to the one
+   or two installed domain skills from your own skill list that match the chunk (engine, UI,
+   shader, testing and similar), by exact name; a worker loads only the skills its brief names.
+   Delete the line when none fits, for `prep`, `surveyor`,
+   `knowledge-keeper` and `coordinator-helper` (no Skill tool), and for a Codex launch.
 6. Add the role-specific lines from the template. In Claude, launch with the Agent tool using
    `subagent_type: "game-studio:<role>"`. In Codex, use `collaboration.spawn_agent` with `task_name`,
    `message`, the mapped `model`, and `fork_turns: "none"` for a fresh worker. Set the LEDGER line (the command printed at session start, the task ID and its scope row); the launch is refused without it, and the task is marked running automatically.
