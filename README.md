@@ -309,6 +309,14 @@ scripts/ledger.py -h` for the commands.
 
 ## Changelog
 
+- **1.12.2** (workers load the skills their brief names)
+  - On 1.12.1 briefs named skills, but only 2 of 8 workers loaded them. The rule is now the first
+    paragraph of every Skill-enabled role prompt, the SKILLS line must sit in the first lines of
+    the brief (the launch gate refuses it lower down), and when a worker reports back the
+    coordinator is told which named skills it never loaded.
+  - `python scripts/smoke_skills.py [role ...]` runs roles headless from the checkout with a tiny
+    brief and reports whether each one loads the named skill first. No studio session needed.
+
 - **1.12.1** (briefs must name their skills)
   - In the first sessions on 1.12.0 the coordinator wrote briefs without a SKILLS line, so no
     worker loaded a bundled skill. The rule is now in the coordinator's own prompt, and the launch

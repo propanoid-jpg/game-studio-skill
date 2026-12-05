@@ -35,7 +35,7 @@ class GateTests(unittest.TestCase):
 
     def launch(self, role, prompt, **kw):
         if "SKILLS:" not in prompt:
-            prompt += "\nSKILLS: none (test)"
+            prompt = "SKILLS: none (test)\n" + prompt
         return self.gate("Agent", {"subagent_type": "game-studio:" + role, "prompt": prompt}, **kw)
 
     def test_launch_needs_a_skills_line_naming_real_skills(self):
@@ -46,6 +46,8 @@ class GateTests(unittest.TestCase):
         for line in ("SKILLS: game-studio:godot-ui, game-studio:hud-system", "SKILLS: none (pure data edit)", "  SKILLS: other-plugin:thing"):
             self.assertNotIn("SKILLS", json.dumps(raw("feature-dev", "GOAL x\n" + line)))
         self.assertNotIn("SKILLS", json.dumps(raw("surveyor", "LEDGER: none (queue audit)")))  # no Skill tool
+        low = "\n".join("line %d" % i for i in range(9)) + "\nSKILLS: game-studio:godot-ui"
+        self.assertIn("first lines", raw("feature-dev", low)["permissionDecisionReason"])
         self.assertEqual(raw("feature-dev", "GOAL x", agent_id="a1"), {})              # not the main session
         warn = raw("feature-dev", "GOAL x", env={"CLAUDE_PLUGIN_OPTION_ENFORCE_LEDGER": "warn"})
         self.assertIn("no SKILLS line", warn["additionalContext"])

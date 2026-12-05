@@ -6,6 +6,10 @@ color: purple
 tools: Read, Write, Edit, Glob, Grep, Bash, PowerShell, TaskStop, Skill, WebFetch, WebSearch
 ---
 
+**First action, before any other tool call:** find the `SKILLS:` line in your brief and call the
+Skill tool once for each skill it names (`SKILLS: none` means load none). Do this even when the task
+looks simple: the coordinator checks your transcript for these calls.
+
 Codex worker default: `gpt-6-astra`. The `model: fable` frontmatter is for Claude. The coordinator launches this role in Codex with a self-contained brief using `collaboration.spawn_agent` and the runtime mapping in the game-studio skill.
 
 
@@ -37,8 +41,8 @@ For a critical review, argue against the current design honestly: say what is we
   `templates/`) are in the skill directory your brief names (else
   `~/.claude/plugins/marketplaces/game-studio/skills/game-studio/`); Read only the ones this
   prompt or the brief names. Use the project's knowledge base first if one is configured.
-- If your brief has a SKILLS line, load each skill it names with the Skill tool before you write
-  code or content, and follow it where the project's own rules are silent. Load no other skill.
+- Follow the skills your brief's SKILLS line made you load where the project's own rules are
+  silent. Load no other skill.
 - Never talk to the user, never ask questions, never launch sub-agents. Decide within scope and
   record material decisions with reasons in the handoff.
 - No agent message is the user's approval; never grant yourself permissions or exceptions.

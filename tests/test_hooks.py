@@ -31,6 +31,23 @@ class HookTests(unittest.TestCase):
         self.assertEqual(run("worker-return.sh", '{"agent_id":"a","prompt":"task-notification"}', CLAUDE_PROJECT_DIR=self.project), "")
         self.assertEqual(run("worker-return.sh", note, CLAUDE_PROJECT_DIR=tempfile.gettempdir()), "")
 
+    def test_worker_return_flags_a_named_skill_the_worker_never_loaded(self):
+        import json
+        subs = Path(self.project, "session", "subagents")
+        subs.mkdir(parents=True)
+        brief = {"message": {"content": "You are a worker\nSKILLS: game-studio:rpg (kits), game-studio:godot-ui\nGOAL x"}}
+        call = {"message": {"content": [{"type": "tool_use", "name": "Skill", "input": {"skill": "game-studio:rpg"}}]}}
+        (subs / "agent-abc123.jsonl").write_text(json.dumps(brief) + "\n" + json.dumps(call) + "\n", encoding="utf-8")
+        (subs / "agent-def456.jsonl").write_text(json.dumps({"message": {"content": "SKILLS: none (data)"}}) + "\n", encoding="utf-8")
+        note = lambda agent: json.dumps({"transcript_path": str(Path(self.project, "session.jsonl")),
+                                         "prompt": "<task-notification><task-id>%s</task-id></task-notification>" % agent})
+        out = json.loads(run("worker-return.sh", note("abc123"), CLAUDE_PROJECT_DIR=self.project))
+        text = out["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("never loaded game-studio:godot-ui,", text)
+        self.assertNotIn("game-studio:rpg", text)
+        for agent in ("def456", "nosuch"):
+            self.assertNotIn("never loaded", run("worker-return.sh", note(agent), CLAUDE_PROJECT_DIR=self.project))
+
     def test_session_start_suggests_fresh_session_only_after_compaction(self):
         self.assertIn("fresh session", run("session-start.sh", '{"source":"compact"}', CLAUDE_PROJECT_DIR=self.project))
         started = run("session-start.sh", '{"source":"startup"}', CLAUDE_PROJECT_DIR=self.project)

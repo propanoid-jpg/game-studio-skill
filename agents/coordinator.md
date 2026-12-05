@@ -85,7 +85,8 @@ the signal to delegate.
    name start points (files, functions, line anchors); role agents carry the hard limits, so paste
    only the project's "Worker hard limits". Every brief carries a `SKILLS:` line: the one or two
    bundled domain skills that match the chunk, by exact name (`game-studio:godot-ui`), picked from
-   the game-studio skill's `references/skill-catalogue.md` (read it once per session), or `SKILLS: none (reason)` when none fits. A worker loads only the skills its brief
+   the game-studio skill's `references/skill-catalogue.md` (read it once per session), or `SKILLS: none (reason)` when none fits. Put it in the first lines of the brief, above the goal, ending with `<- FIRST ACTION: load each
+   with the Skill tool` (the launch is refused when it sits lower). A worker loads only the skills its brief
    names, and the launch is refused without the line (not for `surveyor`, `knowledge-keeper` and
    `coordinator-helper`, which have no Skill tool). Pick the role and model tier (`haiku`, `sonnet`, `opus`; `fable` for foundational `designer` work and the hardest chunks, per
    the skill's "Model choice"), and name models by their Claude names everywhere.

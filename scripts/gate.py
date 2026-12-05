@@ -62,6 +62,10 @@ def skills_line(event, role, prompt):
         say(event, f"game-studio: launch refused. The brief for {role} has no SKILLS line. Add SKILLS: with the "
             "one or two domain skills that match this chunk, by exact name (game-studio:<name>), picked from "
             f"{catalogue}; or SKILLS: none (reason) when none fits.", True)
+    head = [text for text in prompt.splitlines() if text.strip()][:8]
+    if not any(re.match(r"\s*SKILLS:", text) for text in head):
+        say(event, f"game-studio: launch refused. Move the SKILLS line of the brief for {role} into its first "
+            "lines, above the goal: workers skip it lower down. It is the worker's first action.", True)
     unknown = sorted(set(re.findall(r"game-studio:([A-Za-z0-9_-]+)", line.group(1))) - bundled_skills())
     if unknown:
         say(event, "game-studio: launch refused. The SKILLS line names no such skill: "

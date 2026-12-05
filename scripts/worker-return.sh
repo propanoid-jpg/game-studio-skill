@@ -13,6 +13,14 @@ root="${CLAUDE_PROJECT_DIR:-$PWD}"
 due=$("$(dirname "$0")/git-due.sh" "$root" 2>/dev/null | tr -d '"\
 ')
 msg="game-studio: worker report. Review it with the checklist (visual work needs its visual-review); ledger: done only when accepted, every gap a finding on its row, only the user defers; refill free slots from ledger next unless paused. No reply for no change.${due:+ $due}"
+# Did the worker load the skills its brief named? (silent when it did, or when it cannot tell)
+for c in python python3 py; do
+  if "$c" -c "" >/dev/null 2>&1; then
+    skills=$(printf '%s' "$input" | "$c" "$(dirname "$0")/skills_loaded.py" 2>/dev/null | tr -d '"\\\n\r')
+    [ -n "$skills" ] && msg="$msg $skills"
+    break
+  fi
+done
 printf '{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"%s"}}
 ' "$msg"
 exit 0
