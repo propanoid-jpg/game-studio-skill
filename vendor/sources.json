@@ -1,0 +1,83 @@
+{
+  "godot-prompter": {
+    "repo": "https://github.com/jame581/GodotPrompter",
+    "commit": "b24a33b742887c8001e9f7e35ce7db7c3f65a957",
+    "version": "1.18.0",
+    "licence": "MIT",
+    "skills": [
+      "skills/*"
+    ],
+    "skip": [
+      "using-godot-prompter"
+    ],
+    "files": {
+      "LICENSE": "LICENSE"
+    },
+    "replace": [
+      [
+        "invoke `godot-prompter:using-godot-prompter`",
+        "read `references/skill-catalogue.md` of the `game-studio:game-studio` skill"
+      ],
+      [
+        "The routing table in `using-godot-prompter` applies in full.",
+        "The skill catalogue of `game-studio:game-studio` (`references/skill-catalogue.md`) applies in full."
+      ],
+      [
+        "The SessionStart hook re-reads this file, so mentor mode survives `/clear` and compaction. It",
+        "game-studio does not bundle GodotPrompter's SessionStart hook, so mentor mode does not self-restore after `/clear` or compaction: invoke this skill again. It"
+      ],
+      [
+        "The SessionStart hook records one as",
+        "A refusal is recorded as"
+      ],
+      [
+        "godot-prompter:",
+        "game-studio:"
+      ]
+    ]
+  },
+  "blender-skills": {
+    "repo": "https://github.com/EL4CTEO/blender-skills",
+    "commit": "9e2c3aa216bafc7561287b1dcd3a40a09e69f508",
+    "version": "1.4.2",
+    "licence": "MIT",
+    "skills": [
+      "skills/*"
+    ],
+    "files": {
+      "LICENSE": "LICENSE"
+    }
+  },
+  "awesome-gamedev": {
+    "repo": "https://github.com/gamedev-skills/awesome-gamedev-agent-skills",
+    "commit": "523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10",
+    "licence": "Apache-2.0",
+    "skills": [
+      "skills/godot/*",
+      "skills/disciplines/*",
+      "skills/genres/fps-shooter",
+      "skills/genres/roguelike",
+      "skills/genres/rpg",
+      "skills/genres/survival-crafting"
+    ],
+    "files": {
+      "LICENSE": "LICENSE",
+      "NOTICE": "NOTICE"
+    }
+  },
+  "blender-production": {
+    "repo": "https://github.com/Randroids-Dojo/skills",
+    "commit": "27c2bfd6731642bac272aac80450d3839bb36175",
+    "licence": "MIT",
+    "skills": [
+      "plugins/blender-production"
+    ],
+    "exclude": [
+      "agents",
+      ".claude-plugin"
+    ],
+    "files": {
+      "LICENSE": "LICENSE"
+    }
+  }
+}

@@ -13,7 +13,8 @@ python scripts/codex_adapter.py install --project /absolute/path/to/game
 ```
 
 This installs 15 standalone role files into the project's .codex/agents/, skill pointers into
-.agents/skills/, and a managed coordinator block in AGENTS.md. Existing unrelated instructions
+.agents/skills/ (the studio's seven and one per bundled domain skill, under bare names: a brief's
+`game-studio:godot-ui` is `godot-ui` in Codex), and a managed coordinator block in AGENTS.md. Existing unrelated instructions
 are preserved; unmanaged destination collisions fail before writing. Re-running updates adapter
 files and its block. The installer does not edit global Codex configuration or permissions.
 Generated pointers use the clone's absolute path: keep the clone available and rerun installation

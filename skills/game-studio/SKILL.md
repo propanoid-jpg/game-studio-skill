@@ -32,7 +32,7 @@ clone (`~/.claude/plugins/marketplaces/game-studio/skills/game-studio/`), which
 - In Claude, launch workers as the role agents `game-studio:<role>` (`feature-dev`, `ui-dev`, `art-owner`,
   `prep`, `integration`, `qa`, `balance`, `visual-review`, `knowledge-keeper`, `release-manager`,
   `surveyor`, `coordinator-helper`, `asset-gen`, `audio-gen`, `designer`) instead of a general-purpose agent. Each
-  carries the hard worker rules in its own prompt and has no Agent or Monitor tool; the roles that write engine code or content have the Skill tool, to load the domain skills the brief's SKILLS line names; the
+  carries the hard worker rules in its own prompt and has no Agent or Monitor tool; every role except `surveyor`, `knowledge-keeper` and `coordinator-helper` has the Skill tool, to load the bundled domain skills the brief's SKILLS line names (`references/skill-catalogue.md`); the
   skill is not preloaded into workers, because every worker call re-reads its whole context. A `model` passed at launch overrides its default.
 - Coordinator commands: `/game-studio:studio-brief`, `/game-studio:studio-review`,
   `/game-studio:studio-pause`, `/game-studio:studio-resume`, `/game-studio:studio-setup-assets`,
@@ -55,6 +55,7 @@ clone (`~/.claude/plugins/marketplaces/game-studio/skills/game-studio/`), which
 |---|---|
 | `project.md` | start of every session: the project's paths, tools, caps and policies |
 | `references/roles.md` | choosing a role, writing a brief, routing a finding |
+| `references/skill-catalogue.md` | filling a brief's SKILLS line: the bundled Godot, Blender and engine-neutral domain skills by chunk type |
 | `references/worker-rules.md` | CANONICAL worker rules; role agents carry the hard limits, so a brief pastes only `project.md` "Worker hard limits" (both blocks for Codex or general-purpose launches) |
 | `references/workflow.md` | planning or implementing a feature, UI/graphics or art change |
 | `references/qa.md` | testing, corpora, bots, balance tables, triage |

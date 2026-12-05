@@ -91,7 +91,34 @@ skills/studio-setup-wiki/         /game-studio:studio-setup-wiki — gated, resu
 agents/                           the coordinator and one agent per studio role
 settings.json                     runs the main session as game-studio:coordinator
 hooks/hooks.json, scripts/        hooks
+vendor/                           122 bundled third-party domain skills, one folder per source
+vendor/sources.json               the pinned source commits; scripts/vendor_skills.py rebuilds vendor/ from it
+THIRD_PARTY_NOTICES.md            sources, commits, licences and the changes made
 ```
+
+### Bundled domain skills
+
+The plugin ships the domain skills its workers need, so nothing else has to be installed:
+
+| Source | Skills | Covers | Licence |
+| --- | --- | --- | --- |
+| [GodotPrompter](https://github.com/jame581/GodotPrompter) 1.18.0 | 58 | Godot 4.x systems in GDScript and C#: movement, UI, shaders, VFX, AI, save/load, testing, export | MIT |
+| [blender-skills](https://github.com/EL4CTEO/blender-skills) 1.4.2 | 28 | Blender modeling, materials, rigging, animation, QA, optimization and engine export | MIT |
+| [awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) | 35 | engine-neutral design and technique (game feel, level design, AI, RPG, roguelike), plus a second Godot set | Apache-2.0 |
+| [blender-production](https://github.com/Randroids-Dojo/skills) | 1 | building and visually verifying production game assets in Blender | MIT |
+
+They are named `game-studio:<name>` (for example `game-studio:godot-ui`). The coordinator picks one
+or two per brief from `skills/game-studio/references/skill-catalogue.md`, which indexes them by
+chunk type, and the worker loads only those. Only skills are bundled: the sources' own agents and
+hooks are not, so they cannot compete with the studio's roles. If you had GodotPrompter,
+blender-agent-skills or these awesome-gamedev skills installed separately, uninstall them to avoid
+two copies of each skill in the listing.
+
+With this many skills, Claude Code trims descriptions in the session's skill listing (names stay
+listed), which is why the catalogue, not the listing, is the index.
+
+To update a source, set its new commit in `vendor/sources.json`, run
+`python scripts/vendor_skills.py <source>`, update `THIRD_PARTY_NOTICES.md`, and run the tests.
 
 ### The coordinator (main session)
 
@@ -282,11 +309,21 @@ scripts/ledger.py -h` for the commands.
 
 ## Changelog
 
+- **1.12.0** (domain skills are bundled)
+  - 122 third-party skills ship with the plugin under `vendor/`, registered as
+    `game-studio:<name>`: GodotPrompter (58), blender-skills (28), awesome-gamedev-agent-skills
+    (35) and blender-production (1). Sources, commits, licences and changes are in
+    `THIRD_PARTY_NOTICES.md`; `scripts/vendor_skills.py` rebuilds them from `vendor/sources.json`.
+  - New `references/skill-catalogue.md` indexes them by chunk type; the brief's SKILLS line is
+    filled from it.
+  - `prep` gets the Skill tool. Only `surveyor`, `knowledge-keeper` and `coordinator-helper` have
+    none.
+  - The Codex adapter installs a pointer for every bundled skill, under its bare name.
+
 - **1.11.0** (workers can load installed domain skills again)
   - `feature-dev`, `ui-dev`, `visual-review`, `balance`, `integration`, `qa`, `art-owner`,
     `audio-gen`, `asset-gen`, `designer` and `release-manager` get the Skill tool back (removed in
-    1.7.0). The studio skill
-    is still not preloaded.
+    1.7.0). The studio skill is still not preloaded.
   - Worker briefs gain a SKILLS line: the coordinator names one or two installed domain skills
     (for example an engine plugin's UI or shader skill) and the worker loads only those.
 
@@ -474,4 +511,5 @@ scripts/ledger.py -h` for the commands.
 
 ## License
 
-MIT, see `LICENSE`.
+MIT, see `LICENSE`. The bundled skills under `vendor/` keep their own licences (MIT and
+Apache-2.0); see `THIRD_PARTY_NOTICES.md`.

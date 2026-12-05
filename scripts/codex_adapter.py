@@ -98,6 +98,15 @@ def coordinator_block():
     ) + END + "\n"
 
 
+def skill_folders():
+    """The studio's own skills, then the bundled ones that plugin.json registers."""
+    extra = json.loads(read(ROOT / ".claude-plugin/plugin.json")).get("skills", [])
+    for base in [ROOT / "skills"] + [ROOT / path for path in extra]:
+        for folder in sorted(base.iterdir()):
+            if (folder / "SKILL.md").is_file():
+                yield folder
+
+
 def install(project):
     project = Path(project).resolve()
     if not project.is_dir():
@@ -105,15 +114,14 @@ def install(project):
     changes = {}
     for name in roles():
         changes[project / ".codex/agents" / ("game-studio-" + name + ".toml")] = toml_role(name)
-    for folder in sorted((ROOT / "skills").iterdir()):
-        if not (folder / "SKILL.md").is_file():
-            continue
+    for folder in skill_folders():
         source = read(folder / "SKILL.md")
         frontmatter = source.split("---", 2)[1].strip()
+        own = folder.parent == ROOT / "skills"  # bundled domain skills carry no studio runtime rules
         changes[project / ".agents/skills" / folder.name / "SKILL.md"] = (
             "---\n" + frontmatter + "\n---\n\n" + MARK + "\n\n"
-            "Read and follow the canonical skill at " + str(folder / "SKILL.md") + ".\n"
-            "For Codex runtime behavior also read " + str(ROOT / "skills/game-studio/references/codex.md") + ".\n"
+            "Read and follow the canonical skill at " + str(folder / "SKILL.md") + ".\n" +
+            ("For Codex runtime behavior also read " + str(ROOT / "skills/game-studio/references/codex.md") + ".\n" if own else "") +
             "Resolve its references and templates against that canonical skill directory.\n")
     agents = project / "AGENTS.md"
     previous = read(agents) if agents.exists() else ""
