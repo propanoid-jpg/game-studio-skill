@@ -37,7 +37,7 @@ class LedgerTests(unittest.TestCase):
         self.run_ledger("add", "build hub", "--row", "101")
         self.assertIn("1/2 scope rows done (50.0%)", self.run_ledger("done", "1"))
         # A gap found later reopens the row: the percentage drops instead of the gap being lost.
-        out = self.run_ledger("finding", "well has no roof support", "--from", "none", "--row", "101", "--sev", "S2")
+        out = self.run_ledger("finding", "well has no roof support", "--from", "none", "--row", "101", "--sev", "S2", "--check", "the 960 capture shows it fixed")
         self.assertIn("row is open", out)
         self.assertIn("0/2 scope rows done", self.run_ledger("status"))
         self.assertIn("101 | OPEN | 1 open tasks", self.run_ledger("row", "list", "--open"))
@@ -164,7 +164,7 @@ class LedgerTests(unittest.TestCase):
         self.run_ledger("add", "review the gate", "--row", "1", "--from", "1", "--after", "1")  # 3
         self.run_ledger("done", "1")
         # A finding takes its parent's row and holds it open until fixed; an S3 one does not.
-        self.assertIn("finding 4 recorded on row 1", self.run_ledger("finding", "hinge clips", "--from", "3"))
+        self.assertIn("finding 4 recorded on row 1", self.run_ledger("finding", "hinge clips", "--from", "3", "--check", "the 960 capture shows it fixed"))
         self.assertIn("follow-up of 3", self.run_ledger("list"))
         self.assertIn("item(s) 4 came out of it", self.run_ledger("done", "3", ok=False))
         self.run_ledger("done", "4")
@@ -185,7 +185,7 @@ class LedgerTests(unittest.TestCase):
         self.run_ledger("row", "add", "1", "Row")
         self.run_ledger("add", "build the gate", "--row", "1")                                   # 1
         for i in range(10):                                                                      # 2..11
-            self.assertIn("row is open", self.run_ledger("finding", f"gate defect {i}", "--from", "1"))
+            self.assertIn("row is open", self.run_ledger("finding", f"gate defect {i}", "--from", "1", "--check", "the 960 capture shows it fixed"))
         self.assertIn("finding 12 recorded as NICE TO HAVE", self.run_ledger("finding", "hinge a shade dark", "--from", "1"))
         self.assertIn("row is open", self.run_ledger("finding", "gate crashes", "--from", "1", "--sev", "S1"))  # 13
         out = self.run_ledger("next", "20")
@@ -205,8 +205,10 @@ class LedgerTests(unittest.TestCase):
         self.run_ledger("add", "whip reads as a whip", "--row", "1", "--check", "the 960 capture reads as a whip")
         for n in range(1, 6):
             self.assertNotIn("checks were replaced", self.run_ledger("next"))
-            self.run_ledger("check", "replace", "1", str(n), f"the capture reads as a whip, version {n}", "--why", f"ruling {n}")
+            self.run_ledger("check", "replace", "1", str(n), f"the capture reads as a whip, version {n}", "--why", f"ruling {n % 2}")
         self.assertIn("not converging: task 1 is open and its checks were replaced 5 times", self.run_ledger("next"))
+        # A third different ruling does not move the bar again: the last one stands.
+        self.assertIn("the last ruling stands", self.run_ledger("check", "replace", "1", "6", "the capture reads as a rope", "--why", "ruling 9", ok=False))
         self.run_ledger("check", "pass", "1", "6", "--evidence", "ev/whip.png")
         self.run_ledger("done", "1")
         self.assertNotIn("checks were replaced", self.run_ledger("next"))
@@ -217,7 +219,7 @@ class LedgerTests(unittest.TestCase):
         self.run_ledger("add", "review the hall", "--row", "1", "--from", "1", "--after", "1")   # 2
         self.run_ledger("add", "polish the hall", "--row", "1")                                  # 3
         self.run_ledger("start", "3", "--owner", "visual-review")   # the reviewer role on a fix: real findings
-        self.assertIn("row is open", self.run_ledger("finding", "polish left a seam", "--from", "3"))      # 4
+        self.assertIn("row is open", self.run_ledger("finding", "polish left a seam", "--from", "3", "--check", "the 960 capture shows it fixed"))      # 4
         self.run_ledger("done", "4")
         self.run_ledger("done", "3")
         self.run_ledger("done", "1")
@@ -268,7 +270,7 @@ class LedgerTests(unittest.TestCase):
 
     def test_parallel_writers_lose_nothing(self):
         self.run_ledger("row", "add", "1", "Row")
-        procs = [subprocess.Popen([sys.executable, LEDGER, "finding", f"gap {i}", "--from", "none", "--row", "1"], cwd=self.project,
+        procs = [subprocess.Popen([sys.executable, LEDGER, "finding", f"gap {i}", "--from", "none", "--row", "1", "--check", "the 960 capture shows it fixed"], cwd=self.project,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) for i in range(12)]
         for p in procs:
             self.assertEqual(p.wait(), 0, p.stderr.read())
@@ -298,6 +300,34 @@ class LedgerTests(unittest.TestCase):
         self.assertNotIn("big.bin", tracked)
         self.assertNotIn(".claude/game-studio/ledger.db", tracked)
         self.assertIn("nothing to commit", self.run_ledger("snapshot"))
+
+
+    def test_a_finding_names_its_check_and_a_duplicate_closes_into_the_item_that_stays(self):
+        self.run_ledger("row", "add", "1", "Row")
+        self.run_ledger("add", "build the gate", "--row", "1")                                              # 1
+        self.assertIn("names no check", self.run_ledger("finding", "hinge clips the post", "--from", "1"))  # 2, nice
+        self.assertIn("row is open", self.run_ledger("finding", "gate crashes", "--from", "1", "--sev", "S1"))  # 3
+        out = self.run_ledger("finding", "gate hinge clips", "--from", "1", "--check", "the 960 capture shows no clip")  # 4
+        self.assertIn("open on this row: 3 gate crashes", out)
+        self.assertIn("dup 4 --of ID", out)
+        self.assertIn("check(s) 1 have not passed", self.run_ledger("done", "4", ok=False))
+        self.run_ledger("add", "paint the gate", "--row", "1", "--after", "4")                              # 5
+        self.assertIn("nothing changed", self.run_ledger("dup", "4", "--of", "4", ok=False))
+        self.assertIn("task(s) 5 now wait for 3", self.run_ledger("dup", "4", "--of", "3"))
+        self.assertIn("duplicate of 3", self.run_ledger("list", "--all"))
+        self.assertRegex(self.run_ledger("status"), r"holding work: 4 opened, 1 closed")
+
+    def test_a_parent_closes_with_its_last_follow_up_and_reviews_have_a_budget(self):
+        self.run_ledger("row", "add", "1", "Row")
+        self.run_ledger("add", "build the gate", "--row", "1", "--check", "the 960 capture shows the gate")   # 1
+        self.run_ledger("check", "pass", "1", "1", "--evidence", "ev/gate.png")
+        self.run_ledger("add", "fix the hinge", "--row", "1", "--from", "1")                                  # 2
+        self.assertIn("task 1 done too", self.run_ledger("done", "2"))
+        for i in range(3):                                                                                   # 3, 4, 5
+            self.run_ledger("add", f"review {i}", "--row", "1", "--from", "1", "--after", "1")
+            self.run_ledger("start", str(3 + i), "--owner", "visual-review")
+        out = self.run_ledger("finding", "lamp is dim", "--from", "1", "--check", "the 960 capture shows the lamp lit")
+        self.assertIn("already reviewed 3 times", out)
 
 
 if __name__ == "__main__":

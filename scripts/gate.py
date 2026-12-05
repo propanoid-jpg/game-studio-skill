@@ -114,6 +114,19 @@ def launch(event, tool_input, root):
         say(event, f"game-studio: launch refused. Ledger task {tid} has no acceptance check. Write what must be shown "
             f"for it to be done before work starts (check add {tid} \"<command to run or result to see>\"), and paste "
             f"check list {tid} into the brief.", True)
+    kind, parent, nice, shaped = con.execute(
+        "SELECT kind, parent, nice, EXISTS(SELECT 1 FROM deps d WHERE d.task=t.id AND d.needs=t.parent)"
+        " FROM tasks t WHERE id=?", (tid,)).fetchone()
+    if role.split(":")[-1] in ledger.REVIEWERS and (kind != "task" or not shaped):
+        say(event, f"game-studio: launch refused. A review is its own task, made to wait for the task it reviews: add "
+            f"\"review of <X>\" --row <key> --from <X> --after <X>, with the checks of X in the brief. Task {tid} is "
+            + ("a finding: its fix is reviewed, not the finding." if kind != "task" else "not tied to a built task that "
+               "way, so everything the review reported would hold the row open.")
+            + " The verdict is check pass / check fail on X; what lies outside those checks is nice to have.", True)
+    free = con.execute(f"SELECT count(*) FROM tasks t WHERE status='queued' AND nice=0 AND {ledger.WAITS} IS NULL").fetchone()[0]
+    if nice and free:
+        say(event, f"game-studio: launch refused. Task {tid} is nice to have and {free} task(s) that hold a scope row "
+            "open can launch now (next). Nice-to-have work waits until none is left.", True)
     hit = ledger.stuck(con, tid)
     if hit and not re.search(r"^\s*ROOT CAUSE:\s*\S", prompt, re.M):
         first, total, open_ = hit[0]

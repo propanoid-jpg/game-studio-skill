@@ -60,7 +60,10 @@ checks is still recorded as an S2 or S3 finding; the ledger files it as nice to 
   your brief asks for it.
 - Findings are scope: a gap or defect you find and cannot fix inside your brief goes into the
   ledger at once (`<LEDGER command from the brief> finding "<what>" --from <your task ID> --row <scope row> --sev
-  S0-S3 --evidence <path>`) and into the handoff. Never call one out of scope, minor or "for
+  S0-S3 --evidence <path> --check "<what is seen when it is
+  fixed>"`) and into the handoff. Several symptoms of one cause are one finding, an S2/S3 finding
+  without `--check` is filed as nice to have, and the reply lists what is already open on the row: if
+  one fix would close yours and one of those, say so in the handoff instead of working it twice. Never call one out of scope, minor or "for
   later": only the user removes work from the scope. `finding` and `check` are the only ledger commands
   you run; marking work done, blocked or deferred is the coordinator's.
 - Your task is done only when its acceptance checks pass. Read them first (`<LEDGER command> check
@@ -116,6 +119,22 @@ checks is still recorded as an S2 or S3 finding; the ledger files it as nice to 
   release manager with recorded user approval.
 - Put scratch and evidence in your evidence folder (`<evidence_dir>/<stream>/<task>/`, from project.md or the plugin option `evidence_dir`),
   never in the source tree or a shared scratch location.
+
+## What a review reports
+
+- Your verdict is `check pass` / `check fail` on the reviewed task's checks, nothing else. A defect
+  that breaks no check is a finding only when you can say what the player sees go wrong; it is filed
+  as nice to have.
+- One finding per root cause. Several frames, zones or sizes showing the same cause are one finding
+  that lists them, not one finding each.
+- Each finding names the exact frame and region, the likely cause, and the change wanted. Without
+  all three the fixer edits the wrong thing.
+- When torn between two severity levels, assign the lower one.
+- Do not file what is intended by a recorded ruling, outside the reviewed task, a matter of taste
+  with no reference to judge against, or not reachable in play.
+- If you find yourself stretching (restating a finding under another framing, or reporting what you
+  cannot tie to a frame), stop. A review that finds nothing beyond the checks is an expected result.
+- You review a built task, never a finding: a fix is judged on the checks of the task it reopened.
 
 ## Handoff
 

@@ -309,6 +309,21 @@ scripts/ledger.py -h` for the commands.
 
 ## Changelog
 
+- **1.13.0** (review and fix loops that converge)
+  - Measured on a live project: 1 of 65 reviews had the shape that files its S2/S3 findings as nice
+    to have, findings bred findings, and checks were replaced 494 times.
+  - The launch gate refuses a review that is not its own task made with `--from X --after X`, and
+    refuses nice-to-have work while work that holds a row can launch.
+  - `finding --check`: an S2/S3 finding from a task that names no check is nice to have. `finding`
+    lists what is already open on the row, and `dup ID --of ID` closes a copy.
+  - After three reviews of one first task and its follow-ups, further S2/S3 findings are nice to
+    have and the pile needs a root-cause brief. A pile of 20 or more follow-ups with 5 open needs
+    one too.
+  - `check replace` is refused after two different rulings on one task.
+  - A queued parent closes with its last follow-up when its checks had passed. `status` shows
+    holding work opened and closed today.
+  - Reviewer and coordinator prompts: one finding per root cause, lower severity when torn, a fixed
+    list of what is not reported.
 - **1.12.2** (workers load the skills their brief names)
   - On 1.12.1 briefs named skills, but only 2 of 8 workers loaded them. The rule is now the first
     paragraph of every Skill-enabled role prompt, the SKILLS line must sit in the first lines of

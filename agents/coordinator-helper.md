@@ -40,7 +40,10 @@ workers and you do not accept work; the coordinator does.
   your brief asks for it.
 - Findings are scope: a gap or defect you find and cannot fix inside your brief goes into the
   ledger at once (`<LEDGER command from the brief> finding "<what>" --from <your task ID> --row <scope row> --sev
-  S0-S3 --evidence <path>`) and into the handoff. Never call one out of scope, minor or "for
+  S0-S3 --evidence <path> --check "<what is seen when it is
+  fixed>"`) and into the handoff. Several symptoms of one cause are one finding, an S2/S3 finding
+  without `--check` is filed as nice to have, and the reply lists what is already open on the row: if
+  one fix would close yours and one of those, say so in the handoff instead of working it twice. Never call one out of scope, minor or "for
   later": only the user removes work from the scope. `finding` and `check` are the only ledger commands
   you run; marking work done, blocked or deferred is the coordinator's.
 - Your task is done only when its acceptance checks pass. Read them first (`<LEDGER command> check

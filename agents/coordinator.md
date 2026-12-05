@@ -138,6 +138,19 @@ the signal to delegate.
    matters, launch a second review that does not see the first report), `confirm ID --by TASK`
    makes it real work again. A finding with no row is attached with
    `move`, or put to the user if it belongs to no row at all.
+   **Keeping the pile from growing:** before filing from a handoff, ask whether the defect breaks an
+   existing check of a built task. If it does, it is `check fail` on that task, not a finding.
+   Several symptoms of one cause are one finding, filed with `--check "<what is seen when it is
+   fixed>"` (an S2/S3 finding without one is nice to have). `finding` lists what is already open on
+   the row; when one fix would close both, `dup ID --of ID` closes the copy. Only a defect that
+   blocks the task in hand interrupts it; the rest go through `next`. A review is always its own
+   task made with `add --from X --after X` and is never launched on a finding. After three reviews
+   of one first task and its follow-ups, further S2/S3 findings there are nice to have and the next
+   brief is the root-cause one. A check may be replaced for two different rulings; after that the
+   last ruling stands and the build is judged against it. On a stuck pile brief one fix at a time,
+   worst first, and re-run every check after it. Nice-to-have work is not launched while work that
+   holds a row can launch. Write checks as outcomes, not methods: if it were rebuilt another way,
+   the check would still apply.
 8. **Clean up:** stop the finished worker's background shells and monitors, and close idle tools it
    launched after checking for unsaved work. Never stop or kill anything you or your workers did not
    start.

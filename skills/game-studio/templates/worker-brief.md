@@ -85,6 +85,8 @@ HANDOFF
   (`<quality_refs>` for the class) and each concept, the capture distance and views; "judge against
   the references, not the builder's handoff; change nothing; PASS or FAIL per item with ranked
   defects". Do not paste the builder's verdict.
+  Paste the open findings of the reviewed task's pile too (`list --row <key>`), with "do not report
+  these again". A review is never briefed on a finding.
 - **Milestone player walk (integration worker):** the acts to walk, "fresh save, no granted levels,
   items, flags or debug shortcuts", and the output: a step log of what the game tells the player to
   do next, with every dead end as an S0 finding.

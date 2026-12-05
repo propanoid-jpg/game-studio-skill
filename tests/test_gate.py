@@ -57,7 +57,7 @@ class GateTests(unittest.TestCase):
         self.assertNotIn("permissionDecision", self.launch("feature-dev", "no ledger line"))  # empty ledger: warn
         self.ledger("row", "add", "1", "Row")
         self.ledger("add", "build", "--row", "1")
-        self.ledger("add", "review", "--row", "1", "--after", "1", "--check", "the review handoff says PASS")
+        self.ledger("add", "review", "--row", "1", "--from", "1", "--after", "1", "--check", "the review handoff says PASS")
         self.assertIn("no acceptance check", self.launch("feature-dev", brief % 1)["permissionDecisionReason"])
         self.ledger("check", "add", "1", "run_tests.sh build passes")
         self.assertEqual(self.launch("feature-dev", "no ledger line")["permissionDecision"], "deny")
@@ -82,7 +82,7 @@ class GateTests(unittest.TestCase):
         self.ledger("row", "add", "1", "Row")
         self.ledger("add", "build", "--row", "1", "--check", "run_tests.sh build passes")
         for i in range(5):  # five follow-ups, none closed
-            self.ledger("finding", f"build defect {i}", "--from", "1")
+            self.ledger("finding", f"build defect {i}", "--from", "1", "--check", "the 960 capture shows it fixed")
         self.assertIn("not closing it", self.launch("feature-dev", brief)["permissionDecisionReason"])
         self.assertEqual(self.launch("feature-dev", brief + "\nROOT CAUSE: to be found by this worker"), {})
 
@@ -139,6 +139,26 @@ class GateTests(unittest.TestCase):
         self.assertEqual(run(elsewhere), "")
         Path(self.project, "README.md").write_text("r\n", encoding="utf-8")
         self.assertIn("command refused", run(self.project))
+
+
+    def test_a_review_launches_only_on_a_task_made_to_wait_for_what_it_reviews(self):
+        self.ledger("row", "add", "1", "Row")
+        self.ledger("add", "build", "--row", "1", "--check", "run_tests.sh build passes")                              # 1
+        self.ledger("add", "review the gate", "--row", "1", "--check", "every check of task 1 judged on the 960 capture")  # 2
+        prompt = "SKILLS: none (review)\nLEDGER: your task 2 on scope row 1\n"
+        self.assertIn("made to wait for the task it reviews", self.launch("visual-review", prompt)["permissionDecisionReason"])
+        self.ledger("add", "review the gate again", "--row", "1", "--from", "1", "--after", "1",
+                    "--check", "every check of task 1 judged on the 960 capture")                                      # 3
+        out = self.launch("visual-review", prompt.replace("task 2", "task 3"))
+        self.assertNotIn("made to wait for the task it reviews", str(out))
+
+    def test_nice_to_have_work_waits_for_work_that_holds_a_row(self):
+        self.ledger("row", "add", "1", "Row")
+        self.ledger("add", "build", "--row", "1", "--check", "run_tests.sh build passes")                              # 1
+        self.ledger("finding", "lamp a shade dark", "--from", "1")                                                    # 2, nice
+        self.ledger("check", "add", "2", "the 960 capture shows the lamp lit")
+        out = self.launch("feature-dev", "SKILLS: none (fix)\nLEDGER: your task 2 on scope row 1\n")
+        self.assertIn("is nice to have and 1 task(s)", out["permissionDecisionReason"])
 
 
 if __name__ == "__main__":
