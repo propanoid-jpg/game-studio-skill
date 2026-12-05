@@ -180,6 +180,8 @@ class LedgerTests(unittest.TestCase):
         self.assertNotIn("\n5 | ", listed)
         self.assertIn("open | fixed and shown fixed: hinge still clips", self.run_ledger("check", "list", "1"))
         self.assertRegex(self.run_ledger("status"), r"today: 4 opened, 3 closed")
+        # A review of that deep item is still its own task: it adds no work to the chain.
+        self.assertIn("task 5 queued", self.run_ledger("add", "review the hinge fix", "--row", "1", "--from", "4", "--after", "4"))
 
     def test_follow_ups_past_the_cap_are_nice_to_have_and_a_stuck_pile_is_reported(self):
         self.run_ledger("row", "add", "1", "Row")

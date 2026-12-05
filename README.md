@@ -309,6 +309,11 @@ scripts/ledger.py -h` for the commands.
 
 ## Changelog
 
+- **1.13.2** (fewer questions for the user)
+  - A review of a third-generation item is created as its own task. Before, the ledger folded it
+    onto the chain's first task and the launch gate then refused it.
+  - The coordinator no longer asks the user to rule on nice-to-have items, on checks, or on
+    findings whose checks already passed.
 - **1.13.1** (`next` lists the best task first)
   - Within a priority, `next` puts first the task that frees the most waiting work and shows the
     count (`P2 frees 63`).

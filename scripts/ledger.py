@@ -227,7 +227,8 @@ def add_task(con, title, row, kind="task", sev="", evidence="", note="", status=
                 nice = f"task {first} already has {CAP} follow-ups"
             elif rounds(con, first) >= ROUNDS:
                 nice = f"task {first} and its follow-ups were already reviewed {ROUNDS} times"
-        if not nice and len(ids) > DEPTH and con.execute("SELECT status FROM tasks WHERE id=?", (first,)).fetchone()[0] != "deferred":
+        review = kind == "task" and parent in needs  # a review adds no work to the chain, so it is never folded
+        if not nice and not review and len(ids) > DEPTH and con.execute("SELECT status FROM tasks WHERE id=?", (first,)).fetchone()[0] != "deferred":
             what = " ".join(x for x in (f"[{kind} {sev}".strip() + f" from task {parent}, {t}]", title, evidence) if x)
             write(con, "UPDATE tasks SET status=CASE status WHEN 'done' THEN 'queued' ELSE status END, updated=?,"
                   " note=trim(note || ' | ' || ?, ' |') WHERE id=?", (t, what, first))
