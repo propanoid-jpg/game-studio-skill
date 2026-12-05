@@ -337,8 +337,8 @@ class LedgerTests(unittest.TestCase):
         self.run_ledger("add", "hang the gate", "--row", "1", "--after", "2")        # 3
         self.run_ledger("add", "lock the gate", "--row", "1", "--after", "3")        # 4
         lines = self.run_ledger("next").splitlines()
-        self.assertIn("2 | 1 | P2 frees 2 |", lines[1])
-        self.assertTrue(lines[2].startswith("1 | 1 | P2 |"))
+        self.assertIn("2 | 1 | P2 frees 2 |", lines[0])
+        self.assertTrue(lines[1].startswith("1 | 1 | P2 |"))
 
 if __name__ == "__main__":
     unittest.main()
