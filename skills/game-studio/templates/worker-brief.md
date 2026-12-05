@@ -12,7 +12,7 @@ CHUNK MODEL: <runtime-valid model>; complexity: <light | medium | complex | hard
 VALIDATION HANDOFF: <focused checks retained; exact routine checks and next fresh cheaper-tier owner after design settles>
 BUDGET: about <80> tool calls, then hand off PARTIAL with a resume point; image reads <12>, boards first
 SKILL DIR: <skill_dir>
-SKILLS: <one or two domain skills that match this chunk, by exact name, e.g. game-studio:godot-ui, game-studio:hud-system (index: <skill_dir>/references/skill-catalogue.md) | delete the line: none fits, or the role has no Skill tool>
+SKILLS: <one or two domain skills that match this chunk, by exact name, e.g. game-studio:godot-ui, game-studio:hud-system (index: <skill_dir>/references/skill-catalogue.md) | none (<reason>) when none fits; the launch is refused without this line | delete the line only for surveyor, knowledge-keeper, coordinator-helper>
 LEDGER: python <skill_dir>/../../scripts/ledger.py (run from the project root); your task <id> on scope row <key>
 ROLE: <Feature/system worker | Art owner | Prep worker | Integration/validation worker |
        QA/test-health worker | Game designer | Balance worker | Visual polish/review worker | Knowledge keeper |

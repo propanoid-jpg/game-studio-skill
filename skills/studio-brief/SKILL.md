@@ -32,8 +32,9 @@ Coordinator (or `game-studio:coordinator-helper`). Follows section 15 of the `ga
    `${CLAUDE_PLUGIN_ROOT}/skills/game-studio/references/skill-catalogue.md` (the bundled Godot,
    Blender and engine-neutral skills by chunk type) or from another installed plugin; a worker
    loads only the skills its brief names. Do not load a domain skill yourself to paste it into a
-   brief. Delete the line when none fits and for `surveyor`, `knowledge-keeper` and
-   `coordinator-helper` (no Skill tool). In Codex the same skills are installed by the adapter
+   brief. Write `SKILLS: none (reason)` when none fits: the launch gate refuses a brief without
+   the line. Delete the line only for `surveyor`, `knowledge-keeper` and `coordinator-helper`
+   (no Skill tool). In Codex the same skills are installed by the adapter
    under their bare names (`godot-ui`).
 6. Add the role-specific lines from the template. In Claude, launch with the Agent tool using
    `subagent_type: "game-studio:<role>"`. In Codex, use `collaboration.spawn_agent` with `task_name`,

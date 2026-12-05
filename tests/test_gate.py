@@ -34,7 +34,21 @@ class GateTests(unittest.TestCase):
         return json.loads(out)["hookSpecificOutput"] if out else {}
 
     def launch(self, role, prompt, **kw):
+        if "SKILLS:" not in prompt:
+            prompt += "\nSKILLS: none (test)"
         return self.gate("Agent", {"subagent_type": "game-studio:" + role, "prompt": prompt}, **kw)
+
+    def test_launch_needs_a_skills_line_naming_real_skills(self):
+        raw = lambda role, prompt, **kw: self.gate("Agent", {"subagent_type": "game-studio:" + role, "prompt": prompt}, **kw)
+        self.assertIn("no SKILLS line", raw("feature-dev", "GOAL x")["permissionDecisionReason"])
+        self.assertIn("skill-catalogue.md", raw("designer", "GOAL x\nSKILLS:\nLEDGER: x")["permissionDecisionReason"])
+        self.assertIn("game-studio:godot-uii", raw("ui-dev", "SKILLS: game-studio:godot-ui, game-studio:godot-uii")["permissionDecisionReason"])
+        for line in ("SKILLS: game-studio:godot-ui, game-studio:hud-system", "SKILLS: none (pure data edit)", "  SKILLS: other-plugin:thing"):
+            self.assertNotIn("SKILLS", json.dumps(raw("feature-dev", "GOAL x\n" + line)))
+        self.assertNotIn("SKILLS", json.dumps(raw("surveyor", "LEDGER: none (queue audit)")))  # no Skill tool
+        self.assertEqual(raw("feature-dev", "GOAL x", agent_id="a1"), {})              # not the main session
+        warn = raw("feature-dev", "GOAL x", env={"CLAUDE_PLUGIN_OPTION_ENFORCE_LEDGER": "warn"})
+        self.assertIn("no SKILLS line", warn["additionalContext"])
 
     def test_launch_needs_an_open_ledger_task(self):
         brief = "GOAL x\nLEDGER: python ledger.py; your task %s on scope row 1\nEvidence folder: ev/a/b/ (logs)"

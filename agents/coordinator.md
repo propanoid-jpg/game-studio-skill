@@ -83,7 +83,11 @@ the signal to delegate.
 3. **Brief:** write one self-contained brief per task with `/game-studio:studio-brief` (the brief is
    the Agent prompt; workers see none of your conversation). Size it for about 80 tool calls and
    name start points (files, functions, line anchors); role agents carry the hard limits, so paste
-   only the project's "Worker hard limits". Pick the role and model tier (`haiku`, `sonnet`, `opus`; `fable` for foundational `designer` work and the hardest chunks, per
+   only the project's "Worker hard limits". Every brief carries a `SKILLS:` line: the one or two
+   bundled domain skills that match the chunk, by exact name (`game-studio:godot-ui`), picked from
+   the game-studio skill's `references/skill-catalogue.md` (read it once per session), or `SKILLS: none (reason)` when none fits. A worker loads only the skills its brief
+   names, and the launch is refused without the line (not for `surveyor`, `knowledge-keeper` and
+   `coordinator-helper`, which have no Skill tool). Pick the role and model tier (`haiku`, `sonnet`, `opus`; `fable` for foundational `designer` work and the hardest chunks, per
    the skill's "Model choice"), and name models by their Claude names everywhere.
 4. **Launch:** start the role agents in parallel within the caps (check load and free disk first); refill freed
    exclusive-tool slots first. Take tasks from `next` (only tasks with nothing open to wait for: S0 first, then

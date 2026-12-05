@@ -3,6 +3,8 @@
 
 Blocks, in studio projects only:
 - a game-studio worker launch whose brief names no open ledger task (LEDGER: ... task <id>);
+- a launch of a role with the Skill tool whose brief has no SKILLS line, or names a game-studio
+  skill that does not exist;
 - an edit that grows the queue doc past 10 KB (tasks belong in the ledger);
 - a shell command that edits, appends to or overwrites an existing .md doc (sed -i, >, >>, tee,
   Set-Content, open(..., 'w')): docs are edited with the Edit tool.
@@ -20,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ledger  # noqa: E402
 
 QUEUE_LIMIT = 10240
-UPKEEP = {"coordinator-helper", "knowledge-keeper", "surveyor"}  # may launch with "LEDGER: none"
+UPKEEP = {"coordinator-helper", "knowledge-keeper", "surveyor"}  # may launch with "LEDGER: none"; no Skill tool
 SEPARATORS = {";", "&&", "||", "|", "&", "\n"}
 
 
@@ -46,12 +48,34 @@ def open_ledger(root):
     return con if con.execute("SELECT count(*) FROM rows").fetchone()[0] else None
 
 
+def bundled_skills():
+    plugin = Path(__file__).resolve().parent.parent
+    extra = json.loads((plugin / ".claude-plugin/plugin.json").read_text(encoding="utf-8")).get("skills", [])
+    return {f.parent.name for base in ["skills"] + extra for f in (plugin / base).glob("*/SKILL.md")}
+
+
+def skills_line(event, role, prompt):
+    """A worker loads only the skills its brief names, so a brief without the line loads none."""
+    catalogue = str(Path(__file__).resolve().parent.parent / "skills/game-studio/references/skill-catalogue.md")
+    line = re.search(r"^\s*SKILLS:[ \t]*(\S.*)$", prompt, re.M)
+    if not line:
+        say(event, f"game-studio: launch refused. The brief for {role} has no SKILLS line. Add SKILLS: with the "
+            "one or two domain skills that match this chunk, by exact name (game-studio:<name>), picked from "
+            f"{catalogue}; or SKILLS: none (reason) when none fits.", True)
+    unknown = sorted(set(re.findall(r"game-studio:([A-Za-z0-9_-]+)", line.group(1))) - bundled_skills())
+    if unknown:
+        say(event, "game-studio: launch refused. The SKILLS line names no such skill: "
+            + ", ".join("game-studio:" + name for name in unknown) + f". Take exact names from {catalogue}.", True)
+
+
 def launch(event, tool_input, root):
     role = str(tool_input.get("subagent_type", ""))
     if not role.startswith("game-studio:") or role == "game-studio:coordinator":
         return
     role = role.split(":", 1)[1]
     prompt = str(tool_input.get("prompt", ""))
+    if event == "PreToolUse" and role not in UPKEEP:  # the upkeep roles have no Skill tool
+        skills_line(event, role, prompt)
     line = re.search(r"^\s*LEDGER:.*$", prompt, re.M)
     line = line.group(0) if line else ""
     con = open_ledger(root)

@@ -309,6 +309,12 @@ scripts/ledger.py -h` for the commands.
 
 ## Changelog
 
+- **1.12.1** (briefs must name their skills)
+  - In the first sessions on 1.12.0 the coordinator wrote briefs without a SKILLS line, so no
+    worker loaded a bundled skill. The rule is now in the coordinator's own prompt, and the launch
+    gate refuses a brief for a Skill-enabled role that has no `SKILLS:` line (`SKILLS: none
+    (reason)` is accepted) or names a `game-studio:` skill that does not exist.
+
 - **1.12.0** (domain skills are bundled)
   - 122 third-party skills ship with the plugin under `vendor/`, registered as
     `game-studio:<name>`: GodotPrompter (58), blender-skills (28), awesome-gamedev-agent-skills
