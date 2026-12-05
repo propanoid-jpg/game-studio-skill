@@ -309,6 +309,9 @@ scripts/ledger.py -h` for the commands.
 
 ## Changelog
 
+- **1.13.1** (`next` lists the best task first)
+  - Within a priority, `next` puts first the task that frees the most waiting work and shows the
+    count (`P2 frees 63`).
 - **1.13.0** (review and fix loops that converge)
   - Measured on a live project: 1 of 65 reviews had the shape that files its S2/S3 findings as nice
     to have, findings bred findings, and checks were replaced 494 times.

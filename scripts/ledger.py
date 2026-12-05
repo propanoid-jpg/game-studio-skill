@@ -557,8 +557,8 @@ def main(argv=None):
     s.add_argument("--status")
     s.add_argument("--all", action="store_true")
 
-    s = sub.add_parser("next", help="launchable tasks (nothing they wait for is open): S0, then priority, "
-                       "then rows closest to done")
+    s = sub.add_parser("next", help="launchable tasks (nothing they wait for is open), best first: S0, then "
+                       "priority, then the one that frees most waiting work, then rows closest to done")
     s.add_argument("n", nargs="?", type=int, default=10)
 
     a = p.parse_args(argv)
@@ -756,10 +756,14 @@ def main(argv=None):
              " owner, evidence, note FROM tasks t")
         show(con.execute(q + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY id", args).fetchall())
     elif a.cmd == "next":
-        show(con.execute(
-            "SELECT t.id, coalesce(t.row,'NO ROW'), 'P' || t.pri,"
+        show(con.execute(  # frees: open work that holds a row and waits, directly or through others, for this task
+            "WITH RECURSIVE dn(root,id) AS (SELECT needs, task FROM deps UNION SELECT dn.root, d.task FROM deps d"
+            f" JOIN dn ON d.needs=dn.id), frees(root,n) AS (SELECT dn.root, count(*) FROM dn JOIN tasks o ON o.id=dn.id"
+            f" WHERE o.{HOLDS} GROUP BY dn.root)"
+            " SELECT t.id, coalesce(t.row,'NO ROW'), 'P' || t.pri || coalesce(' frees ' || f.n, ''),"
             " t.kind || ' ' || t.sev || CASE t.nice WHEN 1 THEN ' nice-to-have' ELSE '' END, t.title, t.note FROM tasks t"
-            f" WHERE t.status='queued' AND {WAITS} IS NULL ORDER BY t.nice, (t.sev='S0') DESC, t.pri,"
+            f" LEFT JOIN frees f ON f.root=t.id WHERE t.status='queued' AND {WAITS} IS NULL"
+            " ORDER BY t.nice, (t.sev='S0') DESC, t.pri, coalesce(f.n, 0) DESC,"
             f" (SELECT count(*) FROM tasks o WHERE o.row=t.row AND o.{HOLDS}), t.id LIMIT ?",
             (a.n,)).fetchall())
         for p in dep_problems(con):  # fix these first: they hide work from this list or let it out early

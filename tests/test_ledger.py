@@ -330,5 +330,15 @@ class LedgerTests(unittest.TestCase):
         self.assertIn("already reviewed 3 times", out)
 
 
+    def test_next_puts_first_the_task_that_frees_most_waiting_work(self):
+        self.run_ledger("row", "add", "1", "Row")
+        self.run_ledger("add", "paint the gate", "--row", "1")                       # 1
+        self.run_ledger("add", "build the gate", "--row", "1")                       # 2
+        self.run_ledger("add", "hang the gate", "--row", "1", "--after", "2")        # 3
+        self.run_ledger("add", "lock the gate", "--row", "1", "--after", "3")        # 4
+        lines = self.run_ledger("next").splitlines()
+        self.assertIn("2 | 1 | P2 frees 2 |", lines[1])
+        self.assertTrue(lines[2].startswith("1 | 1 | P2 |"))
+
 if __name__ == "__main__":
     unittest.main()
