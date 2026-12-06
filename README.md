@@ -326,6 +326,16 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.16.0** (dashboard: what needs you, what changed, how long)
+  - A banner that stays in view, the tab title and an opt-in desktop notification for tasks blocked on
+    the user; nothing else interrupts.
+  - A row that changed flashes; the page and the activity list keep their place while they update.
+  - Ages on blockers, waiting and running work, marked when longer than 85 in 100 past items took.
+  - Six headline figures with trend lines; scope and next-up share a column beside blockers.
+  - Select a task number, a worker or a figure for a side panel: checks, notes, dependencies, history,
+    latest tool calls. `/` filters every row; Esc closes.
+  - The same tool call repeated is one entry with a count, and five in a row is listed as stalled.
+  - Cumulative flow and ageing-work charts replace the hourly bars.
 - **1.15.3** (dashboard order)
   - Workers and the timeline sit above scope and blockers.
 - **1.15.2** (dashboard tooltips)

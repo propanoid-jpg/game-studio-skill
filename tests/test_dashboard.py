@@ -68,6 +68,27 @@ class DashboardTests(unittest.TestCase):
         self.ledger("row", "milestone", "alpha 0.6", "2")
         self.assertEqual([(m["name"], m["rows"]) for m in self.state()["ledger"]["milestones"]], [("alpha 0.6", 2)])
 
+    def test_history_walks_todays_counts_back_through_the_events(self):
+        self.ledger("start", "1", "--owner", "ui-dev")
+        self.ledger("check", "pass", "1", "1", "--evidence", "log.txt")
+        self.ledger("done", "1")
+        first, *_, now = self.state()["history"]
+        self.assertEqual([first[k] for k in ("queued", "running", "closed")], [0, 0, 0])  # before the task was opened
+        self.assertEqual([now[k] for k in ("queued", "running", "closed")], [0, 0, 1])
+
+    def test_a_task_opens_with_its_checks_and_history_and_repeated_calls_are_one_entry(self):
+        self.ledger("finding", "Button overlaps", "--from", "1", "--sev", "S2", "--check", "the capture shows no overlap")
+        t = dashboard.task_detail(self.dir, 1)
+        self.assertEqual(([c["text"] for c in t["checks"]], [c["id"] for c in t["children"]], t["events"][-1]["kind"]),
+                         (["run_tests.sh menu passes with 0 failures"], [2], "opened"))
+        self.assertIsNone(dashboard.task_detail(self.dir, 99))
+        path = self.project / "t.jsonl"
+        use = lambda i, cmd: json.dumps({"message": {"content": [  # noqa: E731
+            {"type": "tool_use", "id": f"t{i}", "name": "Bash", "input": {"command": cmd}}]}})
+        path.write_text(chr(10).join([use(1, "ls"), use(2, "godot"), use(3, "godot"), use(4, "godot")]) + chr(10), encoding="utf-8")
+        seen = dashboard.Transcript().read(path)
+        self.assertEqual(([(c["detail"], c["n"]) for c in seen.calls], seen.tools), ([("ls", 1), ("godot", 3)], 4))
+
     def test_launch_stop_and_engine_runs_are_logged(self):
         self.launch()
         start = self.events("worker_start")[0]

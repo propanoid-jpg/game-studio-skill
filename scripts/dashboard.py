@@ -61,8 +61,8 @@ def read_ledger(d, want=()):
         if not n["rows"]:
             return None
         day, closed, holds = ledger.now()[:10] + "%", ledger.CLOSED, ledger.HOLDS
-        waiting = [dict(zip(("id", "row", "title", "kind", "sev", "waits"), r)) for r in con.execute(
-            f"SELECT id, coalesce(row,''), title, kind, sev, {ledger.WAITS} w FROM tasks t WHERE status='queued'"
+        waiting = [dict(zip(("id", "row", "title", "kind", "sev", "waits", "updated"), r)) for r in con.execute(
+            f"SELECT id, coalesce(row,''), title, kind, sev, {ledger.WAITS} w, updated FROM tasks t WHERE status='queued'"
             " AND w IS NOT NULL ORDER BY nice, pri, id LIMIT 40")]
         running = tasks(con, "status='running'", tail="ORDER BY updated, id")
         ids = {int(x) for w in waiting for x in w["waits"].split(",")} | set(want) | {t["id"] for t in running}
@@ -88,11 +88,11 @@ def read_ledger(d, want=()):
             "closed": tasks(con, f"status IN {closed} AND title<>'imported as done'",
                             tail="ORDER BY updated DESC, id DESC LIMIT 12"),
             "severity": dict(con.execute(f"SELECT sev, count(*) FROM tasks WHERE kind='finding' AND {holds} GROUP BY sev")),
-            "flow": {
-                "opened": dict(con.execute("SELECT substr(created,12,2), count(*) FROM tasks WHERE created LIKE ? AND"
-                                           " title<>'imported as done' GROUP BY 1", (day,))),
-                "closed": dict(con.execute("SELECT substr(updated,12,2), count(*) FROM tasks WHERE updated LIKE ? AND"
-                                           f" status IN {closed} AND title<>'imported as done' GROUP BY 1", (day,)))},
+            "open": [dict(zip(("id", "row", "title", "kind", "sev", "status", "since", "nice", "waits"), r))
+                     for r in con.execute(
+                         "SELECT id, coalesce(row,''), title, kind, sev, status, updated, nice,"
+                         f" {ledger.WAITS} IS NOT NULL FROM tasks t WHERE status NOT IN {closed}"
+                         " ORDER BY updated, id LIMIT 400")],
             "duplicates": con.execute("SELECT count(*) FROM tasks WHERE status='done' AND note LIKE '%duplicate of %'"
                                       ).fetchone()[0],
             "titles": {str(i): {"title": t, "status": s, "row": r or ""} for i, t, s, r in con.execute(
@@ -126,6 +126,7 @@ class Transcript:
 
     def __init__(self):
         self.offset, self.tools, self.last, self.usage, self.skills, self.results, self.seen = 0, 0, None, {}, set(), {}, set()
+        self.calls = []  # the latest tool calls; the same call made again and again is one entry with a count
 
     def read(self, path):
         try:
@@ -164,7 +165,12 @@ class Transcript:
                         self.skills.add(str(inp.get("skill", "")))
                     detail = next((str(inp[k]) for k in ("command", "file_path", "pattern", "skill", "description", "url")
                                    if inp.get(k)), "")
-                    self.last = {"tool": str(part.get("name", "")), "detail": detail[:140], "ts": ts}
+                    call = {"tool": str(part.get("name", "")), "detail": detail[:140], "ts": ts, "n": 1}
+                    if self.last and (self.last["tool"], self.last["detail"]) == (call["tool"], call["detail"]):
+                        self.last.update(ts=ts, n=self.last["n"] + 1)
+                    else:
+                        self.last = call
+                        self.calls = self.calls[-11:] + [call]
                 elif part.get("type") == "tool_result":
                     self.results[part.get("tool_use_id")] = {"ts": ts, "error": bool(part.get("is_error"))}
         return self
@@ -225,6 +231,7 @@ def read_workers(events, cache, now):
                        "skills_note": "" if named else w.get("skills", ""), "mcp": role_tools(w.get("role", "")),
                        "budget": w.get("budget"), "tools": t.tools if t else None,
                        "tokens": sum(t.usage.values()) if t else None, "last": t.last if t else None,
+                       "calls": t.calls[::-1] if t else [],
                        "started": w["started"], "stopped": w["stopped"], "seen": seen or None, "state": state})
     return ws
 
@@ -262,7 +269,7 @@ def engine_count():
 
 def read_metrics(events, ws, now):
     """Flow over the last 24 hours. Only the event file has second-exact times, so these start when it does."""
-    queued, started, waits, cycles, reopened, closed = {}, {}, [], [], 0, 0
+    queued, started, waits, cycles, reopened, closed, allwaits, allcycles = {}, {}, [], [], 0, 0, [], []
     for e in events:
         tid, ts, recent = e.get("id"), e["ts"], now - e["ts"] < 86400
         if e["kind"] == "opened":
@@ -272,14 +279,18 @@ def read_metrics(events, ws, now):
                 queued[tid] = ts
                 reopened += recent and e.get("was") == "done"
             elif e.get("to") == "running":
-                if tid in queued and recent:
-                    waits.append(ts - queued[tid])
+                if tid in queued:
+                    allwaits.append(ts - queued[tid])
+                    if recent:
+                        waits.append(ts - queued[tid])
                 queued.pop(tid, None)
                 started[tid] = ts
             elif e.get("to") == "done":
                 closed += recent
-                if tid in started and recent:
-                    cycles.append(ts - started[tid])
+                if tid in started:
+                    allcycles.append(ts - started[tid])
+                    if recent:
+                        cycles.append(ts - started[tid])
                 started.pop(tid, None)
     day = [w for w in ws.values() if now - w["started"] < 86400]
     models = {}
@@ -289,7 +300,67 @@ def read_metrics(events, ws, now):
     med = lambda xs: round(statistics.median(xs)) if xs else None  # noqa: E731
     return {"queue_wait": med(waits), "cycle": med(cycles), "worker_span": med(spans), "reopened": reopened,
             "closed": closed, "launches": len(day), "models": models, "since": events[0]["ts"] if events else None,
-            "tokens": sum(w["view"]["tokens"] or 0 for w in day if "view" in w)}
+            "tokens": sum(w["view"]["tokens"] or 0 for w in day if "view" in w),
+            # what is usual, to judge an item's age against: [half finish sooner, 85 in 100 finish sooner]
+            "usual": {"running": usual(allcycles), "queued": usual(allwaits)}}
+
+
+def usual(xs):
+    xs = sorted(xs)
+    return [round(xs[int(q * (len(xs) - 1))]) for q in (0.5, 0.85)] if len(xs) >= 5 else None
+
+
+CLOSED = {"done": "closed", "deferred": "closed"}
+
+
+def read_history(events, tally, now, points=48):
+    """Items per status over the window the event file covers (24 hours at most), for the cumulative flow chart
+    and the tiles' trend lines. The ledger keeps no history, so today's counts are walked back through the events."""
+    if not events or not tally:
+        return []
+    start = max(events[0]["ts"] - 1, now - 86400)  # from just before the first event
+    n = {"queued": tally["queued"], "running": tally["running"], "blocked": tally["blocked"],
+         "closed": tally["done"] + tally["deferred"]}
+    out, i = [], len(events) - 1
+    for k in range(points + 1):
+        t = now - (now - start) * k / points
+        while i >= 0 and events[i]["ts"] > t:
+            e = events[i]
+            i -= 1
+            if e["kind"] == "opened":
+                n["queued"] -= 1
+            elif e["kind"] == "status" and e.get("was") != e.get("to"):
+                for key, step in ((e.get("to"), -1), (e.get("was"), 1)):
+                    key = CLOSED.get(key, key)
+                    if key in n:
+                        n[key] += step
+        out.append({"t": round(t), **{key: max(0, v) for key, v in n.items()}})
+    first = out[-1]["closed"]
+    return [{**pt, "closed": max(0, pt["closed"] - first)} for pt in out[::-1]]
+
+
+def task_detail(d, tid):
+    """One task with its checks, what it waits for, what came out of it and what happened to it: the page's side panel."""
+    con = sqlite3.connect((d / "ledger.db").as_uri() + "?mode=ro", uri=True, timeout=5, isolation_level=None)
+    try:
+        con.execute("BEGIN")
+        found = tasks(con, "id=?", (tid,))
+        if not found:
+            return None
+        brief = "SELECT id, title, status, kind, sev FROM tasks WHERE "
+        rows = lambda q: [dict(zip(("id", "title", "status", "kind", "sev"), r)) for r in con.execute(brief + q, (tid,))]  # noqa: E731
+        return {
+            **found[0], "note": con.execute("SELECT note FROM tasks WHERE id=?", (tid,)).fetchone()[0][-2000:],
+            "checks": [dict(zip(("n", "text", "state", "evidence", "note", "updated"), r)) for r in con.execute(
+                "SELECT n, text, state, evidence, note, updated FROM checks WHERE task=? ORDER BY n", (tid,))],
+            "needs": rows("id IN (SELECT needs FROM deps WHERE task=?)"),
+            "frees": rows("id IN (SELECT task FROM deps WHERE needs=?)"),
+            "children": rows("parent=? ORDER BY id"),
+            "events": [{k: e[k] for k in ("ts", "kind", "was", "to", "owner", "note", "n", "action", "role", "model")
+                        if k in e} for e in read_events(d) if tid in (e.get("id"), e.get("task"))][-40:][::-1],
+        }
+    finally:
+        con.close()
 
 
 def state(d, cache=None, engine=None):
@@ -327,6 +398,7 @@ def state(d, cache=None, engine=None):
                       "command": str(e.get("command", ""))[:120], "agent": str(e.get("agent", ""))}
                      for e in events[-60:]][::-1],
         "metrics": read_metrics(events, ws, now), "quiet": QUIET, "shown": SHOWN,
+        "history": read_history(events, led and led["tally"], now),
         "limits": {k.lower(): getattr(ledger, k) for k in ("ROUNDS", "RULINGS", "REWRITES", "STUCK", "CAP")},
     }
 
@@ -416,6 +488,13 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/state":
             self.hub.rebuild()
             self.reply(200, "application/json", self.hub.payload)
+        elif path == "/task":
+            tid = self.path.partition("?id=")[2]
+            try:
+                found = task_detail(self.hub.d, int(tid)) if tid.isdigit() else None
+            except (sqlite3.Error, OSError):
+                found = None
+            self.reply(200 if found else 404, "application/json", json.dumps(found).encode())
         elif path == "/events":
             self.stream()
         else:
