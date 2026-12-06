@@ -407,13 +407,15 @@ function render(S) {
   if (S.error) els.push(panel("error", S.error, () => h("div", { cls: "banner" }, h("span", { cls: "ic critical" }, "✕"), "The dashboard could not read the studio: " + S.error)));
   if (S.stale) els.push(panel("stale", 1, () => h("div", { cls: "banner" }, h("span", { cls: "ic warning" }, "⚠"), "The ledger is being written right now; this is the last picture that could be read.")));
   const L = S.ledger, W = main.clientWidth, minute = Math.floor(S.now / 60);
-  if (L) els.push(panel("tiles", [L.tally, S.engine.count, S.engine.cap, S.workers.map(w => w.state)], () => tiles(S)),
-    panel("scope", [L.tally, L.milestones, S.saved, L.duplicates], () => scope(S)),
-    panel("blockers", [L.blocked, L.waiting, L.dep_problems, L.stuck, L.rewritten, L.ruled, L.running, L.titles, S.workers.map(w => [w.state, w.seen])], () => blockers(S)));
-  else if (!S.error) els.push(panel("none", S.has_sql, () => h("div", { cls: "banner" }, h("span", { cls: "ic muted" }, "○"),
+  if (L) els.push(panel("tiles", [L.tally, S.engine.count, S.engine.cap, S.workers.map(w => w.state)], () => tiles(S)));
+  if (!L && !S.error) els.push(panel("none", S.has_sql, () => h("div", { cls: "banner" }, h("span", { cls: "ic muted" }, "○"),
     S.has_sql ? "The ledger exists only as its text copy (ledger.sql). It is rebuilt by the first ledger command; the page fills in then." : "The ledger is empty: no scope rows yet. The page fills in as soon as rows are imported.")));
   if (S.workers) els.push(panel("workers", [S.workers, L && L.titles], () => workers(S)),
-    panel("timeline", [S.workers.map(w => [w.agent, w.state, w.started, w.stopped]), S.engine.runs, minute, W], () => timeline(S)),
+    panel("timeline", [S.workers.map(w => [w.agent, w.state, w.started, w.stopped]), S.engine.runs, minute, W], () => timeline(S)));
+  if (L) els.push(
+    panel("scope", [L.tally, L.milestones, S.saved, L.duplicates], () => scope(S)),
+    panel("blockers", [L.blocked, L.waiting, L.dep_problems, L.stuck, L.rewritten, L.ruled, L.running, L.titles, S.workers.map(w => [w.state, w.seen])], () => blockers(S)));
+  if (S.workers) els.push(
     panel("engine", [S.engine.runs, L && L.titles], () => engine(S)));
   if (L) els.push(panel("next", L.next, () => nextUp(S)),
     panel("opened", L.opened, () => recent("Recently opened", "Newest tasks and findings (ledger time, to the minute)", L.opened, "created", "Nothing has been opened yet.")),

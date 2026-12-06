@@ -326,6 +326,8 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.15.3** (dashboard order)
+  - Workers and the timeline sit above scope and blockers.
 - **1.15.2** (dashboard tooltips)
   - The hover pop-up on the dashboard's charts showed `[object HTMLDivElement]` instead of its rows.
 - **1.15.1** (milestones on existing rows)
