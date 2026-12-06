@@ -110,6 +110,19 @@ class DashboardTests(unittest.TestCase):
         ms = next(f for f in self.state()["ledger"]["forecast"] if f["key"].startswith("ms:"))
         self.assertEqual((ms["left"], ms["days"], ms["closed"], ms["opened"]), (1, 3, 1, 1))  # 4 closed, 3 opened in 3 days
 
+    def test_likely_done_starts_as_hours_then_the_pace_then_moves_to_the_size_of_the_work(self):
+        self.assertEqual([dashboard.blend(10, 30, w) for w in (0, 0.5, 1)], [10, 20, 30])  # no jump as the estimates earn trust
+        self.assertEqual((dashboard.blend(None, 30, 0.2), dashboard.blend(10, None, 0.9)), (30, 10))
+        effort = self.state()["effort"]  # a new project: no run and no history, yet the open work has a size
+        self.assertEqual((effort["left"], effort["work"], effort["source"], effort["weight"]), (1, None, None, 0))
+        self.assertGreater(effort["hours"][1], effort["hours"][0])
+        day = lambda n: time.mktime(time.strptime(f"2026-01-0{n} 10:00", "%Y-%m-%d %H:%M"))
+        (self.dir / "ledger.db.runs").write_text("".join(json.dumps(
+            {"agent": f"a{n}", "role": "ui-dev", "tier": "?", "task": 1, "start": day(n), "minutes": 600, "tools": 40, "tokens": 9}) + "\n"
+            for n in (1, 2, 3)), encoding="utf-8")
+        effort = self.state()["effort"]  # three days of runs: hours become days, but unchecked estimates carry no weight
+        self.assertEqual((effort["a_day"], effort["weight"], effort["source"], effort["work"][0]), (10.0, 0, "size", 1))
+
     def test_launch_stop_and_engine_runs_are_logged(self):
         self.launch()
         start = self.events("worker_start")[0]

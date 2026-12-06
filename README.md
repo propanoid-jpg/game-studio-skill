@@ -350,6 +350,12 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.18.4** (likely done: from the size of the work, not only the pace)
+  - The "Likely done" tile works from the first session: with no history it gives the open work in
+    worker hours, from the shipped typical values per role. After 3 working days it gives a date.
+  - The date starts as the pace forecast (items closed per day) and moves, in step with how many of
+    the estimates have been checked against real runs, to one from the size of the open tasks:
+    estimated minutes with reruns and follow-ups counted in, against the worker hours run a day.
 - **1.18.3** (dashboard: a quieter page)
   - Timeline and Engine invocations start folded. In the timeline a task number opens the task.
   - Blockers lists "Needs you" and "Waiting on dependencies" as task numbers only; each opens its task,

@@ -23,6 +23,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+from collections import defaultdict
 import urllib.request
 import webbrowser
 from datetime import datetime
@@ -539,6 +540,70 @@ def read_learning(d, cache):
     return cache["learning"][1]
 
 
+def blend(pace, size, weight):
+    """One figure from two forecasts: the pace of closing, and the size of what is open. The size estimate
+    takes over as its answers are checked (weight 0 to 1), so the figure never jumps when it is put to use.
+    Either may be missing; the other then answers alone."""
+    if pace is None or size is None or not weight:
+        return size if pace is None else pace
+    return max(1, round((1 - weight) * pace + weight * size))
+
+
+def read_effort(d, cache, forecast):
+    """When all open work is likely done, from how large the open tasks are as well as how many there are.
+
+    Hours come from the per-task estimates (the shipped typical values on day one, the project's own runs
+    later), with reruns and follow-ups counted in. They become days once the project has shown how many
+    worker hours it runs a day. The pace forecast answers until then, and the two are blended after."""
+    stamp = []
+    for name in ("ledger.db", estimate.MODEL, estimate.RUNS):
+        try:
+            stamp.append((d / name).stat().st_mtime_ns)
+        except OSError:
+            stamp.append(0)
+    if cache.get("effort", (None,))[0] == stamp:
+        return cache["effort"][1]
+    pace = next((f for f in forecast if f["key"] == "everything"), {})
+    out = {"left": pace.get("left", 0), "hours": None, "work": pace.get("work"), "calendar": pace.get("calendar"), "weight": 0, "source": "pace"}
+    try:
+        con = sqlite3.connect((d / "ledger.db").as_uri() + "?mode=ro", uri=True, timeout=5)
+        try:
+            ids = [r[0] for r in con.execute("SELECT id FROM tasks WHERE status IN ('queued','running')")]
+        finally:
+            con.close()
+        est, model = estimate.for_tasks(d, ids)
+        runs = estimate.read_runs(d)
+    except Exception:  # the estimates are an extra: the pace forecast stands without them
+        est, model, runs = {}, None, []
+    if est:
+        grow = min(0.8, sum(e["followups"] for e in est.values()) / len(est))  # each run files this many more on average
+        minutes = [sum(e["minutes"][i] / (1 - min(0.8, e["again"])) for e in est.values()) / (1 - grow) for i in (0, 1)]
+        out["hours"] = [round(m / 60, 1) for m in minutes]
+        per_day = defaultdict(float)
+        for r in runs:
+            per_day[datetime.fromtimestamp(r["start"]).date().isoformat()] += r.get("minutes") or 0
+        days = sorted(per_day)[-DAYS:]
+        size = calendar = None
+        if len(days) >= 3 and sum(per_day[x] for x in days) > 0:
+            a_day = sum(per_day[x] for x in days) / len(days)
+            span = (datetime.now() - datetime.fromisoformat(days[0])).days + 1
+            size = [min(HORIZON, max(1, math.ceil(m / a_day))) for m in minutes]
+            calendar = [math.ceil(w * span / len(days)) for w in size]
+            out["a_day"] = round(a_day / 60, 1)
+        t = model["targets"]["minutes"]
+        weight = min(1.0, t.get("scored", 0) / estimate.MIN_SCORED) if size else 0
+        work, cal = out["work"] or [None, None], out["calendar"] or [None, None]
+        if size:
+            out["work"] = [blend(work[i], size[i], weight) for i in (0, 1)]
+            out["calendar"] = [blend(cal[i], calendar[i], weight) for i in (0, 1)]
+            out["weight"] = round(weight, 2)
+            out["source"] = "size" if weight >= 1 or work[0] is None else "both" if weight else "pace"
+    if not out["work"] or out["work"][0] is None:
+        out["source"] = None if not out["work"] else "pace"
+    cache["effort"] = (stamp, out)
+    return out
+
+
 def state(d, cache=None, engine=None):
     """The page's whole picture as one JSON-ready dict."""
     cache = {} if cache is None else cache
@@ -574,7 +639,7 @@ def state(d, cache=None, engine=None):
                       "command": str(e.get("command", ""))[:120], "agent": str(e.get("agent", ""))}
                      for e in events[-60:]][::-1],
         "metrics": read_metrics(events, ws, now), "quiet": QUIET, "shown": SHOWN,
-        "history": read_history(events, led and led["tally"], now), "learning": read_learning(d, cache),
+        "history": read_history(events, led and led["tally"], now), "learning": read_learning(d, cache), "effort": read_effort(d, cache, led["forecast"]) if led else None,
         "limits": {k.lower(): getattr(ledger, k) for k in ("ROUNDS", "RULINGS", "REWRITES", "STUCK", "CAP")},
     }
 

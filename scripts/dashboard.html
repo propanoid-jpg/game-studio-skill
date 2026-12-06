@@ -286,7 +286,8 @@ function tiles(S) {
   const count = st => w.filter(x => x.state === st).length;
   const pct = n.rows ? (100 * n.rows_done / n.rows).toFixed(1) + "%" : "–";
   const open = n.queued + n.running + n.blocked, sev = L.severity, running = count("running") + count("untracked");
-  const all = (L.forecast || []).find(f => f.key === "everything");
+  const E = S.effort, dated = E && E.work && E.work[0] != null;
+  const HOW = { pace: "from the pace of closing", both: "from that pace and the size of the open tasks", size: "from the size of the open tasks" };
   const over = H.length > 1 ? " over the last " + span(H[H.length - 1].t - H[0].t) : "";
   const tile = (key, label, value, note, extra, cls, go, hint) => h("button", { cls: "tile " + (cls || ""), ...K("tile:" + key, value), onclick: go, title: hint },
     h("span", { cls: "label" }, label), h("span", { cls: "value" }, value), extra && extra.tagName === "svg" ? extra : h("span", {}), h("span", { cls: "note" }, note), extra && extra.tagName !== "svg" ? extra : null);
@@ -299,9 +300,9 @@ function tiles(S) {
       () => openDrawer("list", { title: "Open work", sub: "Every task and finding not done or deferred, oldest first", pick: () => true }), "List every open item"),
     tile("findings", "Open findings", n.findings, [(sev.S0 || 0) + " S0", (sev.S1 || 0) + " S1", n.loose && n.loose + " without a row"].filter(Boolean).join(" · "), null, "",
       () => openDrawer("list", { title: "Open findings", sub: "Findings that still hold a scope row open, oldest first", pick: t => t.kind === "finding" && !t.nice }), "List every open finding"),
-    tile("eta", "Likely done", !all || !all.left ? "–" : !all.work ? "no estimate" : all.work[0] == null ? "not at this pace" : shortDate(all.calendar[0]),
-      !all || !all.left ? "nothing open" : !all.work ? "needs 3 working days of history, has " + all.days : all.work[0] == null ? all.left + " open · the pile does not shrink"
-        : all.left + " open · " + days(all.work[0]) + (all.work[1] == null ? "" : " · by " + shortDate(all.calendar[1]) + " in 85 of 100 replays"), null, all && all.left && !(all.work && all.work[0] != null) ? "small" : "", to("scope"), "Show how this is estimated"),
+    tile("eta", "Likely done", !E || !E.left ? "–" : dated ? shortDate(E.calendar[0]) : E.work ? "not at this pace" : E.hours ? "≈ " + Math.round(E.hours[0]) + " h of work" : "no estimate",
+      !E || !E.left ? "nothing open" : dated ? E.left + " open · " + days(E.work[0]) + (E.calendar[1] == null ? "" : " · by " + shortDate(E.calendar[1]) + " to be cautious") + " · " + HOW[E.source]
+        : E.work ? E.left + " open · the pile does not shrink" : E.left + " open · a date needs 3 working days of history", null, E && E.left && !dated ? "small" : "", to("scope"), "Show how this is estimated"),
     tile("engine", "Engine processes", e.count == null ? "–" : e.count, e.cap ? "cap " + e.cap + " · " + e.name : e.name, e.cap && e.count != null ? meter(e.count, e.cap) : null, "", to("engine"), "Show the engine runs"));
 }
 
@@ -333,7 +334,7 @@ function scope(S) {
     h("div", { cls: "legend" }, STATUS.map(([k, label, colour]) => h("span", {}, h("i", { cls: "sw", style: { background: colour } }), label, h("b", {}, n[k])))),
     h("details", {}, h("summary", {}, "Estimates for the rest, and how they are made"),
       ["findings", "everything"].map(k => F[k] ? h("div", { cls: "sec", style: { marginTop: "6px" } }, h("b", {}, F[k].label + ": "), eta(F[k])) : null),
-      h("p", { cls: "sec" }, "Each estimate replays the last working days at random, a thousand times: what was closed minus what was opened on each. A day counts when the ledger changed; the day the scope was imported does not. Calendar dates assume the studio runs as often as it has. It knows nothing about how hard the remaining items are.")),
+      h("p", { cls: "sec" }, "Each estimate replays the last working days at random, a thousand times: what was closed minus what was opened on each. A day counts when the ledger changed; the day the scope was imported does not. Calendar dates assume the studio runs as often as it has. It knows nothing about how hard the remaining items are. The \"Likely done\" figure at the top adds that: each open task's estimated minutes, with reruns and follow-ups, against the worker hours the studio runs a day. It starts as the pace estimate and moves to the size estimate as the estimates are checked against real runs."), S.effort && S.effort.hours ? h("p", { cls: "sec" }, "Open work is about " + Math.round(S.effort.hours[0]) + " worker hours (" + Math.round(S.effort.hours[1]) + " to be cautious)" + (S.effort.a_day ? "; the studio has run about " + S.effort.a_day + " a working day" : "") + ". The size estimate carries " + Math.round(100 * S.effort.weight) + "% of the figure.") : null),
     S.saved ? h("p", { cls: "sub", style: { margin: "12px 0 0" } }, "Ledger text copy (ledger.sql) saved ", ago(S.saved), " · ", L.duplicates, " duplicate finding(s) closed") : null);
 }
 
@@ -764,13 +765,13 @@ function render(S) {
   const els = [];
   if (S.error) els.push(panel("error", S.error, () => h("div", { cls: "banner", role: "alert" }, h("span", { cls: "ic critical", "aria-hidden": "true" }, "✕"), "The dashboard could not read the studio: " + S.error)));
   if (S.stale) els.push(panel("stale", 1, () => h("div", { cls: "banner" }, h("span", { cls: "ic warning" }, "⚠"), "The ledger is being written right now; this is the last picture that could be read.")));
-  if (L) els.push(panel("tiles", [L.tally, L.severity, L.forecast, S.engine.count, S.engine.cap, S.workers.map(w => w.state), S.history], () => tiles(S)));
+  if (L) els.push(panel("tiles", [L.tally, L.severity, S.effort, S.engine.count, S.engine.cap, S.workers.map(w => w.state), S.history], () => tiles(S)));
   if (!L && !S.error) els.push(panel("none", S.has_sql, () => h("div", { cls: "banner" }, h("span", { cls: "ic muted" }, "○"),
     S.has_sql ? "The ledger exists only as its text copy (ledger.sql). It is rebuilt by the first ledger command; the page fills in then." : "The ledger is empty: no scope rows yet. The page fills in as soon as rows are imported.")));
   if (S.workers) els.push(panel("workers", [S.workers, L && L.titles, S.metrics && S.metrics.usual, [...openW]], () => workers(S)),
     panel("timeline", [S.workers.map(w => [w.agent, w.state, w.started, w.stopped]), S.engine.runs, minute, W], () => timeline(S)));
   if (L) {
-    const kids = [panel("scope", [L.tally, L.milestones, S.saved, L.duplicates, L.forecast, Math.floor(S.now / 3600)], () => scope(S)), panel("next", L.next, () => nextUp(S))];
+    const kids = [panel("scope", [S.effort, L.tally, L.milestones, S.saved, L.duplicates, L.forecast, Math.floor(S.now / 3600)], () => scope(S)), panel("next", L.next, () => nextUp(S))];
     sync(stack, kids);
     els.push(stack, panel("blockers", [L.blocked, L.waiting, L.dep_problems, L.stuck, L.rewritten, L.ruled, L.running, L.titles, S.workers.map(w => [w.state, w.seen, w.last && w.last.n >= REPEATS]), S.metrics && S.metrics.usual, minute], () => blockers(S)));
   }
