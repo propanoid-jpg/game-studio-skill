@@ -350,6 +350,12 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.18.3** (dashboard: a quieter page)
+  - Timeline and Engine invocations start folded. In the timeline a task number opens the task.
+  - Blockers lists "Needs you" and "Waiting on dependencies" as task numbers only; each opens its task,
+    which has the rest.
+  - A "Likely done" tile in the top row gives the estimate for all open work.
+  - An opened worker's latest tool calls run the table's whole width.
 - **1.18.2** (the picture-size check covers every format)
   - The gate's check of a picture's size before it is opened now reads JPEG, GIF and WebP as well as
     PNG, so it does not depend on which format a project captures in.
