@@ -139,6 +139,14 @@ details { margin-top: 8px; } summary { cursor: pointer; color: var(--ink2); font
 body.open #drawer { display: block; }
 #drawer h2 { font-size: 15px; margin: 0 28px 6px 0; font-weight: 650; } #drawer h3 { font-size: 12px; font-weight: 600; margin: 16px 0 4px; }
 #drawer .x { position: absolute; top: 10px; right: 12px; }
+.proofs { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+.proof { margin: 0; min-width: 0; } .proof audio { width: 100%; }
+.shot { display: block; width: 100%; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: none; cursor: zoom-in; overflow: hidden; }
+.shot img { display: block; width: 100%; height: 130px; object-fit: contain; }
+.handoff { white-space: pre-wrap; max-height: 280px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; padding: 8px; margin: 0; }
+/* The full-size view never scales a picture: a small or blurry proof must look small or blurry. */
+#viewer { max-width: 96vw; max-height: 96vh; padding: 12px; overflow: auto; background: var(--surface); color: inherit; border: 1px solid var(--border); border-radius: 8px; }
+#viewer::backdrop { background: rgba(0, 0, 0, .75); } #viewer img { display: block; margin-top: 8px; max-width: none; }
 @media (max-width: 900px) { body.open main, body.open header, body.open #alert { margin-right: 0; } #drawer { width: 100%; } }
 </style>
 </head>
@@ -147,7 +155,7 @@ body.open #drawer { display: block; }
   <h1 id="name">Game Studio</h1>
   <span class="path" id="path"></span>
   <label class="sr" for="filter">Filter rows</label>
-  <input id="filter" type="search" placeholder="Filter rows ( / )" autocomplete="off">
+  <input id="filter" type="search" placeholder="Filter rows, or #id and Enter ( / )" autocomplete="off">
   <span class="sec" id="filter-n" role="status"></span>
   <button id="notify" hidden title="A desktop notification when a task becomes blocked on you. Nothing else notifies.">Notify me</button>
   <span class="pill" id="conn"><span class="dot" id="conn-dot"></span><span id="conn-text" role="status">Connecting</span><span id="conn-at"></span></span>
@@ -623,6 +631,29 @@ const workerDetail = (w, t) => [
   section("Progress", [h("div", {}, "Started " + (w.started ? clock(w.started) + ", " : "–"), w.started ? since(w.started) : "", " ago · " + (w.tools == null ? "no" : w.tools) + " tool call" + (w.tools === 1 ? "" : "s") + (w.budget ? " of about " + w.budget : "") + (w.est && w.est.minutes ? " · estimated " + Math.round(w.est.minutes[0]) + " min, " + Math.round(w.est.minutes[1]) + " at most" + (w.est.tools ? ", " + Math.round(w.est.tools[0]) + " calls" : "") : "") + " · " + compact(w.tokens) + " tokens"), w.budget && w.tools != null ? meter(w.tools, w.budget) : null], ""),
   w.evidence ? section("Evidence folder", [h("div", { cls: "mono" }, w.evidence)], "") : null,
   section("Latest tool calls", (w.calls || []).map(c => h("div", { cls: "item" }, callEl(c))), "No tool call yet.")].filter(Boolean);
+// Proof: the pictures and sounds a task's records point at, shown and played here. The caption carries the
+// file's time, so a new capture changes the panel's text and is drawn; an unchanged one keeps playing.
+const fileUrl = f => "/file?p=" + encodeURIComponent(f.p) + "&m=" + f.mtime;
+const viewer = h("dialog", { id: "viewer", "aria-label": "Proof at full size", onclick: e => { if (e.target === viewer) viewer.close(); } });
+document.body.append(viewer);
+function view(f) {
+  const size = h("span", {});
+  viewer.replaceChildren(h("form", { method: "dialog" }, h("button", { "aria-label": "Close picture" }, "✕ Close"), " ", h("span", { cls: "mono" }, f.p), size),
+    h("img", { src: fileUrl(f), alt: f.p, onload: e => { size.textContent = " · " + e.target.naturalWidth + "×" + e.target.naturalHeight + " px, shown at full size"; } }));
+  viewer.showModal();
+}
+const proofEl = f => {
+  const name = f.p.split("/").pop(), px = h("span", {});
+  return h("figure", { cls: "proof" },
+    f.kind === "image" ? h("button", { cls: "shot", "aria-label": "Open " + name + " at full size", onclick: () => view(f) },
+      h("img", { src: fileUrl(f), alt: "", loading: "lazy", onload: e => { px.textContent = " · " + e.target.naturalWidth + "×" + e.target.naturalHeight; } }))
+      : h("audio", { controls: "", preload: "none", src: fileUrl(f), "aria-label": name }),
+    h("figcaption", { cls: "sec", title: f.p }, h("span", { cls: "mono" }, name), " · " + f.from + " · " + new Date(f.mtime * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }), px));
+};
+const proofSections = t => [
+  section("Proof" + (t.proof.length ? " (" + (t.proof.length + t.proof_more) + ")" : ""), t.proof.length ? [h("div", { cls: "proofs" }, t.proof.map(proofEl)),
+    t.proof_more ? h("div", { cls: "sec" }, "Newest " + t.proof.length + " shown; " + t.proof_more + " older in the evidence folder.") : null] : [], "No picture or sound is recorded for this task."),
+  t.handoff ? section("Handoff", [h("div", { cls: "sec mono" }, t.handoff.p), h("pre", { cls: "mono handoff", tabindex: "0" }, t.handoff.text + (t.handoff.cut ? "\n… cut; the rest is in the file." : ""))], "") : null];
 const briefItem = t => h("div", { cls: "item" }, idEl(t.id), " ", t.title, " ", h("span", { cls: "badge" }, t.status), t.kind === "finding" ? [" ", h("span", { cls: "badge" }, kindText(t))] : null);
 function drawerBody(...kids) {
   kids = kids.flat(9).filter(x => x != null && x !== false);
@@ -653,6 +684,7 @@ async function drawDrawer(focus) {
       drawerBody(h("h2", {}, "#" + t.id + " " + t.title),
         h("div", {}, [t.status, kindText(t), t.row && "row " + t.row, "P" + t.pri, t.owner, t.nice && "nice to have"].filter(Boolean).map(x => [h("span", { cls: "badge" }, x), " "])),
         h("div", { cls: "sec", style: { marginTop: "6px" } }, "Opened " + ledgerTime(t.created) + " · last change " + ledgerTime(t.updated) + ", ", since(ledgerTs(t.updated)), " ago"),
+        proofSections(t),
         section("Acceptance checks", t.checks.map(c => h("div", { cls: "item" }, h("span", { cls: "ic " + mark[c.state][1], "aria-hidden": "true" }, mark[c.state][0]), " ", c.n + ". " + c.text,
           h("div", { cls: "sec" }, [c.state, c.evidence, c.note].filter(Boolean).join(" · ")))), "No acceptance check yet."),
         section("Waits for", t.needs.map(briefItem), "Nothing."), section("Holds up", t.frees.map(briefItem), "Nothing."),
@@ -782,7 +814,12 @@ function filter() {
   if (n.textContent !== text) n.textContent = text;
 }
 box.addEventListener("input", filter);
+// A task is reachable by its number alone: #1126 and Enter in the box, or …/#1126 as the address (what the coordinator cites).
+box.addEventListener("keydown", e => { const m = e.key === "Enter" && /^#?(\d+)$/.exec(box.value.trim()); if (m) openDrawer("task", Number(m[1])); });
+const fromHash = () => { const m = /^#(\d+)$/.exec(location.hash); if (m) openDrawer("task", Number(m[1])); };
+addEventListener("hashchange", fromHash); fromHash();
 addEventListener("keydown", e => {
+  if (viewer.open) return;  // the picture closes first, by the dialog's own Esc
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
   if (e.key === "/" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); box.focus(); box.select(); }
   else if (e.key === "Escape") { tipEl.style.display = "none"; if (typing && box.value) { box.value = ""; filter(); } else if (shown) closeDrawer(); else if (typing) box.blur(); }

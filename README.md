@@ -337,6 +337,11 @@ recently opened and closed items, what the ledger would launch next, and flow me
 - The SessionStart hook starts it once per project, detached, and opens the browser the first time.
   Set `GAME_STUDIO_DASHBOARD=off` to keep it from starting; `python scripts/dashboard.py start`
   (from the project) starts it by hand and prints the link. It stops after six idle hours.
+- Proof is shown in the page. A task's side panel lists the pictures and sounds its records point at
+  (its evidence folder, each check's evidence, and media paths named in its handoff or notes) and
+  the handoff text. A picture opens at full size with its pixel size; a sound plays in place. Open
+  any task by number: `#1126` and Enter in the filter box, or `…/#1126` as the address. Only
+  png, jpg, webp, gif, wav, ogg, mp3 and flac inside the project are served.
 - Ledger commands and the hooks append to `.claude/game-studio/ledger.db.events` (ignored by git with
   `ledger.db*`); the server watches that file, the ledger and the running workers' transcripts and
   pushes each change to the page. Delete the events file at any time: only history is lost.
@@ -345,6 +350,16 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.18.0** (dashboard: see and hear the proof)
+  - A task's side panel shows the pictures and plays the sounds behind it, with the handoff text:
+    everything in its evidence folder, each check's evidence and the files beside it, and media
+    named in the handoff or notes (sounds and previews live with the assets). Newest 60 shown.
+  - A picture opens at full size, never scaled, with its pixel size, so a small or blurry proof looks
+    small or blurry. Sounds can be scrubbed.
+  - Any task opens by number (`#ID` and Enter in the filter box, or `…/#ID`), deferred and closed
+    ones included; the coordinator now names items it reports or needs the user's word on as `#ID`.
+  - The new `/file` route serves only pictures and sounds inside the project, by fixed type; no svg or
+    html.
 - **1.17.0** (the studio learns to estimate its own work)
   - Every worker launch stores an estimate (minutes, tool calls, tokens, follow-ups, chance of another
     run) and every return stores what happened; the studio refits from that by itself. No setup, no

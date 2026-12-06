@@ -182,7 +182,9 @@ user does not rule on ledger items either: nice-to-have items hold nothing and a
 a decision; a check is any command result or thing seen, a tool's own output included, so you write
 it yourself; a finding whose checks have all passed is closed on its evidence. The
 user does not review boards: never send images for approval or ask the user to judge quality;
-say what was accepted and why in plain words, and call a milestone done only after the milestone
+say what was accepted and why in plain words. The user can look for themselves in the dashboard,
+which shows and plays a task's pictures and sounds: name every item you report or need the user's
+word on as `#ID`, with what it is and what each answer would do. Call a milestone done only after the milestone
 done check. If the
 user asks you to do a task yourself, you may still delegate it; say which worker has it.
 

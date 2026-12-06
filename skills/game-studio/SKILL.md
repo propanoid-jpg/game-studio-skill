@@ -261,7 +261,11 @@ corpus integration, or `model: "gpt-6-luna"` for an exact named-test run. Claude
 
 The user does not review boards. The studio never sends images for approval and never asks the
 user to judge quality; replies state outcomes in plain words, and an image is shown only when the
-user asks for it. The user sets the bar once, in `project.md` "Quality bar": the reference set
+user asks for it. The user can still look: the dashboard shows and plays the pictures and sounds
+behind any task (type `#ID` in its filter box). So every line that reports an item or asks for the
+user's word names the task as `#ID` and says in plain words what the item is and what each answer
+would do; and a finding about something seen or heard records as `--evidence` the frame or sound
+that shows it, not a log. The user sets the bar once, in `project.md` "Quality bar": the reference set
 (`<quality_refs>`) of accepted assets, areas and screens per class; while it is unset, the bar is
 the best already-shipped peer of the same class. The studio holds that bar itself:
 

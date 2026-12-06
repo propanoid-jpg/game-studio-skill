@@ -22,6 +22,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.parse
 import urllib.request
 import webbrowser
 from datetime import datetime
@@ -407,6 +408,88 @@ def read_history(events, tally, now, points=48):
     return [{**pt, "closed": max(0, pt["closed"] - first)} for pt in out[::-1]]
 
 
+# Proof the page may show. No svg or html: a file served from this origin could script the page and stop the server.
+MEDIA = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif",
+         ".wav": "audio/wav", ".ogg": "audio/ogg", ".mp3": "audio/mpeg", ".flac": "audio/flac"}
+NAMED = re.compile(r"[\w.:/\\~-]+\.(?:%s)\b" % "|".join(e[1:] for e in MEDIA), re.I)
+PROOF_MAX, HANDOFF_MAX, WALK_MAX = 60, 6000, 3000
+PROOFS = {}  # (studio folder, task id) -> (when read, its proof)
+NO_PROOF = {"proof": [], "proof_more": 0, "handoff": None}
+
+
+def project(d):
+    """The project a studio folder belongs to; None when it is not <project>/.claude/game-studio, and then no file is shown or served."""
+    d = d.resolve()
+    return d.parent.parent if (d.name, d.parent.name) == ("game-studio", ".claude") else None
+
+
+def inside(root, base, path):
+    """The existing file or folder that a recorded path names, or None when it is missing or outside the project."""
+    try:
+        p = Path(os.path.normpath(base / path))
+        if not p.is_relative_to(root):  # by its text first: a network path in a note is never touched
+            return None
+        p = p.resolve()
+        return p if p.is_relative_to(root) and p.exists() else None
+    except (OSError, ValueError):
+        return None
+
+
+def read_proof(d, evidence, notes):
+    """The pictures and sounds a task's records point at, and the handoff beside them.
+
+    evidence is (source, path) pairs from the task and its checks. A file a record names comes
+    first, so the cap never hides it; then the rest of its folder, newest first. The nearest
+    handoff.txt at or above is read, and media paths it or the notes name are added, since sounds
+    and previews live in asset folders."""
+    root = project(d)
+    if not root:
+        return NO_PROOF
+    found, handoff = {}, None
+
+    def add(p, source, walked):
+        if p.suffix.lower() in MEDIA and p.is_file() and found.get(p, (2,))[0] > walked:
+            found[p] = (walked, source)
+
+    def named(text, base, source):
+        for m in NAMED.findall(text):
+            p = inside(root, root, m) or inside(root, base, m)
+            if p:
+                add(p, source, 0)
+
+    for source, path in evidence:
+        p = path and inside(root, root, path)
+        if not p:
+            continue
+        add(p, source, 0)
+        folder, seen = p if p.is_dir() else p.parent, 0
+        near = None  # the handoff at or just above the path marks it as lying in a task's evidence folder
+        for f in (folder, *folder.parents)[:4]:
+            if f == root or not f.is_relative_to(root):
+                break
+            if (f / "handoff.txt").is_file():
+                near = f / "handoff.txt"
+                break
+        handoff = handoff or near
+        # A named frame is compared with the frames beside it, and a log in an evidence folder sits with its captures.
+        # A named script or document elsewhere says nothing about the pictures around it, so its folder is left alone.
+        walk = folder != root and (p.is_dir() or p.suffix.lower() in MEDIA or near)
+        for top, _, files in os.walk(folder) if walk else ():
+            for f in files:
+                add(Path(top) / f, source if p.is_dir() else "beside " + source, 1)
+            seen += len(files)
+            if seen > WALK_MAX:  # shortcut: a huge folder is cut by walk order, not by date; raise the cap if proof goes missing
+                break
+    text =handoff.read_text(encoding="utf-8", errors="replace") if handoff else ""
+    named(text, handoff.parent if handoff else root, "handoff")
+    named(notes, root, "note")
+    files = sorted(((-walked, p.stat().st_mtime, p, s) for p, (walked, s) in found.items()), reverse=True)
+    return {"proof": [{"p": p.relative_to(root).as_posix(), "kind": MEDIA[p.suffix.lower()].split("/")[0], "from": s,
+                       "mtime": int(m)} for _, m, p, s in files[:PROOF_MAX]], "proof_more": max(0, len(files) - PROOF_MAX),
+            "handoff": handoff and {"p": handoff.relative_to(root).as_posix(), "text": text[:HANDOFF_MAX],
+                                    "cut": len(text) > HANDOFF_MAX}}
+
+
 def task_detail(d, tid):
     """One task with its checks, what it waits for, what came out of it and what happened to it: the page's side panel."""
     con = sqlite3.connect((d / "ledger.db").as_uri() + "?mode=ro", uri=True, timeout=5, isolation_level=None)
@@ -417,10 +500,11 @@ def task_detail(d, tid):
             return None
         brief = "SELECT id, title, status, kind, sev FROM tasks WHERE "
         rows = lambda q: [dict(zip(("id", "title", "status", "kind", "sev"), r)) for r in con.execute(brief + q, (tid,))]  # noqa: E731
-        return {
-            **found[0], "note": con.execute("SELECT note FROM tasks WHERE id=?", (tid,)).fetchone()[0][-2000:],
-            "checks": [dict(zip(("n", "text", "state", "evidence", "note", "updated"), r)) for r in con.execute(
-                "SELECT n, text, state, evidence, note, updated FROM checks WHERE task=? ORDER BY n", (tid,))],
+        note = con.execute("SELECT note FROM tasks WHERE id=?", (tid,)).fetchone()[0]
+        checks = [dict(zip(("n", "text", "state", "evidence", "note", "updated"), r)) for r in con.execute(
+            "SELECT n, text, state, evidence, note, updated FROM checks WHERE task=? ORDER BY n", (tid,))]
+        detail = {
+            **found[0], "note": note[-2000:], "checks": checks,
             "needs": rows("id IN (SELECT needs FROM deps WHERE task=?)"),
             "frees": rows("id IN (SELECT task FROM deps WHERE needs=?)"),
             "children": rows("parent=? ORDER BY id"),
@@ -429,6 +513,17 @@ def task_detail(d, tid):
         }
     finally:
         con.close()
+    # The folders are walked after the ledger is closed: a walk can take seconds, and a read held open blocks every
+    # worker's ledger command. An open panel asks again on every push, so one walk serves 20 s.
+    key, held = (str(d), tid), PROOFS.get((str(d), tid))
+    if not held or time.time() - held[0] > 20:
+        try:
+            held = (time.time(), read_proof(d, [("evidence", detail["evidence"]), *(("check %d" % c["n"], c["evidence"]) for c in checks)],
+                                            " ".join([note, *(c["note"] for c in checks)])))
+        except OSError:  # a worker is deleting captures under us: the task still opens
+            held = (0, NO_PROOF)
+        PROOFS[key] = held
+    return {**detail, **held[1]}
 
 
 def read_learning(d, cache):
@@ -549,6 +644,37 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def send_file(self, rel):
+        """One picture or sound from inside the project, by its type alone; a Range request lets a sound be scrubbed."""
+        root = project(self.hub.d)
+        p = root and inside(root, root, rel)
+        kind = p and p.is_file() and MEDIA.get(p.suffix.lower())
+        if not kind:
+            return self.reply(404, "text/plain", b"")
+        size = p.stat().st_size
+        m = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
+        start, end = (int(m[1]), min(int(m[2]), size - 1) if m[2] else size - 1) if m else (0, size - 1)
+        if m and start > end:
+            return self.reply(416, "text/plain", b"")
+        self.send_response(206 if m else 200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(end - start + 1))
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "private, max-age=3600")  # the page's link carries the file's time, so a new capture is a new link
+        if m:
+            self.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, size))
+        self.end_headers()
+        try:
+            with p.open("rb") as f:
+                f.seek(start)
+                left = end - start + 1
+                while left > 0 and (chunk := f.read(min(left, 1 << 16))):
+                    self.wfile.write(chunk)
+                    left -= len(chunk)
+        except OSError:  # the page closed the picture, or the file went away mid-read
+            pass
+
     def local(self):
         # A page on another site must not read the ledger through a rebound host name, or stop the server.
         own = self.headers.get("Host", "").rsplit(":", 1)[0] in ("127.0.0.1", "localhost")
@@ -576,6 +702,8 @@ class Handler(BaseHTTPRequestHandler):
             except (sqlite3.Error, OSError):
                 found = None
             self.reply(200 if found else 404, "application/json", json.dumps(found).encode())
+        elif path == "/file":
+            self.send_file(urllib.parse.unquote(self.path.partition("?p=")[2].split("&")[0]))
         elif path == "/events":
             self.stream()
         else:

@@ -7,6 +7,7 @@ import tempfile
 import time
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -154,7 +155,70 @@ class DashboardTests(unittest.TestCase):
         (self.dir / ledger.EVENTS).unlink()  # a task running from before the event log existed
         self.assertEqual([(w["state"], w["task"], w["role"]) for w in self.state()["workers"]], [("untracked", 1, "ui-dev")])
 
-    def test_the_page_is_pushed_a_new_picture_when_the_ledger_changes(self):
+    def proof_files(self):
+        """A task whose evidence folder holds a board, a handoff naming a sound kept with the assets, and files that are not proof."""
+        folder = self.project / "evidence" / "ui" / "1"
+        (folder / "cap").mkdir(parents=True)
+        (self.project / "assets").mkdir()
+        (folder / "cap" / "board.png").write_bytes(b"\x89PNG board")
+        (folder / "page.svg").write_text("<svg onload='fetch(`/quit`,{method:`POST`})'/>", encoding="utf-8")
+        (folder / "handoff.txt").write_text("Status: COMPLETE\nSound: assets/click_01.wav, missing: assets/none.wav\n", encoding="utf-8")
+        (self.project / "assets" / "click_01.wav").write_bytes(b"RIFF0123456789")
+        (self.project.parent / (self.project.name + "_outside.png")).write_bytes(b"x")
+        self.addCleanup((self.project.parent / (self.project.name + "_outside.png")).unlink)
+        self.ledger("start", "1", "--owner", "ui-dev", "--evidence", "evidence/ui/1")
+        self.ledger("check", "pass", "1", "1", "--evidence", "evidence/ui/1/cap/board.png",
+                    "--note", f"also ../{self.project.name}_outside.png")
+
+    def test_a_task_lists_its_pictures_and_sounds_and_its_handoff_and_nothing_outside_the_project(self):
+        self.proof_files()
+        task = dashboard.task_detail(self.dir, 1)
+        self.assertEqual(sorted((f["p"], f["kind"], f["from"]) for f in task["proof"]),
+                         [("assets/click_01.wav", "audio", "handoff"), ("evidence/ui/1/cap/board.png", "image", "check 1")])
+        self.assertEqual((task["handoff"]["p"], task["handoff"]["text"][:16]), ("evidence/ui/1/handoff.txt", "Status: COMPLETE"))
+        self.ledger("add", "No proof yet", "--row", "1", "--check", "run_tests.sh x passes with 0 failures")
+        bare = dashboard.task_detail(self.dir, 2)
+        self.assertEqual((bare["proof"], bare["handoff"]), ([], None))
+
+    def test_a_named_frame_is_never_hidden_by_newer_ones_and_a_named_script_brings_no_pictures(self):
+        self.proof_files()
+        for i in range(65):
+            (self.project / "evidence" / "ui" / "1" / "cap" / f"later_{i}.png").write_bytes(b"x")
+        old = time.time() - 9000
+        os.utime(self.project / "evidence" / "ui" / "1" / "cap" / "board.png", (old, old))
+        (self.project / "src").mkdir()
+        (self.project / "src" / "menu.gd").write_text("extends Node", encoding="utf-8")
+        (self.project / "src" / "icon.png").write_bytes(b"x")
+        self.ledger("check", "add", "1", "run_tests.sh menu2 passes with 0 failures")
+        self.ledger("check", "pass", "1", "2", "--evidence", "src/menu.gd")
+        task = dashboard.task_detail(self.dir, 1)
+        self.assertEqual((len(task["proof"]), task["proof_more"]), (60, 7))
+        self.assertEqual({f["p"] for f in task["proof"][:2]}, {"evidence/ui/1/cap/board.png", "assets/click_01.wav"})
+        self.assertNotIn("src/icon.png", [f["p"] for f in task["proof"]])
+        outside = self.project / "elsewhere"  # a studio folder that is not <project>/.claude/game-studio shows no file
+        outside.mkdir()
+        self.assertEqual(dashboard.read_proof(outside, [("evidence", "evidence/ui/1")], ""), dashboard.NO_PROOF)
+
+    def test_the_server_plays_proof_and_serves_no_other_file(self):
+        self.proof_files()
+        port = self.serve()
+        get = lambda p, **headers: urllib.request.urlopen(urllib.request.Request(  # noqa: E731
+            f"http://127.0.0.1:{port}/file?p={urllib.parse.quote(p, safe='')}&m=1", headers=headers), timeout=5)
+        with get("evidence/ui/1/cap/board.png") as r:
+            self.assertEqual((r.read(), r.headers["Content-Type"], r.headers["X-Content-Type-Options"]),
+                             (b"\x89PNG board", "image/png", "nosniff"))
+        with get("assets/click_01.wav", Range="bytes=4-7") as r:  # a sound can be scrubbed
+            self.assertEqual((r.status, r.read(), r.headers["Content-Range"]), (206, b"0123", "bytes 4-7/14"))
+        for refused in ("evidence/ui/1/page.svg", "evidence/ui/1/handoff.txt", ".claude/game-studio/ledger.db",
+                        f"../{self.project.name}_outside.png", str(self.project.parent / (self.project.name + "_outside.png")),
+                        "evidence/ui/1/cap", "assets/none.wav"):
+            with self.assertRaises(urllib.error.HTTPError, msg=refused) as e:
+                get(refused)
+            self.assertEqual(e.exception.code, 404, refused)
+        with self.assertRaises(urllib.error.HTTPError):
+            get("evidence/ui/1/cap/board.png", Host="evil.example")
+
+    def serve(self):
         server = subprocess.Popen([sys.executable, str(ROOT / "scripts" / "dashboard.py"), "serve", str(self.dir)], env=self.env,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(server.wait, 10)
@@ -165,6 +229,10 @@ class DashboardTests(unittest.TestCase):
             time.sleep(0.1)
         self.assertTrue(port)
         self.addCleanup(dashboard.call, port, "/quit", True)
+        return port
+
+    def test_the_page_is_pushed_a_new_picture_when_the_ledger_changes(self):
+        port = self.serve()
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/events", timeout=15) as stream:
             def picture():
                 while True:
