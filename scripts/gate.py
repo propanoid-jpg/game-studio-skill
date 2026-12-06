@@ -297,9 +297,10 @@ def main():
     if event == "SubagentStop":
         if str(data.get("agent_type", "")).startswith("game-studio:"):
             # A worker that stops with a background run still going is idle, not finished: it wakes on the exit.
-            # The list also names the stopping worker itself, which is not something it waits for.
+            # The list holds the whole session's background work, the other workers included: a worker has no
+            # Agent tool, so only an entry that is not a subagent can be a run of its own.
             tasks = data.get("background_tasks")
-            waiting = any(not isinstance(t, dict) or t.get("id") != data.get("agent_id")
+            waiting = any(isinstance(t, dict) and t.get("type") != "subagent"
                           for t in (tasks if isinstance(tasks, list) else []))
             ledger.emit(root / ".claude" / "game-studio", "worker_stop", agent=str(data.get("agent_id") or ""),
                         role=str(data["agent_type"]).split(":", 1)[1], waiting=waiting,

@@ -326,6 +326,10 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.16.1** (idle workers)
+  - A returned worker was listed as idle whenever another worker was still running. Only a background
+    run of its own keeps a worker idle, and for 30 minutes at most.
+  - The Workers table lists who is at work; returned workers sit in a collapsed section below it.
 - **1.16.0** (dashboard: what needs you, what changed, how long)
   - A banner that stays in view, the tab title and an opt-in desktop notification for tasks blocked on
     the user; nothing else interrupts.

@@ -329,7 +329,7 @@ function workers(S) {
   const T = S.ledger ? S.ledger.titles : {};
   if (!S.workers.length) return card("w12", "Workers", "Each launched worker: its goal, what it asked for and what it is doing now", empty("No worker has been launched in the last " + span(S.shown) + "."));
   const order = ["lost", "quiet", "running", "untracked", "idle", "returned"];
-  const rows = [...S.workers].sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state) || (b.started || 0) - (a.started || 0)).map(w => {
+  const sorted = [...S.workers].sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state) || (b.started || 0) - (a.started || 0)), row = w => {
     const t = T[w.task], live = w.state === "running" || w.state === "quiet";
     return h("tr", { cls: "fr " + (w.state === "returned" ? "dim" : ""), ...K("w:" + (w.agent || w.task), w.state, w.last && [w.last.tool, w.last.detail, w.last.n], w.skills, t && t.status) },
       h("td", {}, stateEl(w.state), (w.state === "quiet" || w.state === "lost") && w.seen ? h("div", { cls: "sec" }, "for ", since(w.seen)) : null),
@@ -341,10 +341,14 @@ function workers(S) {
       h("td", { cls: "num" }, w.started ? (w.stopped && w.state === "returned" ? span(w.stopped - w.started) : live ? age(w.started, "running") : since(w.started)) : "–", w.started ? h("div", { cls: "sec" }, "from " + clock(w.started)) : null),
       h("td", { style: { minWidth: "110px" } }, w.tools == null ? "–" : [w.tools + (w.budget ? " / " + w.budget : ""), w.budget ? meter(w.tools, w.budget) : null]),
       h("td", { cls: "num" }, compact(w.tokens)));
-  });
-  return card("w12", "Workers", "Each launched worker: its goal, the skills and MCP servers it asked for, and what it is doing now. Returned workers stay " + span(S.shown) + ". Select a worker or a task number for its details.",
-    h("table", {}, h("thead", {}, h("tr", {}, ["State", "Worker", "Task and goal", "Requested", "Last tool call"].map(x => h("th", {}, x)),
-      h("th", { cls: "num" }, "Elapsed"), h("th", {}, "Tool calls / budget"), h("th", { cls: "num", title: "Input, output and cache-write tokens; cache reads are not counted" }, "Tokens"))), h("tbody", {}, rows)));
+  };
+  // A worker that has returned is history: the table shows who is at work, and keeps the rest one click away.
+  const live = sorted.filter(w => w.state !== "returned"), back = sorted.filter(w => w.state === "returned");
+  const table = list => h("table", {}, h("thead", {}, h("tr", {}, ["State", "Worker", "Task and goal", "Requested", "Last tool call"].map(x => h("th", {}, x)),
+      h("th", { cls: "num" }, "Elapsed"), h("th", {}, "Tool calls / budget"), h("th", { cls: "num", title: "Input, output and cache-write tokens; cache reads are not counted" }, "Tokens"))), h("tbody", {}, list.map(row)));
+  return card("w12", "Workers", "Each worker at work now: its goal, the skills and MCP servers it asked for, and what it is doing. Select a worker or a task number for its details.",
+    live.length ? table(live) : empty("No worker is running right now."),
+    back.length ? h("details", {}, h("summary", {}, back.length + " returned in the last " + span(S.shown)), table(back)) : null);
 }
 
 function timeline(S) {

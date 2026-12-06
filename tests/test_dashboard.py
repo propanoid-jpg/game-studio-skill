@@ -116,7 +116,7 @@ class DashboardTests(unittest.TestCase):
         worker = lambda: self.state()["workers"][0]["state"]
         self.assertEqual(worker(), "running")
         stop = dict(hook_event_name="SubagentStop", agent_id="a1", agent_type="game-studio:ui-dev")
-        self.gate(**stop, background_tasks=[{"id": "b1"}])
+        self.gate(**stop, background_tasks=[{"id": "b1", "type": "shell"}, {"id": "other", "type": "subagent"}])
         self.assertEqual(worker(), "idle")  # a background run is still going: it will wake
         transcript = self.project / "s" / "subagents" / "agent-a1.jsonl"
         transcript.parent.mkdir(parents=True)
@@ -127,7 +127,7 @@ class DashboardTests(unittest.TestCase):
         os.utime(transcript, (time.time() + 30, time.time() + 30))
         w = self.state()["workers"][0]
         self.assertEqual((w["state"], w["tokens"], w["skills"]), ("running", 150, [{"name": "game-studio:godot-ui", "loaded": True}]))
-        self.gate(**stop, background_tasks=[{"id": "a1", "type": "subagent"}])  # the list names the worker itself
+        self.gate(**stop, background_tasks=[{"id": "a1", "type": "subagent"}, {"id": "other", "type": "subagent"}])  # workers only
         time.sleep(0.2)
         os.utime(transcript, (time.time() - 60, time.time() - 60))
         self.assertEqual(worker(), "returned")

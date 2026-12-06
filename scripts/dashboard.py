@@ -126,6 +126,7 @@ class Transcript:
 
     def __init__(self):
         self.offset, self.tools, self.last, self.usage, self.skills, self.results, self.seen = 0, 0, None, {}, set(), {}, set()
+        self.handed = False
         self.calls = []  # the latest tool calls; the same call made again and again is one entry with a count
 
     def read(self, path):
@@ -156,8 +157,10 @@ class Transcript:
                 if not isinstance(part, dict):
                     continue
                 if part.get("type") == "tool_use" and part.get("name") == "SubagentHandback":
-                    continue  # the harness returning the result, not work the worker did
+                    self.handed = True  # the result went back to the coordinator: the worker is done, not idle
+                    continue
                 if part.get("type") == "tool_use" and part.get("id") not in self.seen:
+                    self.handed = False
                     self.seen.add(part.get("id"))
                     self.tools += 1
                     inp = part.get("input") if isinstance(part.get("input"), dict) else {}
@@ -219,6 +222,8 @@ def read_workers(events, cache, now):
         t = cache.setdefault(path, Transcript()).read(path) if seen else None
         # A stop is not the end: a worker idles on a background run and wakes, and the coordinator can resume one.
         state = "running" if not w["stopped"] or seen > w["stopped"] + 5 else "idle" if w["waiting"] else "returned"
+        if state == "idle" and (now - w["stopped"] > QUIET or (t and t.handed)):
+            state = "returned"  # no background run keeps a worker waiting this long: it is not coming back
         if state == "running" and seen and now - seen > QUIET:
             state = "quiet" if w.get("session") == newest else "lost"  # lost: its session is gone
         if state == "lost" and now - seen > 24 * 3600:
@@ -318,6 +323,7 @@ def read_history(events, tally, now, points=48):
     and the tiles' trend lines. The ledger keeps no history, so today's counts are walked back through the events."""
     if not events or not tally:
         return []
+    now = max(now, events[-1]["ts"])  # event times are rounded and may sit a moment ahead of the clock
     start = max(events[0]["ts"] - 1, now - 86400)  # from just before the first event
     n = {"queued": tally["queued"], "running": tally["running"], "blocked": tally["blocked"],
          "closed": tally["done"] + tally["deferred"]}
