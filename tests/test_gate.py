@@ -170,6 +170,17 @@ class GateTests(unittest.TestCase):
         self.assertIn("3840x2160", png("big.png", 3840, 2160)["permissionDecisionReason"])
         self.assertIn("overall read only", png("frame.png", 1920, 1080)["additionalContext"])
         self.assertEqual(png("crop.png", 1280, 720), {})
+        app = b"\xff\xe1\x00\x12" + b"x" * 16  # a metadata segment before the frame header, as cameras and editors write
+        Path(self.project, "big.jpg").write_bytes(b"\xff\xd8" + app + b"\xff\xc2\x00\x11\x08" + (2160).to_bytes(2, "big") + (3840).to_bytes(2, "big") + b"\0" * 12)
+        self.assertIn("3840x2160", self.gate("Read", {"file_path": "big.jpg"})["permissionDecisionReason"])
+        try:
+            from PIL import Image
+        except ImportError:
+            return
+        for name, more in (("a.png", {}), ("a.jpg", {}), ("a.gif", {}), ("lossy.webp", {}), ("lossless.webp", {"lossless": True}),
+                           ("alpha.webp", {"exif": b"Exif\0\0MM\0*\0\0\0\x08\0\0"})):  # every way a real encoder writes the size
+            Image.new("RGB", (3000, 1700), (9, 9, 9)).save(Path(self.project, name), **more)
+            self.assertIn("3000x1700", self.gate("Read", {"file_path": name}).get("permissionDecisionReason", ""), name)
         self.assertEqual(self.gate("Read", {"file_path": "docs/none.md"}), {})
 
 

@@ -350,6 +350,9 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.18.2** (the picture-size check covers every format)
+  - The gate's check of a picture's size before it is opened now reads JPEG, GIF and WebP as well as
+    PNG, so it does not depend on which format a project captures in.
 - **1.18.1** (boards no longer blur what they show)
   - Cause: no board tool was shipped, so each worker wrote its own and resized captures into cells
     (two 1920 px frames squeezed into 960 px halves), and a picture over the reader's limit is shrunk

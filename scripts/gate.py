@@ -308,12 +308,29 @@ def picture_size(event, tool_input, base):
     p = p if p.is_absolute() else Path(base) / p
     try:
         with open(p, "rb") as f:
-            head = f.read(24)
+            head = f.read(1 << 18)  # a JPEG's size follows its metadata, which can run to tens of kilobytes
     except OSError:
         return
-    if head[:8] != b"\x89PNG\r\n\x1a\n":  # shortcut: PNG only, the format captures and boards are written in; add JPEG if workers use it
-        return
-    w, h = int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+    w = h = 0
+    if head[:8] == b"\x89PNG\r\n\x1a\n":
+        w, h = int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+    elif head[:2] == b"\xff\xd8":
+        i = 2
+        while i + 9 <= len(head) and head[i] == 0xFF:  # walk the segments to the frame header, which holds the size
+            if 0xC0 <= head[i + 1] <= 0xCF and head[i + 1] not in (0xC4, 0xC8, 0xCC):
+                h, w = int.from_bytes(head[i + 5:i + 7], "big"), int.from_bytes(head[i + 7:i + 9], "big")
+                break
+            i += 2 + int.from_bytes(head[i + 2:i + 4], "big")
+    elif head[:6] in (b"GIF87a", b"GIF89a"):
+        w, h = int.from_bytes(head[6:8], "little"), int.from_bytes(head[8:10], "little")
+    elif head[:4] == b"RIFF" and head[8:12] == b"WEBP" and len(head) >= 30:  # its three encodings each store the size their own way
+        kind, bits = head[12:16], int.from_bytes(head[21:25], "little")
+        if kind == b"VP8X":
+            w, h = int.from_bytes(head[24:27], "little") + 1, int.from_bytes(head[27:30], "little") + 1
+        elif kind == b"VP8L":
+            w, h = (bits & 0x3FFF) + 1, (bits >> 14 & 0x3FFF) + 1
+        elif kind == b"VP8 ":
+            w, h = int.from_bytes(head[26:28], "little") & 0x3FFF, int.from_bytes(head[28:30], "little") & 0x3FFF
     how = "Crop the part you are judging at 1:1 (scripts/board.py --box) and open that."
     if max(w, h) > 2576:
         say(event, f"game-studio: {p.name} is {w}x{h}. A picture over 2576 px on a side is shrunk before you see it, "
