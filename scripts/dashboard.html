@@ -75,6 +75,14 @@ body.open main, body.open header, body.open #alert { margin-right: 440px; }
 .meter > i { display: block; height: 100%; border-radius: 4px; background: var(--fill, var(--series-1)); }
 .meter.warning { --fill: var(--warning); } .meter.critical { --fill: var(--critical); }
 .rows { display: grid; gap: 8px; }
+.eta { margin: -4px 0 4px; } .eta b { color: var(--ink); font-weight: 600; }
+table.compact td { padding: 6px 10px 6px 0; vertical-align: middle; }
+table.compact tr.w { cursor: pointer; } table.compact tr.w:hover td { background: var(--hover, rgba(127, 127, 127, .08)); }
+td.clip { max-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+tr.more > td { padding: 2px 0 14px 26px; }
+.wd { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0 28px; }
+.wd h3 { font-size: 12px; font-weight: 600; margin: 10px 0 4px; }
+.twist { display: inline-block; width: 14px; color: var(--ink2); }
 .mrow { display: grid; grid-template-columns: minmax(70px, 150px) 1fr 70px; gap: 10px; align-items: center; }
 .mrow .meter { margin: 0; } .mrow .num { text-align: right; }
 .seg { display: flex; gap: 2px; height: 8px; margin: 14px 0 8px; }
@@ -279,16 +287,34 @@ function tiles(S) {
     tile("engine", "Engine processes", e.count == null ? "–" : e.count, e.cap ? "cap " + e.cap + " · " + e.name : e.name, e.cap && e.count != null ? meter(e.count, e.cap) : null, "", to("engine"), "Show the engine runs"));
 }
 
+// When what is open reaches zero, replaying the net change of past working days (see forecast() on the server).
+const dateIn = days => new Date((now() + days * 86400) * 1000).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+const days = n => n + (n === 1 ? " working day" : " working days");
+function eta(f) {
+  if (!f) return null;
+  const wait = f.blocked ? " · " + f.blocked + (f.blocked === 1 ? " of them waits" : " of them wait") + " on you, which no pace clears" : "";
+  if (!f.left) return ["Nothing open."];
+  if (!f.work) return [f.left + " open · no estimate yet: it needs 3 working days of history, and has " + f.days + "."];
+  const pace = "about " + f.closed + " closed and " + f.opened + " opened per working day";
+  if (f.work[0] == null) return [f.left + " open · ", h("b", {}, "not at this pace"), ": " + pace + ", so the pile does not shrink" + wait];
+  return [f.left + " open · likely done in ", h("b", {}, days(f.work[0]) + ", around " + dateIn(f.calendar[0])),
+    f.work[1] == null ? " · but 15 in 100 replays of the last " + f.days + " days never finish" : " · 85 in 100 replays finish within " + days(f.work[1]) + " (" + dateIn(f.calendar[1]) + ")",
+    " · " + pace + wait];
+}
 function scope(S) {
-  const L = S.ledger, n = L.tally, total = STATUS.reduce((a, [k]) => a + n[k], 0);
+  const L = S.ledger, n = L.tally, total = STATUS.reduce((a, [k]) => a + n[k], 0), F = Object.fromEntries((L.forecast || []).map(f => [f.key, f]));
   return card("", "Scope", "Scope rows done per milestone, and every task and finding by status",
-    h("div", { cls: "rows" }, L.milestones.map(m => h("div", { cls: "mrow", ...K("ms:" + m.name, m.done, m.rows) },
+    h("div", { cls: "rows" }, L.milestones.map(m => [h("div", { cls: "mrow", ...K("ms:" + m.name, m.done, m.rows) },
       h("span", {}, m.name || "No milestone"), h("div", { cls: "meter" }, h("i", { style: { width: 100 * m.done / m.rows + "%" } })),
-      h("span", { cls: "num" }, m.done + " / " + m.rows)))),
+      h("span", { cls: "num" }, m.done + " / " + m.rows)),
+      eta(F["ms:" + m.name]) ? h("div", { cls: "sec eta" }, eta(F["ms:" + m.name])) : null])),
     h("div", { cls: "seg", role: "group", "aria-label": STATUS.map(([k, label]) => n[k] + " " + label).join(", ") },
       STATUS.filter(([k]) => n[k]).map(([k, label, colour]) => h("i", { style: { flex: n[k], background: colour },
         tip: () => [label, [[n[k], "of " + total + " items (" + Math.round(100 * n[k] / total) + "%)", colour]]] }))),
     h("div", { cls: "legend" }, STATUS.map(([k, label, colour]) => h("span", {}, h("i", { cls: "sw", style: { background: colour } }), label, h("b", {}, n[k])))),
+    h("details", {}, h("summary", {}, "Estimates for the rest, and how they are made"),
+      ["findings", "everything"].map(k => F[k] ? h("div", { cls: "sec", style: { marginTop: "6px" } }, h("b", {}, F[k].label + ": "), eta(F[k])) : null),
+      h("p", { cls: "sec" }, "Each estimate replays the last working days at random, a thousand times: what was closed minus what was opened on each. A day counts when the ledger changed; the day the scope was imported does not. Calendar dates assume the studio runs as often as it has. It knows nothing about how hard the remaining items are.")),
     S.saved ? h("p", { cls: "sub", style: { margin: "12px 0 0" } }, "Ledger text copy (ledger.sql) saved ", ago(S.saved), " · ", L.duplicates, " duplicate finding(s) closed") : null);
 }
 
@@ -325,28 +351,40 @@ const skillChips = w => [w.skills.map(k => h("span", { cls: "chip", title: k.loa
   w.mcp.map(m => h("span", { cls: "chip", title: "MCP server this role is given" }, "mcp: " + m)),
   !w.skills.length && !w.mcp.length ? h("span", { cls: "sec" }, w.skills_note || "nothing") : null];
 
+const openW = new Set(), workerKey = w => w.agent || "task" + w.task;  // rows opened by the reader, kept across updates
+// One cell per minute, oldest on the left: who is working this minute and who has gone silent. Nothing in it moves.
+function pulse(w) {
+  if (!w.pulse) return h("span", { cls: "sec" }, "–");
+  const total = w.pulse.reduce((a, b) => a + b, 0), idle = w.pulse.length - 1 - w.pulse.findLastIndex(n => n > 0);
+  const text = total ? total + " tool call" + (total === 1 ? "" : "s") + " in the last 30 min, the latest " + (idle ? idle + " min ago" : "in the last minute") : "No tool call in the last 30 min";
+  return s("svg", { width: 120, height: 14, viewBox: "0 0 120 14", role: "img", "aria-label": text, style: { display: "block" }, quiet: true, tip: () => [w.role || "worker", [[total, "tool calls in 30 min"], [w.pulse[w.pulse.length - 1], "in the last minute"]]] },
+    w.pulse.map((n, i) => s("rect", { x: i * 4, y: 1, width: 3, height: 12, rx: 1, fill: n ? "var(--series-1)" : "var(--grid)", opacity: n ? (n >= 6 ? 1 : n >= 3 ? .7 : .4) : 1 })));
+}
 function workers(S) {
   const T = S.ledger ? S.ledger.titles : {};
   if (!S.workers.length) return card("w12", "Workers", "Each launched worker: its goal, what it asked for and what it is doing now", empty("No worker has been launched in the last " + span(S.shown) + "."));
   const order = ["lost", "quiet", "running", "untracked", "idle", "returned"];
   const sorted = [...S.workers].sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state) || (b.started || 0) - (a.started || 0)), row = w => {
-    const t = T[w.task], live = w.state === "running" || w.state === "quiet";
-    return h("tr", { cls: "fr " + (w.state === "returned" ? "dim" : ""), ...K("w:" + (w.agent || w.task), w.state, w.last && [w.last.tool, w.last.detail, w.last.n], w.skills, t && t.status) },
-      h("td", {}, stateEl(w.state), (w.state === "quiet" || w.state === "lost") && w.seen ? h("div", { cls: "sec" }, "for ", since(w.seen)) : null),
-      h("td", {}, workerEl(w), h("div", { cls: "sec" }, [w.model, w.agent && w.agent.slice(0, 8)].filter(Boolean).join(" · "))),
-      h("td", {}, w.task ? [idEl(w.task), " ", t ? t.title : "", t ? [" ", h("span", { cls: "badge" }, t.status)] : null] : h("span", { cls: "sec" }, "no ledger task (upkeep)"),
-        w.goal ? h("div", { cls: "sec" }, "Goal: ", w.goal) : null),
-      h("td", {}, skillChips(w)),
-      h("td", {}, w.last ? callEl(w.last) : h("span", { cls: "sec" }, w.state === "untracked" ? "no transcript" : "no tool call yet")),
-      h("td", { cls: "num" }, w.started ? (w.stopped && w.state === "returned" ? span(w.stopped - w.started) : live ? age(w.started, "running") : since(w.started)) : "–", w.started ? h("div", { cls: "sec" }, "from " + clock(w.started)) : null),
-      h("td", { style: { minWidth: "110px" } }, w.tools == null ? "–" : [w.tools + (w.budget ? " / " + w.budget : ""), w.budget ? meter(w.tools, w.budget) : null]),
-      h("td", { cls: "num" }, compact(w.tokens)));
+    const t = T[w.task], live = w.state === "running" || w.state === "quiet", id = workerKey(w), open = openW.has(id);
+    const flip = () => { open ? openW.delete(id) : openW.add(id); render(last); };
+    return [h("tr", { cls: "fr w " + (w.state === "returned" ? "dim" : ""), onclick: flip, ...K("w:" + id, w.state, w.last && [w.last.tool, w.last.detail, w.last.n], w.skills, t && t.status) },
+      h("td", {}, stateEl(w.state), (w.state === "quiet" || w.state === "lost") && w.seen ? [" ", h("span", { cls: "sec" }, "for ", since(w.seen))] : null),
+      h("td", {}, h("button", { cls: "link", "aria-expanded": String(open), title: open ? "Hide the details" : "Show the details" },
+        h("span", { cls: "twist", "aria-hidden": "true" }, open ? "▾" : "▸"), h("b", {}, w.role || "worker"))),
+      h("td", { cls: "clip", title: t ? t.title : "" }, w.task ? [idEl(w.task), " ", t ? t.title : ""] : h("span", { cls: "sec" }, "no ledger task (upkeep)")),
+      h("td", { cls: "clip", title: w.last ? w.last.detail : "" }, w.last ? [h("b", {}, w.last.tool), w.last.n > 1 ? [" ", h("span", { cls: "badge", title: "The same call, " + w.last.n + " times in a row" }, w.last.n >= REPEATS ? "⚠ " : "", "×" + w.last.n)] : null,
+        " ", h("span", { cls: "mono sec" }, w.last.detail), w.last.ts ? [" ", h("span", { cls: "sec" }, "· ", ago(w.last.ts))] : null]
+        : h("span", { cls: "sec" }, w.state === "untracked" ? "no transcript" : "no tool call yet")),
+      h("td", {}, pulse(w)),
+      h("td", { cls: "num" }, w.started ? (w.stopped && w.state === "returned" ? span(w.stopped - w.started) : live ? age(w.started, "running") : since(w.started)) : "–")),
+    open ? h("tr", { cls: "more" }, h("td", { colspan: "6" }, h("div", { cls: "sec" }, [w.model, w.agent, w.started ? "from " + clock(w.started) : ""].filter(Boolean).join(" · ")),
+      h("div", { cls: "wd" }, workerDetail(w, t).map(part => h("div", {}, part))))) : null];
   };
   // A worker that has returned is history: the table shows who is at work, and keeps the rest one click away.
   const live = sorted.filter(w => w.state !== "returned"), back = sorted.filter(w => w.state === "returned");
-  const table = list => h("table", {}, h("thead", {}, h("tr", {}, ["State", "Worker", "Task and goal", "Requested", "Last tool call"].map(x => h("th", {}, x)),
-      h("th", { cls: "num" }, "Elapsed"), h("th", {}, "Tool calls / budget"), h("th", { cls: "num", title: "Input, output and cache-write tokens; cache reads are not counted" }, "Tokens"))), h("tbody", {}, list.map(row)));
-  return card("w12", "Workers", "Each worker at work now: its goal, the skills and MCP servers it asked for, and what it is doing. Select a worker or a task number for its details.",
+  const table = list => h("table", { cls: "compact" }, h("thead", {}, h("tr", {}, h("th", { style: { width: "17%" } }, "State"), h("th", { style: { width: "13%" } }, "Worker"),
+    h("th", { style: { width: "28%" } }, "Task"), h("th", {}, "Last tool call"), h("th", { style: { width: "136px" }, title: "Tool calls in each of the last 30 minutes; a darker cell is a busier minute" }, "Last 30 min"), h("th", { cls: "num", style: { width: "9%" } }, "Elapsed"))), h("tbody", {}, list.map(row)));
+  return card("w12", "Workers", "One line per worker at work now. Select a worker for its goal, what it asked for, its budget and its latest tool calls.",
     live.length ? table(live) : empty("No worker is running right now."),
     back.length ? h("details", {}, h("summary", {}, back.length + " returned in the last " + span(S.shown)), table(back)) : null);
 }
@@ -536,6 +574,14 @@ function closeDrawer() {
   else if (p) { refocus(p, opener.at); if (!p.contains(document.activeElement)) p.focus({ preventScroll: true }); }
 }
 const section = (title, kids, none) => [h("h3", {}, title), kids.length ? kids : empty(none)];
+const workerDetail = (w, t) => [
+  section("Task", w.task ? [h("div", { cls: "item" }, idEl(w.task), " ", t ? t.title : "", t ? [" ", h("span", { cls: "badge" }, t.status)] : null)] : [], "No ledger task (upkeep)."),
+  section("Goal", w.goal ? [h("div", {}, w.goal)] : [], "The brief names no goal."),
+  w.reason ? section("Model", [h("div", {}, w.reason)], "") : null,
+  section("Requested", [h("div", {}, skillChips(w))], ""),
+  section("Progress", [h("div", {}, "Started " + (w.started ? clock(w.started) + ", " : "–"), w.started ? since(w.started) : "", " ago · " + (w.tools == null ? "no" : w.tools) + " tool call" + (w.tools === 1 ? "" : "s") + (w.budget ? " of about " + w.budget : "") + " · " + compact(w.tokens) + " tokens"), w.budget && w.tools != null ? meter(w.tools, w.budget) : null], ""),
+  w.evidence ? section("Evidence folder", [h("div", { cls: "mono" }, w.evidence)], "") : null,
+  section("Latest tool calls", (w.calls || []).map(c => h("div", { cls: "item" }, callEl(c))), "No tool call yet.")].filter(Boolean);
 const briefItem = t => h("div", { cls: "item" }, idEl(t.id), " ", t.title, " ", h("span", { cls: "badge" }, t.status), t.kind === "finding" ? [" ", h("span", { cls: "badge" }, kindText(t))] : null);
 function drawerBody(...kids) {
   kids = kids.flat(9).filter(x => x != null && x !== false);
@@ -552,14 +598,7 @@ async function drawDrawer(focus) {
   if (mine.type === "worker") {
     const w = S.workers.find(w => w.agent === mine.arg), t = w && S.ledger && S.ledger.titles[w.task];
     if (!w) drawerBody(h("h2", {}, "Worker"), empty("This worker is no longer listed: it returned more than " + span(S.shown) + " ago."));
-    else drawerBody(h("h2", {}, w.role || "worker"), stateEl(w.state), h("div", { cls: "sec" }, [w.model, w.agent].filter(Boolean).join(" · ")),
-      section("Task", w.task ? [h("div", { cls: "item" }, idEl(w.task), " ", t ? t.title : "", t ? [" ", h("span", { cls: "badge" }, t.status)] : null)] : [], "No ledger task (upkeep)."),
-      section("Goal", w.goal ? [h("div", {}, w.goal)] : [], "The brief names no goal."),
-      w.reason ? section("Model", [h("div", {}, w.reason)], "") : null,
-      section("Requested", [h("div", {}, skillChips(w))], ""),
-      section("Progress", [h("div", {}, "Started " + (w.started ? clock(w.started) + ", " : "–"), w.started ? since(w.started) : "", " ago · " + (w.tools == null ? "no" : w.tools) + " tool calls" + (w.budget ? " of about " + w.budget : "") + " · " + compact(w.tokens) + " tokens"), w.budget && w.tools != null ? meter(w.tools, w.budget) : null], ""),
-      w.evidence ? section("Evidence folder", [h("div", { cls: "mono" }, w.evidence)], "") : null,
-      section("Latest tool calls", (w.calls || []).map(c => h("div", { cls: "item" }, callEl(c))), "No tool call yet."));
+    else drawerBody(h("h2", {}, w.role || "worker"), stateEl(w.state), h("div", { cls: "sec" }, [w.model, w.agent].filter(Boolean).join(" · ")), workerDetail(w, t));
   } else if (mine.type === "list") {
     const items = (S.ledger ? S.ledger.open : []).filter(mine.arg.pick);
     drawerBody(h("h2", {}, mine.arg.title + " (" + items.length + ")"), h("p", { cls: "sec" }, mine.arg.sub), items.length ? listTable(items) : empty("Nothing here."));
@@ -645,10 +684,10 @@ function render(S) {
   if (L) els.push(panel("tiles", [L.tally, L.severity, S.engine.count, S.engine.cap, S.workers.map(w => w.state), S.history], () => tiles(S)));
   if (!L && !S.error) els.push(panel("none", S.has_sql, () => h("div", { cls: "banner" }, h("span", { cls: "ic muted" }, "○"),
     S.has_sql ? "The ledger exists only as its text copy (ledger.sql). It is rebuilt by the first ledger command; the page fills in then." : "The ledger is empty: no scope rows yet. The page fills in as soon as rows are imported.")));
-  if (S.workers) els.push(panel("workers", [S.workers, L && L.titles, S.metrics && S.metrics.usual], () => workers(S)),
+  if (S.workers) els.push(panel("workers", [S.workers, L && L.titles, S.metrics && S.metrics.usual, [...openW]], () => workers(S)),
     panel("timeline", [S.workers.map(w => [w.agent, w.state, w.started, w.stopped]), S.engine.runs, minute, W], () => timeline(S)));
   if (L) {
-    const kids = [panel("scope", [L.tally, L.milestones, S.saved, L.duplicates], () => scope(S)), panel("next", L.next, () => nextUp(S))];
+    const kids = [panel("scope", [L.tally, L.milestones, S.saved, L.duplicates, L.forecast, Math.floor(S.now / 3600)], () => scope(S)), panel("next", L.next, () => nextUp(S))];
     sync(stack, kids);
     els.push(stack, panel("blockers", [L.blocked, L.waiting, L.dep_problems, L.stuck, L.rewritten, L.ruled, L.running, L.titles, S.workers.map(w => [w.state, w.seen, w.last && w.last.n >= REPEATS]), S.metrics && S.metrics.usual, minute], () => blockers(S)));
   }
@@ -696,6 +735,7 @@ const box = document.getElementById("filter");
 function filter() {
   const q = box.value.trim().toLowerCase(); let hidden = 0;
   for (const el of main.querySelectorAll(".fr")) { el.hidden = !!q && !el.textContent.toLowerCase().includes(q); hidden += el.hidden; }
+  for (const el of main.querySelectorAll("tr.more")) el.hidden = el.previousElementSibling.hidden;
   const n = document.getElementById("filter-n"), text = q ? hidden + " rows hidden" : "";
   if (n.textContent !== text) n.textContent = text;
 }

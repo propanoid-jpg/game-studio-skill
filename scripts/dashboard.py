@@ -11,7 +11,9 @@ in it, and pushes a new snapshot to the page (Server-Sent Events) whenever one o
 It writes one file, ledger.db.port, and stops by itself after six idle hours.
 """
 import json
+import math
 import os
+import random
 import re
 import sqlite3
 import statistics
@@ -48,6 +50,57 @@ def tasks(con, where, args=(), tail=""):
     return [dict(zip(COLS, r)) for r in con.execute(q, args)]
 
 
+PULSE = 30    # minutes of tool calls the activity strip shows
+DAYS = 7      # working days of history a forecast draws on
+HORIZON = 60  # working days ahead it looks; past that the answer is "not at this pace"
+
+
+def forecast(left, nets, runs=1000):
+    """Working days until `left` open items reach zero, replaying the net daily change of past days at random.
+
+    The usual throughput forecast: returns the day half the replays had finished by and the day 85 in 100 had,
+    None for one the replays do not reach inside the horizon.
+    """
+    rng, took = random.Random(0), []  # seeded: the same ledger must give the same answer on every refresh
+    for _ in range(runs):
+        n, day = left, 0
+        while n > 0 and day < HORIZON:
+            n, day = n - rng.choice(nets), day + 1
+        took.append(day if n <= 0 else HORIZON + 1)
+    took.sort()
+    return [d if d <= HORIZON else None for d in (took[runs // 2], took[runs * 85 // 100])]
+
+
+def read_forecasts(con, milestones):
+    """What is still open, and when it reaches zero at the pace of the last working days.
+
+    A day counts when the ledger changed on it. The ledger's first day is left out: it is the import of the
+    scope, not a day's work. Today is in, although unfinished, so the pace errs on the slow side.
+    """
+    first, today = con.execute("SELECT substr(min(created),1,10) FROM tasks").fetchone()[0], ledger.now()[:10]
+    cases = [("everything", "All open work", "1", ()), ("findings", "Open findings that hold a row", "kind='finding' AND nice=0 AND row IS NOT NULL", ())]
+    cases += [("ms:" + m, m or "No milestone", "nice=0 AND row IN (SELECT key FROM rows WHERE milestone=?)", (m,))
+              for m in milestones]
+    out = []
+    for key, label, where, args in cases:
+        left, blocked = con.execute(f"SELECT count(*), coalesce(sum(status='blocked'),0) FROM tasks WHERE {where}"
+                                    f" AND status NOT IN {ledger.CLOSED}", args).fetchone()
+        opened = dict(con.execute(f"SELECT substr(created,1,10), count(*) FROM tasks WHERE {where} GROUP BY 1", args))
+        closed = dict(con.execute(f"SELECT substr(updated,1,10), count(*) FROM tasks WHERE {where}"
+                                  f" AND status IN {ledger.CLOSED} GROUP BY 1", args))
+        days = sorted(d for d in set(opened) | set(closed) if d > first)[-DAYS:]
+        item = {"key": key, "label": label, "left": left, "blocked": blocked, "days": len(days)}
+        if left and len(days) >= 3:
+            nets = [closed.get(d, 0) - opened.get(d, 0) for d in days]
+            span = (datetime.fromisoformat(today) - datetime.fromisoformat(days[0])).days + 1
+            item["closed"], item["opened"] = (round(sum(x.get(d, 0) for d in days) / len(days)) for x in (closed, opened))
+            item["work"] = forecast(left, nets)
+            # the studio does not run every day: calendar days follow from how often it did
+            item["calendar"] = [w and math.ceil(w * span / len(days)) for w in item["work"]]
+        out.append(item)
+    return out
+
+
 def read_ledger(d, want=()):
     """Everything the page shows from the ledger, in one short read. None when there is no ledger yet."""
     db = d / "ledger.db"
@@ -76,6 +129,8 @@ def read_ledger(d, want=()):
         marks = ",".join("?" * len(ids))
         return {
             "tally": n, "line": ledger.status_line(con),
+            "forecast": read_forecasts(con, [m for m, in con.execute(
+                "SELECT milestone FROM rows GROUP BY milestone ORDER BY min(rowid)")]),
             "milestones": [{"name": m, "rows": total, "done": done} for m, total, done in con.execute(
                 "SELECT milestone, count(*), sum(EXISTS (SELECT 1 FROM tasks t WHERE t.row=r.key) AND NOT EXISTS"
                 f" (SELECT 1 FROM tasks t WHERE t.row=r.key AND {holds})) FROM rows r GROUP BY milestone"
@@ -127,6 +182,7 @@ class Transcript:
     def __init__(self):
         self.offset, self.tools, self.last, self.usage, self.skills, self.results, self.seen = 0, 0, None, {}, set(), {}, set()
         self.handed = False
+        self.times = []  # when the latest tool calls were made, for the activity strip
         self.calls = []  # the latest tool calls; the same call made again and again is one entry with a count
 
     def read(self, path):
@@ -163,6 +219,8 @@ class Transcript:
                     self.handed = False
                     self.seen.add(part.get("id"))
                     self.tools += 1
+                    if ts:
+                        self.times = self.times[-599:] + [ts]
                     inp = part.get("input") if isinstance(part.get("input"), dict) else {}
                     if part.get("name") == "Skill":
                         self.skills.add(str(inp.get("skill", "")))
@@ -237,6 +295,9 @@ def read_workers(events, cache, now):
                        "budget": w.get("budget"), "tools": t.tools if t else None,
                        "tokens": sum(t.usage.values()) if t else None, "last": t.last if t else None,
                        "calls": t.calls[::-1] if t else [],
+                       # tool calls in each of the last PULSE minutes, oldest first
+                       "pulse": [sum(1 for x in t.times if now - 60 * (PULSE - i) < x <= now - 60 * (PULSE - i - 1))
+                                 for i in range(PULSE)] if t else None,
                        "started": w["started"], "stopped": w["stopped"], "seen": seen or None, "state": state})
     return ws
 

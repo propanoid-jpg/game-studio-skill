@@ -326,6 +326,11 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.16.2** (dashboard: compact workers, finish estimates)
+  - One line per worker, with a strip of its tool calls over the last 30 minutes; select a worker to open
+    its goal, requests, budget and latest calls in place.
+  - Each milestone, the open findings and all open work get an estimate of when they reach zero, from a
+    replay of the net change of the last working days; it says so when the pile is not shrinking.
 - **1.16.1** (idle workers)
   - A returned worker was listed as idle whenever another worker was still running. Only a background
     run of its own keeps a worker idle, and for 30 minutes at most.

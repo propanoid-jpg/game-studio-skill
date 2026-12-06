@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import os
 import subprocess
 import sys
@@ -88,6 +89,23 @@ class DashboardTests(unittest.TestCase):
         path.write_text(chr(10).join([use(1, "ls"), use(2, "godot"), use(3, "godot"), use(4, "godot")]) + chr(10), encoding="utf-8")
         seen = dashboard.Transcript().read(path)
         self.assertEqual(([(c["detail"], c["n"]) for c in seen.calls], seen.tools), ([("ls", 1), ("godot", 3)], 4))
+
+    def test_forecast_replays_past_days_and_says_when_the_pile_does_not_shrink(self):
+        self.assertEqual(dashboard.forecast(10, [5, 5, 5]), [2, 2])
+        self.assertEqual(dashboard.forecast(10, [-1, 0, -2]), [None, None])  # more opened than closed
+        half, most = dashboard.forecast(20, [0, 10, 2])
+        self.assertTrue(2 <= half <= most)
+        con = sqlite3.connect(self.dir / "ledger.db")
+        con.execute("UPDATE tasks SET created='2026-01-01 10:00'")  # the import day, which is no day's work
+        for day in ("02", "03", "04"):
+            con.execute("INSERT INTO tasks (row, title, status, created, updated) SELECT row, 'x', 'done', ?, ? FROM tasks"
+                        " WHERE id=1", (f"2026-01-{day} 10:00", f"2026-01-{day} 11:00"))
+        con.execute("UPDATE tasks SET status='done', updated='2026-01-02 12:00' WHERE id=1")
+        con.execute("INSERT INTO tasks (row, title, created, updated) SELECT row, 'left', '2026-01-01 10:00',"
+                    " '2026-01-01 10:00' FROM tasks WHERE id=1")
+        con.commit(), con.close()
+        ms = next(f for f in self.state()["ledger"]["forecast"] if f["key"].startswith("ms:"))
+        self.assertEqual((ms["left"], ms["days"], ms["closed"], ms["opened"]), (1, 3, 1, 1))  # 4 closed, 3 opened in 3 days
 
     def test_launch_stop_and_engine_runs_are_logged(self):
         self.launch()
