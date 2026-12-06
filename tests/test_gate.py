@@ -10,6 +10,8 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 BASH = shutil.which("bash")
 
+os.environ["GAME_STUDIO_ESTIMATES"] = "off"  # no estimate lines and no background fits in these tests
+
 
 class GateTests(unittest.TestCase):
     def setUp(self):

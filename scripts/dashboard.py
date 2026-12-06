@@ -30,6 +30,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import estimate  # noqa: E402
 import ledger  # noqa: E402
 
 PORT = "ledger.db.port"   # ignored by git with ledger.db*
@@ -292,7 +293,7 @@ def read_workers(events, cache, now):
                        "goal": w.get("goal", ""), "reason": w.get("reason", ""), "evidence": w.get("evidence", ""),
                        "skills": [{"name": s, "loaded": bool(t and s in t.skills)} for s in dict.fromkeys(named)],
                        "skills_note": "" if named else w.get("skills", ""), "mcp": role_tools(w.get("role", "")),
-                       "budget": w.get("budget"), "tools": t.tools if t else None,
+                       "budget": w.get("budget"), "tools": t.tools if t else None, "est": w.get("est"),
                        "tokens": sum(t.usage.values()) if t else None, "last": t.last if t else None,
                        "calls": t.calls[::-1] if t else [],
                        # tool calls in each of the last PULSE minutes, oldest first
@@ -430,6 +431,19 @@ def task_detail(d, tid):
         con.close()
 
 
+def read_learning(d, cache):
+    """What the studio has learned to estimate and how well, for the learning panel (estimate.summary)."""
+    stamp = []
+    for name in (estimate.MODEL, estimate.RUNS):
+        try:
+            stamp.append((d / name).stat().st_mtime_ns)
+        except OSError:
+            stamp.append(0)
+    if cache.get("learning", (None,))[0] != stamp:
+        cache["learning"] = (stamp, estimate.summary(d))
+    return cache["learning"][1]
+
+
 def state(d, cache=None, engine=None):
     """The page's whole picture as one JSON-ready dict."""
     cache = {} if cache is None else cache
@@ -465,7 +479,7 @@ def state(d, cache=None, engine=None):
                       "command": str(e.get("command", ""))[:120], "agent": str(e.get("agent", ""))}
                      for e in events[-60:]][::-1],
         "metrics": read_metrics(events, ws, now), "quiet": QUIET, "shown": SHOWN,
-        "history": read_history(events, led and led["tally"], now),
+        "history": read_history(events, led and led["tally"], now), "learning": read_learning(d, cache),
         "limits": {k.lower(): getattr(ledger, k) for k in ("ROUNDS", "RULINGS", "REWRITES", "STUCK", "CAP")},
     }
 
@@ -490,7 +504,7 @@ class Hub:
                 self.cond.notify_all()
 
     def signature(self):
-        paths = [self.d / "ledger.db", self.d / ledger.EVENTS, self.d / "ledger.sql", *(p for p in self.cache if p != "ledger")]
+        paths = [self.d / "ledger.db", self.d / ledger.EVENTS, self.d / "ledger.sql", self.d / estimate.MODEL, self.d / estimate.RUNS, *(p for p in self.cache if p != "ledger")]
         out = []
         for p in paths:
             try:
@@ -656,17 +670,7 @@ def start(d, show):
         # once and the project folder stays free to move or delete.
         # shortcut: two sessions starting in the same second can each spawn a server; the second wins the
         # port file and the first stops after six idle hours.
-        args = [sys.executable, str(Path(__file__).resolve()), "serve", str(d)]
-        kw = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                  cwd=tempfile.gettempdir(), close_fds=True)
-        if os.name == "nt":
-            flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-            try:  # leave the job the calling session may be closed with
-                subprocess.Popen(args, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB, **kw)
-            except OSError:
-                subprocess.Popen(args, creationflags=flags, **kw)
-        else:
-            subprocess.Popen(args, start_new_session=True, **kw)
+        ledger.detach([sys.executable, str(Path(__file__).resolve()), "serve", str(d)])
         for _ in range(60):
             time.sleep(0.1)
             port = running(d)

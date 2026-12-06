@@ -184,7 +184,8 @@ corpus integration, or `model: "gpt-6-luna"` for an exact named-test run. Claude
   that changes files, produces content (docs and knowledge-base pages included), researches or
   looks things up goes to a worker, however small. Management questions (priorities, status,
   decisions, plans, reviews) are answered directly. When unsure, delegate.
-- **Fresh worker per chunk**, with a self-contained brief sized for about 80 tool calls (a worker's
+- **Estimates.** `next` prints an estimate beside each task (`~12 min (up to 30)`), learned from this project's own finished runs. Launch in the order `next` gives: once the estimates have proved themselves it already puts first, among tasks of equal severity and priority, the ones that free the most waiting work per minute. When a line carries `BUDGET N`, write that number in the brief instead of 80. A notice under the list means the estimates are not yet reliable: read them as a hint, and the order and the budget of 80 are the fixed ones. Never run a setup step for this; it learns by itself.
+- **Fresh worker per chunk**, with a self-contained brief sized for about 80 tool calls (or the `BUDGET N` that `next` prints) (a worker's
   cost grows with calls times context; never below about 50, each fresh worker pays to orient). Name
   start points (files, functions, line anchors) so the worker does not spend its first calls searching. Workers have no access to the
   coordinator's memory: paths, decisions, limits and prior evidence go in the brief.

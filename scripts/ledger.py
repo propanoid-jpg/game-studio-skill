@@ -127,6 +127,53 @@ def emit(where, kind, **fields):
         pass
 
 
+def with_estimates(d, rows):
+    """The launch list with each task's estimate. Severity and priority still decide; only among tasks they
+    rank equally does a trusted estimate choose: most waiting work freed per expected minute first, and a
+    task likely to need another run or to file follow-ups earlier, so its tail lands before the end."""
+    import estimate
+    import re
+    est, model = estimate.for_tasks(d, [r[0] for r in rows])
+    trust = {k: bool(t["trusted"]) for k, t in model["targets"].items()}
+    typical = sorted(e["minutes"][0] for e in est.values())[len(est) // 2] if est else 1
+
+    def key(item):
+        i, r = item
+        e, frees = est[r[0]], int((re.search(r"frees (\d+)", r[2]) or [0, 0])[1])
+        minutes = typical if e["explore"] else e["minutes"][0]  # one in ten is placed as the fixed rule would
+        tail = 1 + (e["again"] if trust["again"] else 0) + (e["followups"] if trust["followups"] else 0)
+        return ("nice-to-have" in r[3], " S0" not in r[3], r[2].split()[0], -(frees + 1) * tail / max(minutes, 0.5), i)
+
+    if trust["minutes"]:
+        rows = [r for _, r in sorted(enumerate(rows), key=key)]
+    out = []
+    for r in rows:
+        e = est[r[0]]
+        text = f"~{e['minutes'][0]:.0f} min (up to {e['minutes'][1]:.0f})"
+        if trust["tools"]:
+            text += f", BUDGET {80 if e['explore'] else estimate.budget(e)}"
+        out.append((r[0], r[1], f"{r[2]} | {text}", *r[3:]))
+    runs = model.get("runs", 0)
+    return out, (None if trust["minutes"] else f"{estimate.NOTICE} ({runs} runs so far); the order above is the fixed one.")
+
+
+def detach(args):
+    """Start a process that outlives the hook that called it: no inherited pipe, and outside the project so
+    the project folder stays free to move or delete."""
+    import subprocess
+    import tempfile
+    kw = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+              cwd=tempfile.gettempdir(), close_fds=True)
+    if os.name == "nt":
+        flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+        try:  # leave the job the calling session may be closed with
+            subprocess.Popen(args, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB, **kw)
+        except OSError:
+            subprocess.Popen(args, creationflags=flags, **kw)
+    else:
+        subprocess.Popen(args, start_new_session=True, **kw)
+
+
 def write(con, sql, args=()):
     con.execute("BEGIN IMMEDIATE")
     try:
@@ -814,7 +861,16 @@ def main(argv=None):
              " owner, evidence, note FROM tasks t")
         show(con.execute(q + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY id", args).fetchall())
     elif a.cmd == "next":
-        show(con.execute(NEXT, (a.n,)).fetchall())
+        rows, notice = con.execute(NEXT, (a.n,)).fetchall(), None
+        try:
+            if os.environ.get("GAME_STUDIO_ESTIMATES") == "off":
+                raise LookupError  # estimates are an extra: the list is printed without them if anything about them fails
+            rows, notice = with_estimates(Path(con.execute("PRAGMA database_list").fetchone()[2]).parent, rows)
+        except Exception:
+            pass
+        show(rows)
+        if notice:
+            print(notice)
         for p in dep_problems(con):  # fix these first: they hide work from this list or let it out early
             print("broken dependency: " + p)
         for first, total, open_ in stuck(con):

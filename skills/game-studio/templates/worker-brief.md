@@ -1,7 +1,7 @@
 # Worker brief template
 
 Before launching, choose the worker's model tier and runtime ID per SKILL.md "Runtime model mapping" and "Model choice". Copy, fill every `<...>`,
-delete lines that do not apply. Size the chunk for about 80 tool calls (never below about 50: every
+delete lines that do not apply. Size the chunk for about 80 tool calls, or for the `BUDGET N` that `ledger.py next` prints beside the task (never below about 50: every
 fresh worker pays an orientation cost) and split larger work by file ownership. A model above the
 role's default needs its reason on the CHUNK MODEL line. The brief must be self-contained: the worker cannot see the
 coordinator's conversation or memory.

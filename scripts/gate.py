@@ -95,9 +95,12 @@ def worker_started(data, role, prompt, root):
     session = str(data.get("transcript_path") or "")
     ev = re.search(r"Evidence folder:\s*(\S+)", prompt)
     d = root / ".claude" / "game-studio"
+    import estimate  # here, not at the top: most hook calls never launch a worker
+    model = str(resp.get("resolvedModel") or tool_input.get("model") or "")
+    estimate.head_start(d, session)
     ledger.emit(
-        d, "worker_start", agent=agent, session=str(data.get("session_id") or ""), role=role,
-        model=str(resp.get("resolvedModel") or tool_input.get("model") or ""),
+        d, "worker_start", agent=agent, est=estimate.at_launch(d, role, model, prompt), session=str(data.get("session_id") or ""), role=role,
+        model=model,
         task=int(task.group(1)) if task else None,
         goal=(goal.group(1).strip() if goal else str(tool_input.get("description", "")))[:300],
         skills=brief_line(prompt, "SKILLS"), budget=int(budget.group(0)) if budget else None,
@@ -105,6 +108,21 @@ def worker_started(data, role, prompt, root):
         transcript=str(Path(session).with_suffix("") / "subagents" / f"agent-{agent}.jsonl") if session and agent else "")
     if resp.get("status") == "completed":
         ledger.emit(d, "worker_stop", agent=agent, role=role, waiting=False, ms=resp.get("totalDurationMs"))
+        worker_finished(d, agent, role)
+
+
+def worker_finished(d, agent, role, transcript=""):
+    """The run's real outcome goes beside the estimate made at its launch: that pair is what the studio learns from."""
+    import estimate
+    start = {}
+    try:
+        with open(d / ledger.EVENTS, encoding="utf-8") as f:
+            for line in f:
+                if '"worker_start"' in line and agent in line:
+                    start = json.loads(line)
+    except (OSError, ValueError):
+        pass
+    estimate.at_stop(d, agent, role, start.get("model", ""), transcript or start.get("transcript", ""), start.get("est"))
 
 
 def engine_run(command):
@@ -305,6 +323,9 @@ def main():
             ledger.emit(root / ".claude" / "game-studio", "worker_stop", agent=str(data.get("agent_id") or ""),
                         role=str(data["agent_type"]).split(":", 1)[1], waiting=waiting,
                         transcript=str(data.get("agent_transcript_path") or ""))
+            if not waiting and data.get("agent_id"):
+                worker_finished(root / ".claude" / "game-studio", str(data["agent_id"]),
+                                str(data["agent_type"]).split(":", 1)[1], str(data.get("agent_transcript_path") or ""))
     elif tool in ("Agent", "Task"):
         if not data.get("agent_id"):
             launch(event, data, root)

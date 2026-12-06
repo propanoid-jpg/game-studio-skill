@@ -95,7 +95,8 @@ the signal to delegate.
    `coordinator-helper`, which have no Skill tool). Pick the role and model tier (`haiku`, `sonnet`, `opus`; `fable` for foundational `designer` work and the hardest chunks, per
    the skill's "Model choice"), and name models by their Claude names everywhere.
 4. **Launch:** start the role agents in parallel within the caps (check load and free disk first); refill freed
-   exclusive-tool slots first. Take tasks from `next` (only tasks with nothing open to wait for: S0 first, then
+   exclusive-tool slots first. `next` prints an estimate beside each task (`~12 min (up to 30)`), learned from this project's own finished runs. Launch in the order `next` gives: once the estimates have proved themselves it already puts first, among tasks of equal severity and priority, the ones that free the most waiting work per minute. When a line carries `BUDGET N`, write that number in the brief instead of 80. A notice under the list means the estimates are not yet reliable: read them as a hint, and the order and the budget of 80 are the fixed ones. Never run a setup step for this; it learns by itself.
+   Take tasks from `next` (only tasks with nothing open to wait for: S0 first, then
    priority, then the rows closest to done). `next` ends with a `broken dependency:` line for every
    dependency that is wrong (it waits for a task that is gone, blocked on the user or deferred, or it
    loops): clear those first with the command the line names (`rewire OLD NEW`, `dep ID --drop IDS`,

@@ -8,6 +8,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BASH = shutil.which("bash")
 
+os.environ["GAME_STUDIO_ESTIMATES"] = "off"  # no estimate lines and no background fits in these tests
+
 
 def run(script, stdin, **env):
     return subprocess.run(

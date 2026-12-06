@@ -307,6 +307,25 @@ over 20 MB are left out and listed). To move an existing scope table in, write o
 `key<TAB>title<TAB>DONE|OPEN` line per row and run `row import FILE`. Run `python
 scripts/ledger.py -h` for the commands.
 
+## Estimates that learn
+
+The studio estimates each worker run before it starts and learns from what happened. Nothing is set
+up: the launch hook stores the estimate, the return hook stores the outcome in
+`.claude/game-studio/ledger.db.runs`, and `scripts/estimate.py` refits `ledger.db.model` in the
+background (both ignored by git with `ledger.db*`; deleting them only forgets what was learned).
+
+- **What:** minutes at work, tool calls, tokens, follow-ups filed, and the chance the task needs another run.
+- **How:** a typical value per role, pulled toward the project's own data, and gradient-boosted trees;
+  whichever was closer on its own past answers is used. On mm-game's 4,690 past runs the trees were 34%
+  closer than the typical value for minutes; XGBoost and LightGBM, run as references, scored within 2% of
+  them. A small neural network did not train stably in that test, so it was not compared fairly.
+- **From scratch:** a shipped prior answers from the first run, with a notice that estimates can be
+  wrong until the project has more data of its own.
+- **Use:** only estimates that passed their test change the order of `ledger.py next` (never across
+  severity or priority) and the brief's tool-call budget. One launch in ten keeps the fixed rules.
+- **Limits:** the same task can take very different time on two runs, so a single estimate is often
+  off by a factor of two; the cautious figure is the one to plan with.
+
 ## Live dashboard
 
 `scripts/dashboard.py` serves one page on `127.0.0.1` that shows the studio as it runs and updates
@@ -326,6 +345,21 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.17.0** (the studio learns to estimate its own work)
+  - Every worker launch stores an estimate (minutes, tool calls, tokens, follow-ups, chance of another
+    run) and every return stores what happened; the studio refits from that by itself. No setup, no
+    option, no added dependency: `scripts/estimate.py` is standard library only.
+  - Two methods answer side by side, a typical value per role pulled toward the project's own data and
+    gradient-boosted trees written for this plugin; the one with the smaller error on its own past
+    answers is used. A new project is answered from a shipped prior (numbers per role only).
+  - An estimate steers anything only after 50 of its answers were checked, it beats the typical value,
+    and its cautious figure holds; until then it is shown with "Estimates can be wrong until the studio
+    has more real data from this project". It is taken out of use again if it degrades.
+  - Once trusted: `next` orders tasks of equal severity and priority by waiting work freed per expected
+    minute and prints a `BUDGET N`; one launch in ten keeps the fixed rules for comparison.
+  - The first launch after the upgrade reads the project's earlier worker transcripts in the background.
+  - Dashboard: a Learning panel (what is estimated, by which method, how it scores over time, the latest
+    estimates beside what happened) and the estimate in each worker's details.
 - **1.16.3** (a release is not a task; cleanup does not ask for the user)
   - `block --for release` is gone: the user calls a release, and it is never a scope row or a task.
   - `nice ID --cleanup` makes an S3 that only removes what is unused nice to have and takes it off the

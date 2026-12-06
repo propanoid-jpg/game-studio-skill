@@ -1,0 +1,92 @@
+{
+ "again": {
+  "all": 0.433,
+  "roles": {
+   "art-owner": 0.587,
+   "balance": 0.358,
+   "coordinator-helper": 0.172,
+   "designer": 0.409,
+   "feature-dev": 0.452,
+   "integration": 0.476,
+   "prep": 0.25,
+   "ui-dev": 0.554,
+   "visual-review": 0.466
+  },
+  "spread": 0.548
+ },
+ "followups": {
+  "all": 0.391,
+  "roles": {
+   "art-owner": 0.501,
+   "balance": 0.438,
+   "coordinator-helper": 0.147,
+   "designer": 0.391,
+   "feature-dev": 0.393,
+   "integration": 0.275,
+   "prep": 0.277,
+   "ui-dev": 0.279,
+   "visual-review": 0.479
+  },
+  "spread": 0.62
+ },
+ "minutes": {
+  "all": 2.44,
+  "roles": {
+   "art-owner": 3.124,
+   "asset-gen": 2.817,
+   "audio-gen": 2.488,
+   "balance": 2.547,
+   "coordinator-helper": 1.169,
+   "designer": 2.258,
+   "feature-dev": 2.637,
+   "integration": 2.306,
+   "knowledge-keeper": 0.848,
+   "prep": 2.408,
+   "qa": 1.701,
+   "surveyor": -0.13,
+   "ui-dev": 2.696,
+   "visual-review": 2.089
+  },
+  "spread": 0.961
+ },
+ "tokens": {
+  "all": 11.668,
+  "roles": {
+   "art-owner": 12.268,
+   "asset-gen": 11.65,
+   "audio-gen": 11.682,
+   "balance": 11.635,
+   "coordinator-helper": 11.416,
+   "designer": 11.943,
+   "feature-dev": 11.661,
+   "integration": 11.25,
+   "knowledge-keeper": 11.513,
+   "prep": 12.093,
+   "qa": 11.054,
+   "surveyor": 10.665,
+   "ui-dev": 11.693,
+   "visual-review": 11.345
+  },
+  "spread": 0.792
+ },
+ "tools": {
+  "all": 3.638,
+  "roles": {
+   "art-owner": 4.174,
+   "asset-gen": 3.761,
+   "audio-gen": 3.466,
+   "balance": 3.555,
+   "coordinator-helper": 2.944,
+   "designer": 3.434,
+   "feature-dev": 3.807,
+   "integration": 3.367,
+   "knowledge-keeper": 2.944,
+   "prep": 3.807,
+   "qa": 2.944,
+   "surveyor": 2.303,
+   "ui-dev": 3.951,
+   "visual-review": 3.497
+  },
+  "spread": 0.701
+ }
+}

@@ -10,6 +10,8 @@ from pathlib import Path
 LEDGER = str(Path(__file__).resolve().parents[1] / "scripts" / "ledger.py")
 GIT = shutil.which("git")
 
+os.environ["GAME_STUDIO_ESTIMATES"] = "off"  # no estimate lines and no background fits in these tests
+
 
 class LedgerTests(unittest.TestCase):
     def setUp(self):

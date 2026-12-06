@@ -522,6 +522,47 @@ function severity(S) {
     sev[""] ? h("p", { cls: "sub", style: { margin: "10px 0 0" } }, sev[""] + " finding(s) have no severity yet.") : null);
 }
 
+// What the studio has learned to estimate and how: the methods it tries, their scores on runs they had not
+// seen, which one answers, and the latest estimates beside what happened.
+function learning(S) {
+  const L = S.learning, NAME = { group: "typical value per role", trees: "boosted trees", base: "typical value" };
+  const trusted = L.targets.filter(t => t.trusted).length;
+  const head = h("p", { cls: "sec", style: { margin: "0 0 10px" } },
+    L.runs.toLocaleString("en-US") + " finished worker runs recorded for this project" + (L.at ? " · last learned from them " + clock(L.at) : "") + ". ",
+    trusted === L.targets.length ? "Every estimate has passed its test and is in use."
+      : trusted ? trusted + " of " + L.targets.length + " estimates have passed their test and are in use; the rest are shown only."
+      : h("b", {}, L.notice || ""));
+  const trend = t => t.history && t.history.length > 1 ? spark(t.history.map(x => -x), "Error against the typical value, oldest to newest: " + t.history.map(x => x.toFixed(2)).join(", ")) : h("span", { cls: "sec" }, "–");
+  const rows = L.targets.map(t => h("tr", K("lt:" + t.key, t.by, t.trusted, t.scored),
+    h("td", {}, h("b", {}, t.label)),
+    h("td", {}, h("span", { cls: "state" }, h("span", { cls: "ic " + (t.trusted ? "good" : "muted"), "aria-hidden": "true" }, t.trusted ? "✓" : "○"), t.trusted ? "In use" : "Shown only")),
+    h("td", {}, NAME[t.by] || t.by),
+    h("td", { cls: "num" }, t.ratio == null ? "not scored yet" : t.ratio < 1 ? Math.round((1 - t.ratio) * 100) + "% closer" : Math.round((t.ratio - 1) * 100) + "% worse"),
+    h("td", {}, trend(t)),
+    h("td", { cls: "num" }, t.cover == null ? "–" : Math.round(t.cover * 100) + " in 100"),
+    h("td", { cls: "num" }, t.scored + " of " + t.n.toLocaleString("en-US")),
+    h("td", {}, Object.entries(t.errors || {}).filter(([k]) => k !== t.by && k !== "base").map(([k, v]) =>
+      h("span", { cls: "chip", title: "This method's error against always answering the typical value; under 1.00 is better" }, (NAME[k] || k) + " " + (t.errors.base ? (v / t.errors.base).toFixed(2) : "–"))))));
+  const table = h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Estimate"), h("th", {}, "Status"), h("th", {}, "Answered by"),
+    h("th", { cls: "num", title: "How much closer than always answering the typical value, on runs the method had not seen" }, "Against the typical value"),
+    h("th", { title: "The same figure over time, oldest to newest; rising means the estimates are getting better" }, "Over time"),
+    h("th", { cls: "num", title: "How often the real figure stayed within the cautious estimate; about 85 in 100 is the aim" }, "Cautious figure held"),
+    h("th", { cls: "num", title: "Estimates checked against what happened, of the runs learned from" }, "Checked"), h("th", {}, "Other method tried"))), h("tbody", {}, rows));
+  const done = L.recent.slice(-12).reverse();
+  const recent = done.length ? h("details", { open: "" }, h("summary", {}, "Latest estimates and what happened (" + done.length + ")"),
+    h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Run"), h("th", { cls: "num" }, "Estimated"), h("th", { cls: "num" }, "Took"), h("th", {}, "Result"), h("th", {}, "Launched"))),
+      h("tbody", {}, done.map(r => { const off = r.took / Math.max(r.said, 0.1), near = off <= 2 && off >= 0.5; return h("tr", K("lr:" + r.agent, 1),
+        h("td", {}, clock(r.start) + " ", h("b", {}, r.role), r.task ? [" ", idEl(r.task)] : null),
+        h("td", { cls: "num" }, Math.round(r.said) + " min"), h("td", { cls: "num" }, Math.round(r.took) + " min"),
+        h("td", {}, h("span", { cls: "state" }, h("span", { cls: "ic " + (near ? "good" : "warning"), "aria-hidden": "true" }, near ? "✓" : "⚠"), near ? "within a factor of two" : off > 2 ? "took " + off.toFixed(1) + "× longer" : "took " + (1 / off).toFixed(1) + "× less")),
+        h("td", {}, r.explore ? "by the fixed rule, for comparison" : "normally")); })))) : null;
+  return card("w12", "Learning", "The studio estimates each run before it starts, compares with what happened, and learns from the difference. An estimate steers the work only after it has passed its test on runs it had not seen.",
+    head, table, recent,
+    h("details", {}, h("summary", {}, "How it learns"),
+      h("p", { cls: "sec" }, "Every estimate is stored at launch and checked against the real run. Two methods answer side by side, and the one with the smaller error on its own past answers is used. ",
+        "An estimate is put to use once " + L.need + " of its answers have been checked, it is clearly closer than always answering the typical value (15% for time, calls and tokens), and its cautious figure holds about 85 times in 100. It is taken out of use again if that stops being true. ",
+        "One launch in " + L.one_in + " keeps the fixed order and the fixed budget of 80 calls (" + L.explored + " so far), so the studio keeps measuring what the old rule would have done.")));
+}
 function metrics(S) {
   const m = S.metrics, one = (label, value, note) => h("div", K("m:" + label, value), h("div", { cls: "label" }, label), h("div", { cls: "value" }, value), h("div", { cls: "note" }, note));
   const models = Object.entries(m.models).map(([k, v]) => v + " × " + k.replace(/^claude-/, "")).join(", ");
@@ -579,7 +620,7 @@ const workerDetail = (w, t) => [
   section("Goal", w.goal ? [h("div", {}, w.goal)] : [], "The brief names no goal."),
   w.reason ? section("Model", [h("div", {}, w.reason)], "") : null,
   section("Requested", [h("div", {}, skillChips(w))], ""),
-  section("Progress", [h("div", {}, "Started " + (w.started ? clock(w.started) + ", " : "–"), w.started ? since(w.started) : "", " ago · " + (w.tools == null ? "no" : w.tools) + " tool call" + (w.tools === 1 ? "" : "s") + (w.budget ? " of about " + w.budget : "") + " · " + compact(w.tokens) + " tokens"), w.budget && w.tools != null ? meter(w.tools, w.budget) : null], ""),
+  section("Progress", [h("div", {}, "Started " + (w.started ? clock(w.started) + ", " : "–"), w.started ? since(w.started) : "", " ago · " + (w.tools == null ? "no" : w.tools) + " tool call" + (w.tools === 1 ? "" : "s") + (w.budget ? " of about " + w.budget : "") + (w.est && w.est.minutes ? " · estimated " + Math.round(w.est.minutes[0]) + " min, " + Math.round(w.est.minutes[1]) + " at most" + (w.est.tools ? ", " + Math.round(w.est.tools[0]) + " calls" : "") : "") + " · " + compact(w.tokens) + " tokens"), w.budget && w.tools != null ? meter(w.tools, w.budget) : null], ""),
   w.evidence ? section("Evidence folder", [h("div", { cls: "mono" }, w.evidence)], "") : null,
   section("Latest tool calls", (w.calls || []).map(c => h("div", { cls: "item" }, callEl(c))), "No tool call yet.")].filter(Boolean);
 const briefItem = t => h("div", { cls: "item" }, idEl(t.id), " ", t.title, " ", h("span", { cls: "badge" }, t.status), t.kind === "finding" ? [" ", h("span", { cls: "badge" }, kindText(t))] : null);
@@ -697,6 +738,7 @@ function render(S) {
     panel("closed", L.closed, () => recent("Recently closed", "Latest items done, or deferred by you", L.closed, "updated", "Nothing has been closed yet.")),
     panel("flow", [S.history, L.tally.opened, L.tally.closed], () => flow(S)),
     panel("ageing", [L.open, S.metrics && S.metrics.usual, Math.floor(minute / 5)], () => ageing(S)));
+  if (S.learning) els.push(panel("learning", S.learning, () => learning(S)));
   if (S.metrics) els.push(panel("metrics", S.metrics, () => metrics(S)), panel("activity", S.activity, () => activity(S)));
   sync(main, els);
   if (first) for (const el of main.querySelectorAll(".flash")) el.classList.remove("flash");
@@ -714,7 +756,7 @@ function attention(S, first) {
   if (sig !== alertSig) {  // rewritten only when it changes: an alert region is read out each time it is filled
     alertSig = sig; bar.classList.toggle("on", blocked.length > 0);
     bar.replaceChildren(...(blocked.length ? [h("b", {}, "✋ " + blocked.length + (blocked.length === 1 ? " task needs you" : " tasks need you")),
-      ...blocked.slice(0, 4).map(t => h("span", {}, idEl(t.id), " ", t.title, h("span", { cls: "sec" }, " · " + t.note.split(" | ").pop().slice(0, 110)))), blocked.length > 4 ? h("span", { cls: "sec" }, "and " + (blocked.length - 4) + " more") : null].filter(Boolean) : []));
+      ...blocked.slice(0, 4).map(t => h("span", { title: t.title }, idEl(t.id), " ", t.title.length > 90 ? t.title.slice(0, 88) + "…" : t.title, h("span", { cls: "sec" }, " · " + t.note.split(" | ").pop().slice(0, 110)))), blocked.length > 4 ? h("span", { cls: "sec" }, "and " + (blocked.length - 4) + " more") : null].filter(Boolean) : []));
   }
   if (needsYou && "Notification" in window && Notification.permission === "granted")
     for (const t of blocked) if (!needsYou.has(t.id)) { const n = new Notification("Needs you: #" + t.id + " " + t.title, { body: t.note.split(" | ").pop(), tag: "game-studio-" + t.id }); n.onclick = () => { focus(); openDrawer("task", t.id); n.close(); }; }
