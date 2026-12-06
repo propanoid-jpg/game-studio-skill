@@ -59,7 +59,7 @@ clone (`~/.claude/plugins/marketplaces/game-studio/skills/game-studio/`), which
 | `references/worker-rules.md` | CANONICAL worker rules; role agents carry the hard limits, so a brief pastes only `project.md` "Worker hard limits" (both blocks for Codex or general-purpose launches) |
 | `references/workflow.md` | planning or implementing a feature, UI/graphics or art change |
 | `references/qa.md` | testing, corpora, bots, balance tables, triage |
-| `references/proven-rules.md` | planning or checking code with one exact right answer (formulas, tables, state machines, generators): invariants over many seeds, and a Lean model as referee where Lean is set up |
+| `references/proven-rules.md` | planning or checking code with one exact right answer (formulas, tables, state machines, generators): invariants over many seeds, and a Lean model as regression referee where Lean is set up |
 | `references/release.md` | only after explicit user approval of a release |
 | `references/licences.md` | before installing, downloading or using any generation engine or model, and before promoting or shipping any generated asset |
 | `references/asset-pipeline.md` | planning or running any local generation: ComfyUI topology, the single GPU slot, MCP vs REST batch routes, manifest contract |

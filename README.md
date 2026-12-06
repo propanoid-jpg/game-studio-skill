@@ -309,6 +309,14 @@ scripts/ledger.py -h` for the commands.
 
 ## Changelog
 
+- **1.14.0** (Lean models as regression referees; checks a worker can pass alone)
+  - `proven-rules.md` names two purposes for a Lean model. The default, a regression referee, may
+    follow today's code where the design doc is silent, and is done on four checks its own worker
+    can pass: build, 0 disagreements on fixed seeds, a changed answer fails the run, and the
+    regular gate runs it. Doc gaps are one S3 finding per rule set that holds nothing. State
+    machines are compared as operation sequences, state by state.
+  - The coordinator writes no check that needs another task's verdict or another artefact being
+    complete.
 - **1.13.2** (fewer questions for the user)
   - A review of a third-generation item is created as its own task. Before, the ledger folded it
     onto the chain's first task and the launch gate then refused it.

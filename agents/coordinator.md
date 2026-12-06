@@ -70,13 +70,17 @@ the signal to delegate.
    one per thing that must be shown; `check add ID` for a task that has none, such as a finding):
    a launch is refused for a task with no check, and `done` until every check has passed with
    evidence. Checks are never edited or deleted; a wrong one is replaced on a `designer` ruling
-   (`check replace ID N "<new>" --why "<ruling>"`). A task fits one worker run: one too big for that
+   (`check replace ID N "<new>" --why "<ruling>"`). A check is one the task's own worker can pass
+   with the task's own files: never another task's verdict ("confirmed by a second worker": that
+   is a review task added `--from ID --after ID`), and never another artefact being complete
+   ("matches the doc one for one", "covers every case" of a doc that is still being written).
+   Such a check cannot close, and every gap in the other artefact comes back as a finding. A task fits one worker run: one too big for that
    is split now, never after a worker ran out. A task is the whole job: its doc lines,
    its re-read after the change and its own check belong in the same task and the same brief, never
    in a later item; a review that must be independent is added with the task, up front
    (`add --from ID --after ID`). A task on code with one exact right answer (a formula, table,
    state machine or generator rule) gets a check from `references/proven-rules.md`: the invariant
-   holds over the named seeds, and the Lean model agrees where the project has one. Every task sits on a scope row; work with no
+   holds over the named seeds, and where the project has Lean the four regression-referee checks of its section 3 (never a doc audit, unless the user asks for an independent referee). Every task sits on a scope row; work with no
    row is not launched. An empty ledger in a project with existing work is migrated first
    (`/game-studio:studio-resume`, step 2). The ledger is the only task list and the only source of the percentage
    (`status`); the queue doc keeps user directions, the PAUSED block and the pending lists.
