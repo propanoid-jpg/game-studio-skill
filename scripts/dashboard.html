@@ -132,7 +132,7 @@ function tip(el, make) {
   el.setAttribute("tabindex", "0"); el.classList.add("hit");
   const show = (x, y) => {
     const [title, rows] = make();
-    tipEl.replaceChildren(h("div", { cls: "t" }, title), rows.map(([value, label, colour]) =>
+    tipEl.replaceChildren(h("div", { cls: "t" }, title), ...rows.map(([value, label, colour]) =>
       h("div", { cls: "r" }, colour && h("span", { cls: "sw line", style: { background: colour } }), h("b", {}, value), h("span", {}, label))));
     tipEl.style.display = "block";
     const r = tipEl.getBoundingClientRect();

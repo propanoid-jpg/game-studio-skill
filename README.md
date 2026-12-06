@@ -326,6 +326,8 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.15.2** (dashboard tooltips)
+  - The hover pop-up on the dashboard's charts showed `[object HTMLDivElement]` instead of its rows.
 - **1.15.1** (milestones on existing rows)
   - `row milestone NAME [KEY ...]` sets the milestone of scope rows already in the ledger (no KEY:
     every row that has none). The dashboard groups scope by it; rows added before had none.
