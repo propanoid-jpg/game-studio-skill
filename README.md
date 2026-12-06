@@ -326,6 +326,11 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.16.3** (a release is not a task; cleanup does not ask for the user)
+  - `block --for release` is gone: the user calls a release, and it is never a scope row or a task.
+  - `nice ID --cleanup` makes an S3 that only removes what is unused nice to have and takes it off the
+    user's list; the release manager does all of them in one pass. A nice-to-have item cannot be blocked
+    and is not counted as blocked on the user.
 - **1.16.2** (dashboard: compact workers, finish estimates)
   - One line per worker, with a strip of its tool calls over the last 30 minutes; select a worker to open
     its goal, requests, budget and latest calls in place.
@@ -423,7 +428,7 @@ recently opened and closed items, what the ledger would launch next, and flow me
     (for example an engine plugin's UI or shader skill) and the worker loads only those.
 
 - **1.10.2** (a failed review is never blocked on the user)
-  - `block` needs `--for release|licence|reserved|access` and is refused without it. After a
+  - `block` needs `--for licence|reserved|access` (since 1.16.3; a release is never a task) and is refused without it. After a
     diagnosis and one more failed pass, a top-tier designer's final ruling ends the item: one
     different approach, or the best version stands and the failing check is replaced, naming what
     was given up; the report lists it. Stop rules never end "goes to the user".

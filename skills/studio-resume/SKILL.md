@@ -16,7 +16,7 @@ Coordinator only. Follows section 12 of the `game-studio` skill
    relaunched, and read `status`, `next` and `audit <evidence_dir>` (clear every line the audit prints
    before launching). **If the ledger is empty, migrate before any other
    launch:** brief one worker to list the scope rows from the plan doc as
-   `key<TAB>title<TAB>DONE|OPEN` lines and every open item of the queue doc with its row; then
+   `key<TAB>title<TAB>DONE|OPEN` lines (leave out release, packaging and release-notes rows: a release is the user's to call, never scope) and every open item of the queue doc with its row; then
    run `row import` and add each open item (`add --row`, or `finding --from none --row` for a defect). The
    queue doc is cut down to user directions, the PAUSED block and the pending lists.
    Verify the tree builds: one small targeted test or parse check under the project's timeout, then

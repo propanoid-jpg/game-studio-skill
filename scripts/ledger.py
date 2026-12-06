@@ -51,7 +51,7 @@ STUCK = 5   # with this many follow-ups and half or more still open, fixes are n
 ROUNDS = 3  # reviews of one first task and its pile; after these, more review adds findings, not fixes
 RULINGS = 2  # different reasons one task's checks may be replaced for; after these the last ruling stands
 REWRITES = 5  # an open task whose checks were replaced this often has a bar that keeps moving
-USER_ONLY = ("release", "licence", "reserved", "access")  # all a task may be blocked on the user for
+USER_ONLY = ("licence", "reserved", "access")  # all a task may be blocked on the user for; a release is the user's to call, never a task
 REVIEWERS = ("visual-review",)  # their S2/S3 findings are nice to have: a review fails checks, it does not add scope
 FOLDED = "fixed and shown fixed: "
 DOWN = ("WITH RECURSIVE down(id) AS (SELECT id FROM tasks WHERE parent=?1 UNION SELECT t.id FROM tasks t"
@@ -378,6 +378,8 @@ def tally(con):
     ).fetchone()[0]
     nice = con.execute(f"SELECT count(*) FROM tasks WHERE nice=1 AND status NOT IN {CLOSED}").fetchone()[0]
     n = dict(con.execute("SELECT status, count(*) FROM tasks GROUP BY status").fetchall())
+    # A nice-to-have item never asks for the user: one blocked before it was demoted is not counted.
+    n["blocked"] = con.execute("SELECT count(*) FROM tasks WHERE status='blocked' AND nice=0").fetchone()[0]
     waiting = con.execute(f"SELECT count(*) FROM tasks t WHERE status='queued' AND {WAITS} IS NOT NULL").fetchone()[0]
     findings, loose = con.execute(
         f"SELECT count(*), coalesce(sum(row IS NULL),0) FROM tasks WHERE kind='finding' AND {HOLDS}"
@@ -552,7 +554,7 @@ def main(argv=None):
         s = sub.add_parser(name, help=hlp)
         s.add_argument("id", type=int)
         if name == "block":
-            s.add_argument("--for", dest="why", choices=USER_ONLY, help="what only the user can give: a release OK, "
+            s.add_argument("--for", dest="why", choices=USER_ONLY, help="what only the user can give: "
                            "a licence gate, an item project.md reserves by name, access the studio does not have")
         s.add_argument("--note", default="", required=(name == "block"))
         s.add_argument("--owner", default="")
@@ -577,6 +579,7 @@ def main(argv=None):
 
     s = sub.add_parser("nice", help=f"make an open S2/S3 finding nice to have (only past {CAP} follow-ups on its first task)")
     s.add_argument("id", type=int)
+    s.add_argument("--cleanup", action="store_true", help="an S3 that only removes what is unused: it runs with the release")
     s = sub.add_parser("confirm", help="a nice-to-have finding is real work: a second, different task reported it too")
     s.add_argument("id", type=int)
     s.add_argument("--by", type=int, required=True, help="ID of the second task that reported it")
@@ -727,6 +730,8 @@ def main(argv=None):
             sys.exit(f"ledger: task {a.id} is not done: " + (f"check(s) {', '.join(open_)} have not passed (check list "
                      f"{a.id}; check pass {a.id} N --evidence PATH)." if total else "it has no acceptance check. Add "
                      f"what must be shown (check add {a.id} \"<command or result>\"), then pass it with evidence."))
+        if st == "blocked" and (con.execute("SELECT nice FROM tasks WHERE id=?", (a.id,)).fetchone() or [0])[0]:
+            sys.exit(f"ledger: task {a.id} is not blocked: it is nice to have, and nothing optional waits on the user.")
         if st == "blocked" and not a.why:
             sys.exit(f"ledger: task {a.id} is not blocked. A task is blocked on the user only for what the user alone "
                      f"can give (block {a.id} --for {'|'.join(USER_ONLY)} --note ...). A failed review, a visual "
@@ -768,12 +773,16 @@ def main(argv=None):
             "SELECT kind, sev, status, parent, nice FROM tasks WHERE id=?", (a.id,)).fetchone()
         if a.cmd == "nice":
             first = chain(con, a.id)[-1]
-            if kind != "finding" or sev not in ("S2", "S3") or st in ("done", "deferred") or pile(con, first)[0] <= CAP:
+            cleanup = a.cleanup and sev == "S3"  # removing what is unused changes nothing the player sees
+            if kind != "finding" or sev not in ("S2", "S3") or st in ("done", "deferred") or not (
+                    cleanup or pile(con, first)[0] > CAP):
                 sys.exit(f"ledger: nothing changed. Only an open S2 or S3 finding under a first task with more than "
-                         f"{CAP} follow-ups can be made nice to have; anything else leaves the scope only on the "
-                         "user's word (defer --user).")
-            write(con, "UPDATE tasks SET nice=1, pri=3, updated=?, note=trim(note || ' | ' || ?, ' |') WHERE id=?",
-                  (now(), f"nice to have: task {first} has more than {CAP} follow-ups", a.id))
+                         f"{CAP} follow-ups, or an open S3 cleanup (nice ID --cleanup), can be made nice to have; "
+                         "anything else leaves the scope only on the user's word (defer --user).")
+            why = "cleanup: runs with the release" if cleanup else f"nice to have: task {first} has more than {CAP} follow-ups"
+            # A cleanup that was blocked on the user goes back to the queue: it waits for the release, not for them.
+            write(con, "UPDATE tasks SET nice=1, pri=3, status=CASE status WHEN 'blocked' THEN 'queued' ELSE status END,"
+                       " updated=?, note=trim(note || ' | ' || ?, ' |') WHERE id=?", (now(), why, a.id))
             print(f"finding {a.id} is nice to have; {status_line(con)}")
         else:
             need_task(con, a.by)

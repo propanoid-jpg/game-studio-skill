@@ -135,7 +135,7 @@ def read_ledger(d, want=()):
                 "SELECT milestone, count(*), sum(EXISTS (SELECT 1 FROM tasks t WHERE t.row=r.key) AND NOT EXISTS"
                 f" (SELECT 1 FROM tasks t WHERE t.row=r.key AND {holds})) FROM rows r GROUP BY milestone"
                 " ORDER BY min(r.rowid)")],
-            "blocked": tasks(con, "status='blocked'", tail="ORDER BY updated, id"),
+            "blocked": tasks(con, "status='blocked' AND nice=0", tail="ORDER BY updated, id"),
             "waiting": waiting, "running": running,
             "dep_problems": ledger.dep_problems(con), "stuck": stuck, "rewritten": rewritten, "ruled": ruled,
             "next": [dict(zip(("id", "row", "tag", "kind", "title"), r)) for r in con.execute(ledger.NEXT, (8,))],

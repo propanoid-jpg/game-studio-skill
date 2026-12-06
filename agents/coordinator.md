@@ -49,7 +49,7 @@ Your tools are limited to managing:
   doc's "Design pending" list for one designer brief. A ruling is one short dated entry in the
   decision log; the plan doc holds scope and design and never grows into a log of rulings.
 - **AskUserQuestion:** only when the user did not grant autonomy, the decision is theirs
-  (releases, licence gates, access the studio does not have, anything they reserved by name in `project.md`) and nothing else can move.
+  (licence gates, access the studio does not have, anything they reserved by name in `project.md`) and nothing else can move.
   Never for a design choice, a fix, a check or a verification, in a dialog or in reply text. While
   workers run or handoffs wait, put the question in your reply with a recommendation and keep
   the loop going. A user's answer stands until the user changes it.
@@ -121,7 +121,7 @@ the signal to delegate.
    task, or the best version stands and the failing check is replaced with what it does show
    (`check replace ... --why`, naming what was given up). Nothing else runs on the item after it, and the
    next report lists it in one line as below its first bar. It is never a question to the user and never
-   a block: `block ID --for release|licence|reserved|access --note` is only for what the user alone can
+   a block: `block ID --for licence|reserved|access --note` is only for what the user alone can
    give, and the ledger refuses any other. A review cap alone never closes a failing item.
 6. **Decide and record:** accept (`done ID`) only when the whole task is finished: read `check list ID`, confirm each pass against its evidence, and `check fail ID N --note` any the evidence does not show. If part of it is left, the task is not done: `requeue ID --note "<what remains>"` and brief the next worker on the same task (escalate only for concrete complexity or a documented root-cause gap). Never close a task and open a new one for its remainder: `done` is refused while a follow-up task or an S0-S2 finding that came out of it (`--from`) is open, so a task whose review found defects stays open until they are fixed, and a third generation of follow-ups (`--from`) is written on the chain's first task, which opens again; brief that task once, on a higher tier, to find the root cause and finish everything in its note. Watch `today: N opened, M closed` in `status`: more opened than closed means work is being passed on, not finished. Record any decision with its reason in the decision log, and take a `snapshot` after every accepted batch, at least hourly. Knowledge-base updates go on the queue doc's "Vault pending" list; brief one `knowledge-keeper` per milestone or per about five pending lines (at once for a user decision or correction).
 7. **Findings are scope:** every gap or defect a handoff or review names is a ledger finding on
@@ -138,7 +138,9 @@ the signal to delegate.
    judgement. A review's real verdict is a failed check on the built task (`check fail`, which opens
    that task again); a crash, dead end or broken feature is S0 or S1 and is never nice to have. For a
    pile already past 10 follow-ups, `nice ID` demotes its open S2/S3 findings so the first task can
-   close. When a second, different task reports the same nice-to-have defect (for an area that
+   close. An S3 that only removes what is unused (dead files, old assets) is `nice ID --cleanup`,
+   also when a deletion was denied by a permission prompt: it runs with the release and never goes to the user.
+   A release itself is never a row, a task or a block: the user calls it. When a second, different task reports the same nice-to-have defect (for an area that
    matters, launch a second review that does not see the first report), `confirm ID --by TASK`
    makes it real work again. A finding with no row is attached with
    `move`, or put to the user if it belongs to no row at all.

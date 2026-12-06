@@ -50,8 +50,9 @@ class LedgerTests(unittest.TestCase):
         self.assertIn("--user", self.run_ledger("defer", "1", ok=False))
         # A failed review is never the user's to settle: only what the user alone can give blocks a task.
         self.assertIn("never goes to the user", self.run_ledger("block", "1", "--note", "failed review three times", ok=False))
-        self.assertIn("0/1 scope rows done", self.run_ledger("block", "1", "--for", "release", "--note", "needs the OK"))
-        self.assertIn("blocked for release: needs the OK", self.run_ledger("list"))
+        self.assertIn("0/1 scope rows done", self.run_ledger("block", "1", "--for", "licence", "--note", "needs the OK"))
+        self.assertIn("invalid choice", self.run_ledger("block", "1", "--for", "release", "--note", "x", ok=False))  # never a task
+        self.assertIn("blocked for licence: needs the OK", self.run_ledger("list"))
         self.assertIn("1 blocked on the user", self.run_ledger("status"))
         out = self.run_ledger("defer", "1", "--user", "2026-11-29: cut the hub from alpha")
         self.assertIn("1/1 scope rows done", out)
@@ -197,6 +198,7 @@ class LedgerTests(unittest.TestCase):
         # The coordinator may demote an old S2/S3 of an over-cap pile, never an S0/S1 or one under the cap.
         self.assertIn("nothing changed", self.run_ledger("nice", "13", ok=False))
         self.assertIn("finding 5 is nice to have", self.run_ledger("nice", "5"))
+        self.assertIn("nice to have", self.run_ledger("block", "5", "--for", "access", "--note", "rm denied", ok=False))
         self.assertIn("nothing changed", self.run_ledger("nice", "6", ok=False))
         # Deep in the chain the cap still decides for S2, and an S1 still goes back onto the first task.
         self.assertIn("finding 14 recorded as NICE TO HAVE", self.run_ledger("finding", "crash fix left a seam", "--from", "13"))

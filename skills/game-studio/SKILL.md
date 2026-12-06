@@ -236,8 +236,8 @@ corpus integration, or `model: "gpt-6-luna"` for an exact named-test run. Claude
    that version does show (`check replace ... --why`, naming what was given up). Nothing runs on
    the item after a final ruling but what it names. The next report lists each item closed that
    way in one line ("below the first bar: <what was given up>"); the user may reopen any.
-   `block` is only for what the user alone can give (`block ID --for release|licence|reserved|access`:
-   a release OK, a licence gate, an item `project.md` reserves by name, access the studio does
+   `block` is only for what the user alone can give (`block ID --for licence|reserved|access`:
+   a licence gate, an item `project.md` reserves by name, access the studio does
    not have); the ledger refuses any other block. A stop rule in a brief, ruling or plan never
    ends "blocked, goes to the user": it ends at the final ruling.
 3. **Record:** mark the accepted task `done` in the ledger (the handoff is the record) and add
@@ -302,11 +302,11 @@ queue: what is open, what runs, who owns it, where the evidence is.
 | `check replace ID N TEXT --why REASON` | the only way to change a check: the old text stays on record |
 | nice to have | set by the ledger, never by a worker: an S2/S3 finding recorded `--from` a review task (run by `visual-review` and created with `add --from X --after X`), or past 10 follow-ups on its first task, is listed last and holds neither its row nor its task. S0/S1 are never nice to have. `status` counts them |
 | `dup ID --of ID` | coordinator only. Close an open finding as the same defect as another open item (one fix closes both); tasks that waited for it wait for the one that stays |
-| `nice ID`, `confirm ID --by TASK` | coordinator only. `nice`: demote an open S2/S3 finding of a pile past 10 follow-ups. `confirm`: a nice-to-have finding that a second, different task also reported becomes real work again |
+| `nice ID`, `confirm ID --by TASK` | coordinator only. `nice`: demote an open S2/S3 finding of a pile past 10 follow-ups; `nice ID --cleanup` does it for an S3 that only removes what is unused (it runs with the release, and is never blocked on the user). `confirm`: a nice-to-have finding that a second, different task also reported becomes real work again |
 | `rewire OLD NEW` | every open task that waits for OLD waits for NEW instead (all or none): the fix when a task was replaced, deferred or split |
 | `next [N]`, `list [--row KEY] [--status S]` | what to launch: only tasks with nothing open to wait for, S0 first, then priority, then the rows closest to done, then a `broken dependency:` line with its fix for every dependency on a task that is gone, blocked on the user or deferred, and every loop, then a `not converging:` line for every first task with 5 or more follow-ups of which half or more are still open, and for every open task whose checks were replaced 5 times or more (a launch under either needs a `ROOT CAUSE:` line in the brief); what is open |
 | `start ID --owner ROLE --evidence FOLDER`, `done ID`, `requeue ID` | launch, accept, put back |
-| `block ID --for release\|licence\|reserved\|access --note REASON` | only what the user alone can give; refused without `--for`, so a failed review or a design, visual or quality call is never blocked on the user. The row stays open |
+| `block ID --for licence\|reserved\|access --note REASON` | only what the user alone can give; refused without `--for`, so a failed review or a design, visual or quality call is never blocked on the user. The row stays open |
 | `defer ID --user "WORDS, DATE"` | removed from this scope, on the user's own words only |
 | `status` | the one progress line; quote it, never count by hand |
 | `audit EVIDENCE_DIR` | where the ledger and the evidence folders disagree: finished work still marked running, handoffs with no task |
@@ -388,7 +388,7 @@ queue: what is open, what runs, who owns it, where the evidence is.
 ## 7. Autonomy and decisions
 
 - The coordinator decides and records (queue plus decision log) without asking, EXCEPT
-  releases, licence gates, access the studio does not have (an account, a purchase, a login), and anything the user reserved by name in `project.md`. A design
+  licence gates, access the studio does not have (an account, a purchase, a login; a permission prompt that was denied is not missing access), and anything the user reserved by name in `project.md`. A design
   choice is never put to the user, however it is worded ("the choice goes to you", "which do
   you prefer"): a `designer` decides it from the existing design docs, and a protected design
   decision is kept as it is, so there is nothing to ask. The same holds for a failed review, a
@@ -490,8 +490,10 @@ partial; clear each PAUSED line as it is relaunched or delivered.
 
 ## 13. Release (detail in `references/release.md`)
 
-**Only on explicit user approval**, recorded with date and scope. Completed streams or a green
-build never imply approval. The release manager runs the checklist and does no publishing,
+**Only when the user says so**: their word is the approval, with its date and the scope as it stands.
+A release is never a scope row or a ledger task, and is never filed, blocked or asked about; completed
+streams or a green build never imply it. Cleanup that only removes what is unused (`nice ID --cleanup`)
+waits for the release, where the release manager does all of it in one pass. The release manager runs the checklist and does no publishing,
 uploading or signing unless the user asks.
 
 ## 14. Knowledge vault (mandatory when configured)

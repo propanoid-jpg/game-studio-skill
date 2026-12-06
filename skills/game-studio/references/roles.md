@@ -53,7 +53,7 @@ WebFetch, WebSearch, AskUserQuestion; no Write and no MCP tools. A hook warns (o
 `enforce_delegation: block`) when the main session writes anything else.
 
 **Allowed:** launching and messaging workers, reviewing, read-only checks, deciding without asking
-except releases, licence gates and what the user reserved by name in `project.md`. Design choices are never put to the user.
+except licence gates and what the user reserved by name in `project.md`. Design choices are never put to the user.
 
 **Owns (edits directly):** the ledger (through its command, `snapshot` included), the queue doc (user directions, PAUSED block, pending lists), the decision log, its memory and
 `project.md`. The project instruction file (on user direction) and status or knowledge-base pages
