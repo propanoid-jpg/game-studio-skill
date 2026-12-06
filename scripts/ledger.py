@@ -509,10 +509,11 @@ def main(argv=None):
     s = sub.add_parser("snapshot", help="dump, then commit the whole tree locally (never pushes)")
     s.add_argument("-m", "--message", default="")
 
-    s = sub.add_parser("row", help="scope rows: add | import | list")
-    s.add_argument("action", choices=["add", "import", "list"])
-    s.add_argument("args", nargs="*", help="add: KEY TITLE | import: FILE (key<TAB>title[<TAB>DONE]) | list")
-    s.add_argument("--milestone", default="")
+    s = sub.add_parser("row", help="scope rows: add | import | list | milestone")
+    s.add_argument("action", choices=["add", "import", "list", "milestone"])
+    s.add_argument("args", nargs="*", help="add: KEY TITLE | import: FILE (key<TAB>title[<TAB>DONE]) | list | "
+                   "milestone: NAME [KEY ...] (no KEY: every row that has no milestone yet)")
+    s.add_argument("--milestone", default="", help="add, import: the milestone the rows belong to")
     s.add_argument("--open", action="store_true", help="list: open rows only")
 
     s = sub.add_parser("add", help="add a task to a scope row")
@@ -632,6 +633,17 @@ def main(argv=None):
                     add_task(con, "imported as done", f[0], status="done")
                 count += 1
             print(f"{count} rows imported; {status_line(con)}")
+        elif a.action == "milestone":
+            if not a.args or not a.args[0].strip():
+                sys.exit("ledger: row milestone NAME [KEY ...]")
+            name, keys = a.args[0].strip(), a.args[1:]
+            for key in keys:
+                need_row(con, key)
+            marks = ",".join("?" * len(keys))
+            n = write(con, f"UPDATE rows SET milestone=? WHERE key IN ({marks})" if keys else
+                      "UPDATE rows SET milestone=? WHERE milestone=''", (name, *keys)).rowcount
+            emit(con, "milestone", name=name, rows=n)
+            print(f"{n} rows now belong to milestone {name}")
         else:
             q = ("SELECT r.key, CASE WHEN count(t.id)>0 AND sum(%s)=0 THEN 'DONE' ELSE 'OPEN' END,"
                  " coalesce(sum(%s),0) || ' open tasks', r.title FROM rows r"

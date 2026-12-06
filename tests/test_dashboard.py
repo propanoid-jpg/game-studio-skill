@@ -61,6 +61,13 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual([e["action"] for e in self.events("check")], ["pass"])
         ledger.emit(self.dir / "no" / "such" / "folder", "opened", id=9)  # nowhere to write: silently skipped
 
+    def test_rows_get_a_milestone_after_the_fact(self):
+        self.ledger("row", "add", "2", "Boss", "--milestone", "beta")
+        self.assertIn("1 rows now belong to milestone alpha 0.6", self.ledger("row", "milestone", "alpha 0.6"))
+        self.assertEqual([(m["name"], m["rows"]) for m in self.state()["ledger"]["milestones"]], [("alpha 0.6", 1), ("beta", 1)])
+        self.ledger("row", "milestone", "alpha 0.6", "2")
+        self.assertEqual([(m["name"], m["rows"]) for m in self.state()["ledger"]["milestones"]], [("alpha 0.6", 2)])
+
     def test_launch_stop_and_engine_runs_are_logged(self):
         self.launch()
         start = self.events("worker_start")[0]

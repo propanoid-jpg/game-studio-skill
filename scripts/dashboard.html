@@ -379,6 +379,7 @@ function activity(S) {
       case "worker_start": return ["▶", "good", [who + " launched", e.task ? [" on ", idEl(e.task)] : "", e.model ? " (" + e.model + ")" : ""]];
       case "worker_stop": return [e.waiting ? "⏸" : "■", "muted", [who + (e.waiting ? " went idle, waiting on a background run" : " returned")]];
       case "engine_start": return ["⚙", "serious", [who + " started the engine" + (e.background ? " in the background" : "") + ": ", h("span", { cls: "mono" }, e.command)]];
+      case "milestone": return ["⚑", "muted", [e.rows + " scope rows set to milestone " + e.name]];
       default: return ["·", "muted", [e.kind]];
     }
   };

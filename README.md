@@ -326,6 +326,9 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.15.1** (milestones on existing rows)
+  - `row milestone NAME [KEY ...]` sets the milestone of scope rows already in the ledger (no KEY:
+    every row that has none). The dashboard groups scope by it; rows added before had none.
 - **1.15.0** (live dashboard)
   - `scripts/dashboard.py` and `dashboard.html`: a local page, pushed over server-sent events, with
     the ledger, blockers, workers, engine runs, recent items and flow metrics. Started by the
