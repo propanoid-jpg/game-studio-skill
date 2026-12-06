@@ -350,6 +350,15 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.18.1** (boards no longer blur what they show)
+  - Cause: no board tool was shipped, so each worker wrote its own and resized captures into cells
+    (two 1920 px frames squeezed into 960 px halves), and a picture over the reader's limit is shrunk
+    again when an agent opens it. Judgements were made on the shrunk pixels.
+  - `scripts/board.py` puts crops side by side at 1:1, labelled with source size and crop, in sheets
+    of 1568 px at most; a tile that does not fit is refused, not scaled. Worker rules name it and
+    forbid a resizing board; detail is judged on a 1:1 crop. Needs Pillow.
+  - The gate refuses to open a PNG over 2576 px on a side (it would be seen shrunk) and warns over
+    1568 px; `enforce_ledger: warn` turns the refusal into a warning.
 - **1.18.0** (dashboard: see and hear the proof)
   - A task's side panel shows the pictures and plays the sounds behind it, with the handoff text:
     everything in its evidence folder, each check's evidence and the files beside it, and media

@@ -302,6 +302,27 @@ def shell_doc_write(event, tool_input, root, cwd):
                     "empties one and every change is a visible diff. Status and tasks go in the ledger.", True)
 
 
+def picture_size(event, tool_input, base):
+    """Refuse to open a picture so large that the reader is shown a shrunk copy: a judgement of it is a judgement of blur."""
+    p = Path(str(tool_input.get("file_path", "")))
+    p = p if p.is_absolute() else Path(base) / p
+    try:
+        with open(p, "rb") as f:
+            head = f.read(24)
+    except OSError:
+        return
+    if head[:8] != b"\x89PNG\r\n\x1a\n":  # shortcut: PNG only, the format captures and boards are written in; add JPEG if workers use it
+        return
+    w, h = int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+    how = "Crop the part you are judging at 1:1 (scripts/board.py --box) and open that."
+    if max(w, h) > 2576:
+        say(event, f"game-studio: {p.name} is {w}x{h}. A picture over 2576 px on a side is shrunk before you see it, "
+            f"so fine detail is lost. {how}", True)
+    if max(w, h) > 1568:
+        say(event, f"game-studio: {p.name} is {w}x{h}. Some models are shown a picture over 1568 px shrunk: use it for "
+            f"the overall read only. {how}", False)
+
+
 def main():
     try:
         data = json.loads(sys.stdin.read() or "{}")
@@ -331,6 +352,8 @@ def main():
             launch(event, data, root)
     elif event == "PreToolUse" and tool in ("Write", "Edit", "MultiEdit"):
         queue_doc_growth(event, tool, tool_input, root)
+    elif event == "PreToolUse" and tool == "Read":
+        picture_size(event, tool_input, data.get("cwd") or root)
     elif event == "PreToolUse" and tool in ("Bash", "PowerShell"):
         shell_doc_write(event, tool_input, root, data.get("cwd") or root)  # exits when it refuses or warns
         command = str(tool_input.get("command", ""))

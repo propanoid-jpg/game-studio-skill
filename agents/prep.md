@@ -86,6 +86,10 @@ Spec discrepancies are findings for the coordinator.
 - Keep output out of your context: send run output to a log file and print only a summary line or
   the matching error lines; Read large files with `offset`/`limit` or Grep them; open review
   boards and contact sheets rather than every capture (image budget in the brief, 12 if unset).
+  A board never scales a capture: build it with `python <skill_dir>/../../scripts/board.py OUT.png
+  --box x0,y0,x1,y1 label=capture.png ...` (crops at 1:1, sheets of 1568 px at most), not with a
+  script of your own that resizes. A picture over 1568 px on a side is shrunk when you open it, so
+  judge detail on a 1:1 crop and use the whole frame only for the overall read.
 - Budget: about 80 tool calls, or the number in your brief. If the work is not nearly done by
   then, stop at a building state and hand off PARTIAL with the exact resume point; never run on
   into context compaction.

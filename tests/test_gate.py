@@ -163,5 +163,15 @@ class GateTests(unittest.TestCase):
         self.assertIn("is nice to have and 1 task(s)", out["permissionDecisionReason"])
 
 
+    def test_a_picture_too_large_to_be_seen_unshrunk_is_not_opened(self):
+        def png(name, w, h):  # the gate reads only the header
+            Path(self.project, name).write_bytes(b"\x89PNG\r\n\x1a\n" + b"\0\0\0\rIHDR" + w.to_bytes(4, "big") + h.to_bytes(4, "big"))
+            return self.gate("Read", {"file_path": name})
+        self.assertIn("3840x2160", png("big.png", 3840, 2160)["permissionDecisionReason"])
+        self.assertIn("overall read only", png("frame.png", 1920, 1080)["additionalContext"])
+        self.assertEqual(png("crop.png", 1280, 720), {})
+        self.assertEqual(self.gate("Read", {"file_path": "docs/none.md"}), {})
+
+
 if __name__ == "__main__":
     unittest.main()
