@@ -10,6 +10,9 @@ Blocks, in studio projects only:
   Set-Content, open(..., 'w')): docs are edited with the Edit tool.
 After an allowed launch it marks the task running. Plugin option enforce_ledger = warn turns
 every block into a warning.
+
+It also writes the dashboard's event file (ledger.emit): a worker launched, a worker stopped
+(SubagentStop), a shell command that starts the engine.
 """
 import json
 import os
@@ -24,6 +27,9 @@ import ledger  # noqa: E402
 QUEUE_LIMIT = 10240
 UPKEEP = {"coordinator-helper", "knowledge-keeper", "surveyor"}  # may launch with "LEDGER: none"; no Skill tool
 SEPARATORS = {";", "&&", "||", "|", "&", "\n"}
+# What may stand before the program a command segment really runs.
+WRAPPERS = {"timeout", "env", "nohup", "time", "start", "call", "exec", "cmd", "/c", "bash", "sh", "python",
+            "python3", "py", "pwsh", "powershell", "xvfb-run", "start-process", "saps"}
 
 
 def norm(p):
@@ -72,12 +78,70 @@ def skills_line(event, role, prompt):
             + ", ".join("game-studio:" + name for name in unknown) + f". Take exact names from {catalogue}.", True)
 
 
-def launch(event, tool_input, root):
+def brief_line(prompt, label):
+    m = re.search(rf"^\s*{label}:?[ \t]*(\S.*)$", prompt, re.M)
+    return m.group(1).strip()[:300] if m else ""
+
+
+def worker_started(data, role, prompt, root):
+    """The launch as the dashboard shows it. A background launch returns here at once; a foreground one
+    returns when the worker has finished, so it is logged as started and stopped together."""
+    tool_input, resp = data.get("tool_input") or {}, data.get("tool_response")
+    resp = resp if isinstance(resp, dict) else {}
+    agent = str(resp.get("agentId") or resp.get("agent_id") or "")
+    goal = re.search(r"^\s*GOAL\s*\n\s*(\S.*)$", prompt, re.M)
+    task = re.search(r"task\s+#?(\d+)", brief_line(prompt, "LEDGER"))
+    budget = re.search(r"\d+", brief_line(prompt, "BUDGET"))
+    session = str(data.get("transcript_path") or "")
+    ev = re.search(r"Evidence folder:\s*(\S+)", prompt)
+    d = root / ".claude" / "game-studio"
+    ledger.emit(
+        d, "worker_start", agent=agent, session=str(data.get("session_id") or ""), role=role,
+        model=str(resp.get("resolvedModel") or tool_input.get("model") or ""),
+        task=int(task.group(1)) if task else None,
+        goal=(goal.group(1).strip() if goal else str(tool_input.get("description", "")))[:300],
+        skills=brief_line(prompt, "SKILLS"), budget=int(budget.group(0)) if budget else None,
+        evidence=ev.group(1) if ev else "", reason=brief_line(prompt, "CHUNK MODEL"),
+        transcript=str(Path(session).with_suffix("") / "subagents" / f"agent-{agent}.jsonl") if session and agent else "")
+    if resp.get("status") == "completed":
+        ledger.emit(d, "worker_stop", agent=agent, role=role, waiting=False, ms=resp.get("totalDurationMs"))
+
+
+def engine_run(command):
+    """True when a segment of the command runs the engine or one of the project's launcher scripts
+    (the same two options engine-cap.sh reads). `git add godot/` names the engine but does not run it."""
+    name = os.environ.get("CLAUDE_PLUGIN_OPTION_ENGINE_PROCESS", "godot")
+    pats = [x for x in (name, os.environ.get("CLAUDE_PLUGIN_OPTION_ENGINE_LAUNCHERS", "")) if x]
+    if not pats:
+        return False
+    first = True
+    for tok in tokens(command.replace("\\", "/")):  # PowerShell paths: the shell lexer would eat the backslashes
+        if tok in SEPARATORS:
+            first = True
+        elif first:
+            low = tok.lower()
+            base = re.split(r"[\\/]", low)[-1]
+            if low in WRAPPERS or base.removesuffix(".exe") in WRAPPERS or re.fullmatch(r"\d+[smh]?|\w+=.*", low) \
+                    or (low.startswith("-") and low not in ("-c", "-command")):
+                continue
+            first = False
+            try:
+                if re.search("|".join(pats), base, re.I):
+                    return True
+            except re.error:
+                return False
+    return False
+
+
+def launch(event, data, root):
+    tool_input = data.get("tool_input") or {}
     role = str(tool_input.get("subagent_type", ""))
     if not role.startswith("game-studio:") or role == "game-studio:coordinator":
         return
     role = role.split(":", 1)[1]
     prompt = str(tool_input.get("prompt", ""))
+    if event == "PostToolUse":
+        worker_started(data, role, prompt, root)
     if event == "PreToolUse" and role not in UPKEEP:  # the upkeep roles have no Skill tool
         skills_line(event, role, prompt)
     line = re.search(r"^\s*LEDGER:.*$", prompt, re.M)
@@ -166,18 +230,22 @@ def queue_doc_growth(event, tool, tool_input, root):
             "go in the ledger. An edit that shrinks it is allowed.", True)
 
 
-def md_targets(command):
-    """Existing-doc write targets named by a shell command: (path, how)."""
-    found = []
+def tokens(command):
     try:
         lex = shlex.shlex(command, posix=True, punctuation_chars=True)
         lex.whitespace = " \t\r"
         lex.whitespace_split = True
-        tokens = list(lex)
+        return list(lex)
     except ValueError:
-        tokens = []
+        return []
+
+
+def md_targets(command):
+    """Existing-doc write targets named by a shell command: (path, how)."""
+    found = []
+    toks = tokens(command)
     cmd = []
-    for i, tok in enumerate(tokens + [";"]):
+    for i, tok in enumerate(toks + [";"]):
         if tok in SEPARATORS:
             name = os.path.basename(cmd[0]).lower() if cmd else ""
             inplace = name in ("sed", "perl") and any(re.fullmatch(r"-[a-zA-Z]*i[a-zA-Z.]*|--in-place.*", a) for a in cmd[1:])
@@ -185,8 +253,8 @@ def md_targets(command):
                 found += [(a, name) for a in cmd[1:] if a.lower().endswith(".md")]
             cmd = []
         elif tok in (">", ">>"):
-            if i + 1 < len(tokens) and tokens[i + 1].lower().endswith(".md"):
-                found.append((tokens[i + 1], tok))
+            if i + 1 < len(toks) and toks[i + 1].lower().endswith(".md"):
+                found.append((toks[i + 1], tok))
         else:
             cmd.append(tok)
     for pat, how in ((r"\b(?:Set-Content|Add-Content|Out-File)\b[^|;\n]*?[\s\"']([^\s\"'|;]+\.md)\b", "PowerShell write"),
@@ -226,13 +294,29 @@ def main():
         return
     event = data.get("hook_event_name") or "PreToolUse"
     tool, tool_input = data.get("tool_name", ""), data.get("tool_input") or {}
-    if tool in ("Agent", "Task"):
+    if event == "SubagentStop":
+        if str(data.get("agent_type", "")).startswith("game-studio:"):
+            # A worker that stops with a background run still going is idle, not finished: it wakes on the exit.
+            # The list also names the stopping worker itself, which is not something it waits for.
+            tasks = data.get("background_tasks")
+            waiting = any(not isinstance(t, dict) or t.get("id") != data.get("agent_id")
+                          for t in (tasks if isinstance(tasks, list) else []))
+            ledger.emit(root / ".claude" / "game-studio", "worker_stop", agent=str(data.get("agent_id") or ""),
+                        role=str(data["agent_type"]).split(":", 1)[1], waiting=waiting,
+                        transcript=str(data.get("agent_transcript_path") or ""))
+    elif tool in ("Agent", "Task"):
         if not data.get("agent_id"):
-            launch(event, tool_input, root)
+            launch(event, data, root)
     elif event == "PreToolUse" and tool in ("Write", "Edit", "MultiEdit"):
         queue_doc_growth(event, tool, tool_input, root)
     elif event == "PreToolUse" and tool in ("Bash", "PowerShell"):
-        shell_doc_write(event, tool_input, root, data.get("cwd") or root)
+        shell_doc_write(event, tool_input, root, data.get("cwd") or root)  # exits when it refuses or warns
+        command = str(tool_input.get("command", ""))
+        if engine_run(command):
+            ledger.emit(root / ".claude" / "game-studio", "engine_start", agent=str(data.get("agent_id") or ""),
+                        role=str(data.get("agent_type") or "coordinator").split(":")[-1],
+                        use=str(data.get("tool_use_id") or ""), command=command[:300],
+                        background=bool(tool_input.get("run_in_background")))
 
 
 if __name__ == "__main__":

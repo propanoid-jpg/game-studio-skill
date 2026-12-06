@@ -1,0 +1,552 @@
+#!/usr/bin/env python3
+"""game-studio dashboard: one local page that shows the studio live.
+
+    dashboard.py start [--open]   start the server for this project unless it runs already; print its URL
+    dashboard.py serve DIR        run the server for the studio folder DIR (what start spawns)
+    dashboard.py state            print the page's data as JSON
+
+The server listens on 127.0.0.1 only. It reads the ledger read-only, the event file that the
+ledger and the gate hook append to (ledger.db.events) and the transcripts of the workers named
+in it, and pushes a new snapshot to the page (Server-Sent Events) whenever one of them changes.
+It writes one file, ledger.db.port, and stops by itself after six idle hours.
+"""
+import json
+import os
+import re
+import sqlite3
+import statistics
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+import webbrowser
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import ledger  # noqa: E402
+
+PORT = "ledger.db.port"   # ignored by git with ledger.db*
+QUIET = 30 * 60           # a running worker whose transcript has not grown for this long is quiet
+IDLE_EXIT = 6 * 3600      # no page open and nothing written for this long: the server stops
+SHOWN = 2 * 3600          # returned workers stay listed, and the timeline reaches back, this long
+# shortcut: only the last 2 MB of the event file is read (about 10,000 events) and the file is
+# never rotated; rotate it when a project outgrows that.
+TAIL = 2 * 1024 * 1024
+VERSION = json.loads((HERE.parent / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
+COLS = ("id", "row", "title", "kind", "sev", "status", "owner", "note", "created", "updated", "nice", "pri", "parent",
+        "evidence")
+
+
+def tasks(con, where, args=(), tail=""):
+    q = ("SELECT id, coalesce(row,''), title, kind, sev, status, owner, substr(note, -300), created, updated, nice,"
+         f" pri, parent, evidence FROM tasks t WHERE {where} {tail}")
+    return [dict(zip(COLS, r)) for r in con.execute(q, args)]
+
+
+def read_ledger(d, want=()):
+    """Everything the page shows from the ledger, in one short read. None when there is no ledger yet."""
+    db = d / "ledger.db"
+    if not db.is_file() or not db.stat().st_size:
+        return None
+    # Read-only on purpose: ledger.connect() restores, migrates and writes .gitignore.
+    con = sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=5, isolation_level=None)
+    try:
+        con.execute("BEGIN")  # one consistent picture while workers write
+        n = ledger.tally(con)
+        if not n["rows"]:
+            return None
+        day, closed, holds = ledger.now()[:10] + "%", ledger.CLOSED, ledger.HOLDS
+        waiting = [dict(zip(("id", "row", "title", "kind", "sev", "waits"), r)) for r in con.execute(
+            f"SELECT id, coalesce(row,''), title, kind, sev, {ledger.WAITS} w FROM tasks t WHERE status='queued'"
+            " AND w IS NOT NULL ORDER BY nice, pri, id LIMIT 40")]
+        running = tasks(con, "status='running'", tail="ORDER BY updated, id")
+        ids = {int(x) for w in waiting for x in w["waits"].split(",")} | set(want) | {t["id"] for t in running}
+        stuck = [{"id": f, "total": total, "open": open_, "rounds": ledger.rounds(con, f)}
+                 for f, total, open_ in ledger.stuck(con)]
+        rewritten = [{"id": t, "times": times} for t, times in ledger.rewritten(con)]
+        ruled = [{"id": t, "reasons": k} for t, k in con.execute(
+            "SELECT c.task, count(DISTINCT c.note) FROM checks c JOIN tasks t ON t.id=c.task WHERE c.state='replaced'"
+            f" AND t.status NOT IN {closed} GROUP BY c.task HAVING count(DISTINCT c.note)>=?", (ledger.RULINGS,))]
+        ids |= {x["id"] for x in stuck + rewritten + ruled}
+        marks = ",".join("?" * len(ids))
+        return {
+            "tally": n, "line": ledger.status_line(con),
+            "milestones": [{"name": m, "rows": total, "done": done} for m, total, done in con.execute(
+                "SELECT milestone, count(*), sum(EXISTS (SELECT 1 FROM tasks t WHERE t.row=r.key) AND NOT EXISTS"
+                f" (SELECT 1 FROM tasks t WHERE t.row=r.key AND {holds})) FROM rows r GROUP BY milestone"
+                " ORDER BY min(r.rowid)")],
+            "blocked": tasks(con, "status='blocked'", tail="ORDER BY updated, id"),
+            "waiting": waiting, "running": running,
+            "dep_problems": ledger.dep_problems(con), "stuck": stuck, "rewritten": rewritten, "ruled": ruled,
+            "next": [dict(zip(("id", "row", "tag", "kind", "title"), r)) for r in con.execute(ledger.NEXT, (8,))],
+            "opened": tasks(con, "title<>'imported as done'", tail="ORDER BY created DESC, id DESC LIMIT 12"),
+            "closed": tasks(con, f"status IN {closed} AND title<>'imported as done'",
+                            tail="ORDER BY updated DESC, id DESC LIMIT 12"),
+            "severity": dict(con.execute(f"SELECT sev, count(*) FROM tasks WHERE kind='finding' AND {holds} GROUP BY sev")),
+            "flow": {
+                "opened": dict(con.execute("SELECT substr(created,12,2), count(*) FROM tasks WHERE created LIKE ? AND"
+                                           " title<>'imported as done' GROUP BY 1", (day,))),
+                "closed": dict(con.execute("SELECT substr(updated,12,2), count(*) FROM tasks WHERE updated LIKE ? AND"
+                                           f" status IN {closed} AND title<>'imported as done' GROUP BY 1", (day,)))},
+            "duplicates": con.execute("SELECT count(*) FROM tasks WHERE status='done' AND note LIKE '%duplicate of %'"
+                                      ).fetchone()[0],
+            "titles": {str(i): {"title": t, "status": s, "row": r or ""} for i, t, s, r in con.execute(
+                f"SELECT id, title, status, row FROM tasks WHERE id IN ({marks})", tuple(ids))},
+        }
+    finally:
+        con.close()
+
+
+def read_events(d):
+    try:
+        with open(d / ledger.EVENTS, "rb") as f:
+            size = f.seek(0, 2)
+            f.seek(max(0, size - TAIL))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return []
+    out = []
+    for line in lines[1:] if size > TAIL else lines:  # the first line of a tail is cut short
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(e, dict) and isinstance(e.get("ts"), (int, float)) and e.get("kind"):
+            out.append(e)
+    return out
+
+
+class Transcript:
+    """What a worker's transcript shows so far. Read from where the last read stopped: totals need every line."""
+
+    def __init__(self):
+        self.offset, self.tools, self.last, self.usage, self.skills, self.results, self.seen = 0, 0, None, {}, set(), {}, set()
+
+    def read(self, path):
+        try:
+            with open(path, "rb") as f:
+                f.seek(self.offset)
+                chunk = f.read()
+        except OSError:
+            return self
+        end = chunk.rfind(b"\n") + 1  # whole lines only: the last one may still be being written
+        self.offset += end
+        for line in chunk[:end].splitlines():
+            try:
+                o = json.loads(line)
+                msg = o["message"]
+                parts = msg.get("content")
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue
+            try:
+                ts = datetime.fromisoformat(str(o.get("timestamp"))).timestamp()
+            except ValueError:
+                ts = None
+            u = msg.get("usage")
+            if isinstance(u, dict) and msg.get("id"):  # one message spans several lines, each repeating its usage
+                self.usage[msg["id"]] = sum(int(u.get(k) or 0) for k in (
+                    "input_tokens", "output_tokens", "cache_creation_input_tokens"))
+            for part in parts if isinstance(parts, list) else ():
+                if not isinstance(part, dict):
+                    continue
+                if part.get("type") == "tool_use" and part.get("name") == "SubagentHandback":
+                    continue  # the harness returning the result, not work the worker did
+                if part.get("type") == "tool_use" and part.get("id") not in self.seen:
+                    self.seen.add(part.get("id"))
+                    self.tools += 1
+                    inp = part.get("input") if isinstance(part.get("input"), dict) else {}
+                    if part.get("name") == "Skill":
+                        self.skills.add(str(inp.get("skill", "")))
+                    detail = next((str(inp[k]) for k in ("command", "file_path", "pattern", "skill", "description", "url")
+                                   if inp.get(k)), "")
+                    self.last = {"tool": str(part.get("name", "")), "detail": detail[:140], "ts": ts}
+                elif part.get("type") == "tool_result":
+                    self.results[part.get("tool_use_id")] = {"ts": ts, "error": bool(part.get("is_error"))}
+        return self
+
+
+def role_tools(role, memo={}):
+    """The MCP servers a role is given in agents/<role>.md: with the SKILLS line, all a worker can ask for."""
+    if role not in memo:
+        text = ""
+        if re.fullmatch(r"[a-z0-9-]+", role):
+            try:
+                text = (HERE.parent / "agents" / f"{role}.md").read_text(encoding="utf-8")
+            except OSError:
+                pass
+        line = re.search(r"^tools:(.*)$", text, re.M)
+        memo[role] = sorted(set(re.findall(r"mcp__(.+?)__", line.group(1)))) if line else []
+    return memo[role]
+
+
+def mtime(path):
+    try:
+        return os.path.getmtime(path) if path else 0
+    except OSError:
+        return 0
+
+
+def read_workers(events, cache, now):
+    """Workers from their launch and stop events and their transcripts, newest first, by agent id."""
+    ws = {}
+    for e in events:
+        if e["kind"] == "worker_start":
+            ws[e.get("agent") or f"?{e['ts']}"] = {**e, "started": e["ts"], "stopped": None, "waiting": False}
+        elif e["kind"] == "worker_stop" and e.get("agent") in ws:
+            w = ws[e["agent"]]
+            w["stopped"], w["waiting"] = e["ts"], bool(e.get("waiting"))
+            w["transcript"] = e.get("transcript") or w.get("transcript", "")
+            if e.get("ms"):  # a foreground launch is logged when it returns
+                w["started"] = e["ts"] - e["ms"] / 1000
+    newest = next((w.get("session") for w in reversed(ws.values())), "")
+    for agent, w in ws.items():
+        path = w.get("transcript", "")
+        seen = mtime(path)
+        if w["stopped"] and not w["waiting"] and seen <= w["stopped"] + 5 and now - w["stopped"] > SHOWN:
+            w["state"] = "old"  # returned long ago: not read, not shown
+            continue
+        t = cache.setdefault(path, Transcript()).read(path) if seen else None
+        # A stop is not the end: a worker idles on a background run and wakes, and the coordinator can resume one.
+        state = "running" if not w["stopped"] or seen > w["stopped"] + 5 else "idle" if w["waiting"] else "returned"
+        if state == "running" and seen and now - seen > QUIET:
+            state = "quiet" if w.get("session") == newest else "lost"  # lost: its session is gone
+        if state == "lost" and now - seen > 24 * 3600:
+            state = "old"
+        named = re.findall(r"[A-Za-z0-9_-]+:[A-Za-z0-9_-]+", w.get("skills", ""))
+        w.update(state=state, seen=seen or None, t=t, agent=agent,
+                 view={"agent": agent, "role": w.get("role", ""), "model": w.get("model", ""), "task": w.get("task"),
+                       "goal": w.get("goal", ""), "reason": w.get("reason", ""), "evidence": w.get("evidence", ""),
+                       "skills": [{"name": s, "loaded": bool(t and s in t.skills)} for s in dict.fromkeys(named)],
+                       "skills_note": "" if named else w.get("skills", ""), "mcp": role_tools(w.get("role", "")),
+                       "budget": w.get("budget"), "tools": t.tools if t else None,
+                       "tokens": sum(t.usage.values()) if t else None, "last": t.last if t else None,
+                       "started": w["started"], "stopped": w["stopped"], "seen": seen or None, "state": state})
+    return ws
+
+
+def read_engine(events, ws, now):
+    runs = []
+    for e in [e for e in events if e["kind"] == "engine_start"][-40:]:
+        w = ws.get(e.get("agent")) or {}
+        res = w["t"].results.get(e.get("use")) if w.get("t") and not e.get("background") else None
+        if res:  # only a foreground run inside a worker has an end anyone can see
+            state, ended = ("failed" if res["error"] else "finished"), res["ts"]
+        else:
+            state, ended = ("background" if e.get("background") else
+                            "running" if w.get("state") in ("running", "quiet") else "unobserved"), None
+        runs.append({"ts": e["ts"], "agent": e.get("agent", ""), "role": e.get("role", ""), "task": w.get("task"),
+                     "command": e.get("command", ""), "state": state, "ended": ended})
+    return runs[::-1]
+
+
+def engine_count():
+    """Engine processes running now, counted as engine-cap.sh counts them. None when it cannot tell."""
+    name = os.environ.get("CLAUDE_PLUGIN_OPTION_ENGINE_PROCESS", "godot").lower()
+    if not name:
+        return None
+    try:
+        if os.name == "nt":
+            out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=15,
+                                 creationflags=subprocess.CREATE_NO_WINDOW).stdout
+            names = [line.split(",")[0].strip('"').lower() for line in out.splitlines()]
+            return sum(name in n and "_console" not in n for n in names)
+        return len(subprocess.run(["pgrep", "-i", name], capture_output=True, text=True, timeout=15).stdout.split())
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def read_metrics(events, ws, now):
+    """Flow over the last 24 hours. Only the event file has second-exact times, so these start when it does."""
+    queued, started, waits, cycles, reopened, closed = {}, {}, [], [], 0, 0
+    for e in events:
+        tid, ts, recent = e.get("id"), e["ts"], now - e["ts"] < 86400
+        if e["kind"] == "opened":
+            queued[tid] = ts
+        elif e["kind"] == "status":
+            if e.get("to") == "queued":
+                queued[tid] = ts
+                reopened += recent and e.get("was") == "done"
+            elif e.get("to") == "running":
+                if tid in queued and recent:
+                    waits.append(ts - queued[tid])
+                queued.pop(tid, None)
+                started[tid] = ts
+            elif e.get("to") == "done":
+                closed += recent
+                if tid in started and recent:
+                    cycles.append(ts - started[tid])
+                started.pop(tid, None)
+    day = [w for w in ws.values() if now - w["started"] < 86400]
+    models = {}
+    for w in day:
+        models[w.get("model") or "role default"] = models.get(w.get("model") or "role default", 0) + 1
+    spans = [w["stopped"] - w["started"] for w in day if w["stopped"] and not w["waiting"] and w["stopped"] > w["started"]]
+    med = lambda xs: round(statistics.median(xs)) if xs else None  # noqa: E731
+    return {"queue_wait": med(waits), "cycle": med(cycles), "worker_span": med(spans), "reopened": reopened,
+            "closed": closed, "launches": len(day), "models": models, "since": events[0]["ts"] if events else None,
+            "tokens": sum(w["view"]["tokens"] or 0 for w in day if "view" in w)}
+
+
+def state(d, cache=None, engine=None):
+    """The page's whole picture as one JSON-ready dict."""
+    cache = {} if cache is None else cache
+    now, project = time.time(), d.parent.parent
+    events = read_events(d)
+    ws = read_workers(events, cache, now)
+    shown = [w for w in ws.values() if w["state"] != "old"]
+    stale = False
+    try:
+        led = cache["ledger"] = read_ledger(d, {w["task"] for w in shown if isinstance(w.get("task"), int)})
+    except sqlite3.Error:  # a writer holds it, or it is mid-restore: keep the last picture and say so
+        led, stale = cache.get("ledger"), True
+    views = [w["view"] for w in shown][::-1]
+    if led:
+        live = {w["task"] for w in shown if w["state"] in ("running", "idle", "quiet")}
+        for t in led["running"]:
+            ev = t["evidence"]
+            t["handoff"] = bool(ev) and ((Path(ev) if os.path.isabs(ev) else project / ev) / "handoff.txt").is_file()
+            if t["id"] not in live and not any(v["task"] == t["id"] for v in views):
+                # running in the ledger with no launch on record (started by hand, or before the event file existed)
+                views.append({"role": t["owner"], "task": t["id"], "state": "untracked", "evidence": ev, "agent": "",
+                              "goal": "", "skills": [], "mcp": []})
+    cap = os.environ.get("CLAUDE_PLUGIN_OPTION_MAX_ENGINE_RUNS", "10").split(".")[0]
+    keep = ("ts", "kind", "id", "item", "sev", "row", "title", "was", "to", "owner", "role", "task", "n", "action",
+            "background", "waiting", "model")
+    return {
+        "now": now, "project": str(project), "name": project.name, "version": VERSION, "stale": stale,
+        "ledger": led, "has_sql": (d / "ledger.sql").is_file(), "saved": mtime(d / "ledger.sql") or None,
+        "workers": views, "engine": {"runs": read_engine(events, ws, now), "count": engine,
+                                     "cap": int(cap) if cap.isdigit() else 0,
+                                     "name": os.environ.get("CLAUDE_PLUGIN_OPTION_ENGINE_PROCESS", "godot")},
+        "activity": [{**{k: e[k] for k in keep if k in e}, "note": str(e.get("note", ""))[:160],
+                      "command": str(e.get("command", ""))[:120], "agent": str(e.get("agent", ""))}
+                     for e in events[-60:]][::-1],
+        "metrics": read_metrics(events, ws, now), "quiet": QUIET, "shown": SHOWN,
+        "limits": {k.lower(): getattr(ledger, k) for k in ("ROUNDS", "RULINGS", "REWRITES", "STUCK", "CAP")},
+    }
+
+
+class Hub:
+    """Holds the latest snapshot and wakes every open page when it changes."""
+
+    def __init__(self, d):
+        self.d, self.cache, self.engine = d, {}, None
+        self.cond, self.build = threading.Condition(), threading.Lock()
+        self.version, self.payload, self.clients, self.touched = 0, b"{}", 0, time.time()
+        self.stop = lambda: None
+
+    def rebuild(self):
+        with self.build:
+            try:
+                data = json.dumps(state(self.d, self.cache, self.engine))
+            except Exception as e:  # the page says what broke instead of going silent
+                data = json.dumps({"error": f"{type(e).__name__}: {e}", "now": time.time()})
+            with self.cond:
+                self.payload, self.version = data.encode("utf-8"), self.version + 1
+                self.cond.notify_all()
+
+    def signature(self):
+        paths = [self.d / "ledger.db", self.d / ledger.EVENTS, self.d / "ledger.sql", *(p for p in self.cache if p != "ledger")]
+        out = []
+        for p in paths:
+            try:
+                st = os.stat(p)
+                out.append((st.st_mtime_ns, st.st_size))
+            except OSError:
+                out.append(None)
+        return out, self.engine
+
+    def watch(self):
+        sig, built, counted = None, 0, 0
+        while True:
+            time.sleep(0.5)
+            now = time.time()
+            if self.clients and now - counted > 5:
+                self.engine, counted = engine_count(), now
+            new = self.signature()
+            if new != sig:
+                self.touched = now
+                time.sleep(0.15)  # one ledger command is several commits: let the burst finish
+            if self.clients and (new != sig or now - built > 30):  # every 30 s anyway: quiet and stale are about time
+                self.rebuild()
+                built = now
+            if self.clients:
+                self.touched = now
+            sig = new
+            if now - self.touched > IDLE_EXIT:
+                return self.stop()
+
+
+class Handler(BaseHTTPRequestHandler):
+    hub = None
+
+    def log_message(self, *args):
+        pass
+
+    def reply(self, code, kind, body):
+        self.send_response(code)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def local(self):
+        # A page on another site must not read the ledger through a rebound host name, or stop the server.
+        own = self.headers.get("Host", "").rsplit(":", 1)[0] in ("127.0.0.1", "localhost")
+        origin = self.headers.get("Origin")
+        if own and (not origin or re.fullmatch(r"http://(127\.0\.0\.1|localhost):\d+", origin)):
+            return True
+        self.reply(403, "text/plain", b"")
+        return False
+
+    def do_GET(self):
+        if not self.local():
+            return
+        path = self.path.split("?")[0]
+        if path == "/":
+            self.reply(200, "text/html; charset=utf-8", (HERE / "dashboard.html").read_bytes())
+        elif path == "/ping":
+            self.reply(200, "application/json", json.dumps({"dir": str(self.hub.d), "version": VERSION}).encode())
+        elif path == "/state":
+            self.hub.rebuild()
+            self.reply(200, "application/json", self.hub.payload)
+        elif path == "/events":
+            self.stream()
+        else:
+            self.reply(404, "text/plain", b"")
+
+    def do_POST(self):
+        if self.local() and self.path == "/quit":
+            self.reply(200, "text/plain", b"")
+            threading.Thread(target=self.hub.stop, daemon=True).start()
+
+    def stream(self):
+        hub = self.hub
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        hub.clients += 1
+        seen = 0
+        try:
+            hub.rebuild()
+            while True:
+                with hub.cond:
+                    if hub.version == seen:
+                        hub.cond.wait(15)
+                    version, data = hub.version, hub.payload
+                # The heartbeat lets the page tell a quiet studio from a dead server.
+                self.wfile.write(b"data: " + data + b"\n\n" if version != seen else b"event: hb\ndata: {}\n\n")
+                self.wfile.flush()
+                seen = version
+        except OSError:
+            pass
+        finally:
+            hub.clients -= 1
+
+
+def server(d):
+    hub = Hub(d)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), type("H", (Handler,), {"hub": hub}))
+    srv.daemon_threads = True
+    srv.hub, hub.stop = hub, srv.shutdown
+    threading.Thread(target=hub.watch, daemon=True).start()
+    return srv
+
+
+def serve(d):
+    srv = server(d)
+    port = str(srv.server_address[1])
+    ledger.write_atomic(d / PORT, port)
+    try:
+        srv.serve_forever()
+    finally:
+        try:
+            if (d / PORT).read_text(encoding="utf-8") == port:
+                (d / PORT).unlink()
+        except OSError:
+            pass
+
+
+def call(port, path, post=False):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(
+                f"http://127.0.0.1:{port}{path}", data=b"" if post else None), timeout=2) as r:
+            return json.loads(r.read() or b"{}")
+    except (OSError, ValueError):
+        return None
+
+
+def running(d):
+    """The port of this project's server, or None. A server left by an older plugin version is told to stop."""
+    try:
+        port = int((d / PORT).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    info = call(port, "/ping")
+    if not info or info.get("dir") != str(d):
+        return None
+    if info.get("version") != VERSION:
+        call(port, "/quit", post=True)
+        for _ in range(30):
+            if call(port, "/ping") is None:
+                break
+            time.sleep(0.1)
+        return None
+    return port
+
+
+def start(d, show):
+    port = running(d)
+    fresh = port is None
+    if fresh:
+        # Detached, with no inherited pipe and outside the project: the hook that calls this returns at
+        # once and the project folder stays free to move or delete.
+        # shortcut: two sessions starting in the same second can each spawn a server; the second wins the
+        # port file and the first stops after six idle hours.
+        args = [sys.executable, str(Path(__file__).resolve()), "serve", str(d)]
+        kw = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                  cwd=tempfile.gettempdir(), close_fds=True)
+        if os.name == "nt":
+            flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+            try:  # leave the job the calling session may be closed with
+                subprocess.Popen(args, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB, **kw)
+            except OSError:
+                subprocess.Popen(args, creationflags=flags, **kw)
+        else:
+            subprocess.Popen(args, start_new_session=True, **kw)
+        for _ in range(60):
+            time.sleep(0.1)
+            port = running(d)
+            if port:
+                break
+    if not port:
+        return
+    url = f"http://127.0.0.1:{port}/"
+    if fresh and show:
+        webbrowser.open(url)
+    print(f"game-studio: live dashboard at {url} (ledger, blockers, workers, engine runs; it updates by itself). "
+          + ("It was opened in the browser." if fresh and show else "Give the user this link if they ask how to watch the studio."))
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    cmd = argv[0] if argv else ""
+    if cmd == "serve" and len(argv) == 2:
+        serve(Path(argv[1]).resolve())
+    elif cmd == "start":
+        start(ledger.studio_dir().resolve(), "--open" in argv)
+    elif cmd == "state":
+        print(json.dumps(state(ledger.studio_dir().resolve()), indent=1))
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()

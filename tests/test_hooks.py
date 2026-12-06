@@ -12,7 +12,7 @@ BASH = shutil.which("bash")
 def run(script, stdin, **env):
     return subprocess.run(
         [BASH, str(ROOT / "scripts" / script)], input=stdin, capture_output=True, text=True,
-        env={**os.environ, **env},
+        env={**os.environ, "GAME_STUDIO_DASHBOARD": "off", **env},  # no test leaves a server behind
     ).stdout
 
 

@@ -7,6 +7,7 @@ A scope row is DONE only when it has tasks and every one is done or deferred by 
 so the percentage is counted here and never typed by hand.
 """
 import argparse
+import json
 import os
 import sqlite3
 import subprocess
@@ -55,6 +56,16 @@ REVIEWERS = ("visual-review",)  # their S2/S3 findings are nice to have: a revie
 FOLDED = "fixed and shown fixed: "
 DOWN = ("WITH RECURSIVE down(id) AS (SELECT id FROM tasks WHERE parent=?1 UNION SELECT t.id FROM tasks t"
         " JOIN down ON t.parent=down.id) ")  # every item that came out of the given task, however far
+EVENTS = "ledger.db.events"  # what happened and when, for the dashboard; the ledger itself keeps no history
+# Launchable tasks, best first. frees: open work that holds a row and waits, directly or through others, for this task.
+NEXT = ("WITH RECURSIVE dn(root,id) AS (SELECT needs, task FROM deps UNION SELECT dn.root, d.task FROM deps d"
+        f" JOIN dn ON d.needs=dn.id), frees(root,n) AS (SELECT dn.root, count(*) FROM dn JOIN tasks o ON o.id=dn.id"
+        f" WHERE o.{HOLDS} GROUP BY dn.root)"
+        " SELECT t.id, coalesce(t.row,'NO ROW'), 'P' || t.pri || coalesce(' frees ' || f.n, ''),"
+        " t.kind || ' ' || t.sev || CASE t.nice WHEN 1 THEN ' nice-to-have' ELSE '' END, t.title, t.note FROM tasks t"
+        f" LEFT JOIN frees f ON f.root=t.id WHERE t.status='queued' AND {WAITS} IS NULL"
+        " ORDER BY t.nice, (t.sev='S0') DESC, t.pri, coalesce(f.n, 0) DESC,"
+        f" (SELECT count(*) FROM tasks o WHERE o.row=t.row AND o.{HOLDS}), t.id LIMIT ?")
 BIG = 20 * 1024 * 1024  # untracked files above this are left out of a snapshot
 
 
@@ -103,6 +114,17 @@ def connect(d):
 
 def now():
     return time.strftime("%Y-%m-%d %H:%M")
+
+
+def emit(where, kind, **fields):
+    """Append one line to the dashboard's event file (ledger.db.events, ignored with ledger.db*).
+    where is the studio folder or an open ledger. Logging never fails a command or a hook."""
+    try:
+        d = where if isinstance(where, Path) else Path(where.execute("PRAGMA database_list").fetchone()[2]).parent
+        with open(d / EVENTS, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"ts": round(time.time(), 1), "kind": kind, **fields}) + "\n")
+    except (OSError, sqlite3.Error):
+        pass
 
 
 def write(con, sql, args=()):
@@ -233,6 +255,7 @@ def add_task(con, title, row, kind="task", sev="", evidence="", note="", status=
             write(con, "UPDATE tasks SET status=CASE status WHEN 'done' THEN 'queued' ELSE status END, updated=?,"
                   " note=trim(note || ' | ' || ?, ' |') WHERE id=?", (t, what, first))
             add_checks(con, first, [FOLDED + title, *checks])  # it cannot close again without this
+            emit(con, "folded", id=first, parent=parent, title=title, sev=sev)
             return (f"NOT a new item: task {parent} is already a follow-up of a follow-up (chain "
                     f"{' > '.join(map(str, reversed(ids)))}). Recorded on task {first}, which is open again: its "
                     "next worker finishes everything in its note in one go, starting from the root cause.")
@@ -247,6 +270,8 @@ def add_task(con, title, row, kind="task", sev="", evidence="", note="", status=
                 (row, title, kind, sev, status, evidence, note, t, t, 3 if nice else pri, parent, bool(nice))).lastrowid
     add_deps(con, tid, needs)
     add_checks(con, tid, checks)
+    if title != "imported as done":
+        emit(con, "opened", id=tid, item=kind, sev=sev, row=row, title=title, parent=parent, nice=bool(nice))
     seen = "".join(f"\n  open on this row: {i} {t}" for i, t in same) + (
         f"\nIf one fix would close both this and one of those, it is the same defect: dup {tid} --of ID." if same else "")
     if nice:
@@ -331,6 +356,7 @@ def dep_problems(con):
 
 def set_status(con, tid, status, note="", owner=None, evidence=None):
     need_task(con, tid)
+    was = con.execute("SELECT status FROM tasks WHERE id=?", (tid,)).fetchone()[0]
     sets, args = ["status=?", "updated=?"], [status, now()]
     for col, val in (("owner", owner), ("evidence", evidence)):
         if val:
@@ -340,9 +366,11 @@ def set_status(con, tid, status, note="", owner=None, evidence=None):
         sets.append("note=trim(note || ' | ' || ?, ' |')")
         args.append(note)
     write(con, f"UPDATE tasks SET {', '.join(sets)} WHERE id=?", (*args, tid))
+    emit(con, "status", id=tid, was=was, to=status, owner=owner or "", note=note)
 
 
-def status_line(con):
+def tally(con):
+    """The numbers of the status line (and of the dashboard)."""
     total = con.execute("SELECT count(*) FROM rows").fetchone()[0]
     done = con.execute(
         "SELECT count(*) FROM rows r WHERE EXISTS (SELECT 1 FROM tasks t WHERE t.row=r.key)"
@@ -362,16 +390,23 @@ def status_line(con):
         "SELECT (SELECT count(*) FROM tasks WHERE nice=0 AND created LIKE ?1 AND title<>'imported as done'),"
         f" (SELECT count(*) FROM tasks WHERE nice=0 AND updated LIKE ?1 AND status IN {CLOSED} AND"
         " title<>'imported as done')", (now()[:10] + "%",)).fetchone()
-    if not total:
+    return {"rows": total, "rows_done": done, "nice": nice, "waiting": waiting, "findings": findings, "loose": loose,
+            "opened": today[0], "closed": today[1], "held_opened": held[0], "held_closed": held[1],
+            **{st: n.get(st, 0) for st in ("queued", "running", "blocked", "deferred", "done")}}
+
+
+def status_line(con):
+    n = tally(con)
+    if not n["rows"]:
         return ("ledger: EMPTY, no scope rows yet. Migrate before any launch: import the scope rows "
                 "(row import), then add every open item as a task or finding on its row.")
-    pct = f"{100 * done / total:.1f}%"
-    return (f"ledger: {done}/{total} scope rows done ({pct}) | tasks: {n.get('queued', 0)} queued "
-            f"({waiting} waiting on another task), "
-            f"{n.get('running', 0)} running, {n.get('blocked', 0)} blocked on the user | open findings: "
-            f"{findings} ({loose} without a row) | deferred by the user: {n.get('deferred', 0)}"
-            f" | today: {today[0]} opened, {today[1]} closed (holding work: {held[0]} opened, {held[1]} closed)"
-            f" | nice to have: {nice}")
+    pct = f"{100 * n['rows_done'] / n['rows']:.1f}%"
+    return (f"ledger: {n['rows_done']}/{n['rows']} scope rows done ({pct}) | tasks: {n['queued']} queued "
+            f"({n['waiting']} waiting on another task), "
+            f"{n['running']} running, {n['blocked']} blocked on the user | open findings: "
+            f"{n['findings']} ({n['loose']} without a row) | deferred by the user: {n['deferred']}"
+            f" | today: {n['opened']} opened, {n['closed']} closed (holding work: {n['held_opened']} opened, "
+            f"{n['held_closed']} closed) | nice to have: {n['nice']}")
 
 
 def show(rows):
@@ -655,6 +690,7 @@ def main(argv=None):
                 write(con, "UPDATE checks SET state='replaced', note=?, updated=? WHERE task=? AND n=?",
                       (a.why, now(), a.id, n))
                 add_checks(con, a.id, a.args[1:])
+            emit(con, "check", id=a.id, n=n, action=a.action, note=a.note or a.why or "")
         total, open_ = checks_left(con, a.id)
         if a.action != "list":
             print(f"task {a.id}: {total} check(s), " + (f"not passed: {', '.join(open_)}" if open_ else "all passed"))
@@ -757,16 +793,7 @@ def main(argv=None):
              " owner, evidence, note FROM tasks t")
         show(con.execute(q + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY id", args).fetchall())
     elif a.cmd == "next":
-        show(con.execute(  # frees: open work that holds a row and waits, directly or through others, for this task
-            "WITH RECURSIVE dn(root,id) AS (SELECT needs, task FROM deps UNION SELECT dn.root, d.task FROM deps d"
-            f" JOIN dn ON d.needs=dn.id), frees(root,n) AS (SELECT dn.root, count(*) FROM dn JOIN tasks o ON o.id=dn.id"
-            f" WHERE o.{HOLDS} GROUP BY dn.root)"
-            " SELECT t.id, coalesce(t.row,'NO ROW'), 'P' || t.pri || coalesce(' frees ' || f.n, ''),"
-            " t.kind || ' ' || t.sev || CASE t.nice WHEN 1 THEN ' nice-to-have' ELSE '' END, t.title, t.note FROM tasks t"
-            f" LEFT JOIN frees f ON f.root=t.id WHERE t.status='queued' AND {WAITS} IS NULL"
-            " ORDER BY t.nice, (t.sev='S0') DESC, t.pri, coalesce(f.n, 0) DESC,"
-            f" (SELECT count(*) FROM tasks o WHERE o.row=t.row AND o.{HOLDS}), t.id LIMIT ?",
-            (a.n,)).fetchall())
+        show(con.execute(NEXT, (a.n,)).fetchall())
         for p in dep_problems(con):  # fix these first: they hide work from this list or let it out early
             print("broken dependency: " + p)
         for first, total, open_ in stuck(con):

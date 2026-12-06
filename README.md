@@ -307,8 +307,32 @@ over 20 MB are left out and listed). To move an existing scope table in, write o
 `key<TAB>title<TAB>DONE|OPEN` line per row and run `row import FILE`. Run `python
 scripts/ledger.py -h` for the commands.
 
+## Live dashboard
+
+`scripts/dashboard.py` serves one page on `127.0.0.1` that shows the studio as it runs and updates
+by itself: scope done per milestone, blockers (needs you, waiting on dependencies, not converging or
+stalled), each worker with its goal, the skills and MCP servers it asked for, its last tool call,
+tool calls against its budget and tokens, every engine run with the worker and task behind it,
+recently opened and closed items, what the ledger would launch next, and flow metrics.
+
+- The SessionStart hook starts it once per project, detached, and opens the browser the first time.
+  Set `GAME_STUDIO_DASHBOARD=off` to keep it from starting; `python scripts/dashboard.py start`
+  (from the project) starts it by hand and prints the link. It stops after six idle hours.
+- Ledger commands and the hooks append to `.claude/game-studio/ledger.db.events` (ignored by git with
+  `ledger.db*`); the server watches that file, the ledger and the running workers' transcripts and
+  pushes each change to the page. Delete the events file at any time: only history is lost.
+- Limits: history starts when 1.15.0 is installed; a background engine run's end and exit code are
+  not observable, so it is shown as "end not observed"; ledger times are to the minute.
+
 ## Changelog
 
+- **1.15.0** (live dashboard)
+  - `scripts/dashboard.py` and `dashboard.html`: a local page, pushed over server-sent events, with
+    the ledger, blockers, workers, engine runs, recent items and flow metrics. Started by the
+    SessionStart hook (`GAME_STUDIO_DASHBOARD=off` turns that off).
+  - `ledger.py` logs opened items, status changes and check results to `ledger.db.events`; the
+    gate logs worker launches, worker stops (new `SubagentStop` hook) and engine runs.
+  - `gate.sh` now also passes shell commands that name the engine or a launcher script to `gate.py`.
 - **1.14.0** (Lean models as regression referees; checks a worker can pass alone)
   - `proven-rules.md` names two purposes for a Lean model. The default, a regression referee, may
     follow today's code where the design doc is silent, and is done on four checks its own worker

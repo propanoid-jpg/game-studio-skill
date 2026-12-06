@@ -30,6 +30,8 @@ for c in python python3 py; do "$c" -c "" >/dev/null 2>&1 && { py=$c; break; }; 
 if [ -n "$py" ] && [ -d "$root/.claude/game-studio" ]; then
   echo "game-studio: LEDGER command = $py \"$here/ledger.py\" (run it from the project; put this line in every brief). Tasks, findings and scope rows live there, not in the queue doc; the percentage comes from its status line only."
   (cd "$root" && "$py" "$here/ledger.py" status 2>/dev/null)
+  # The live dashboard: started once per project, detached; GAME_STUDIO_DASHBOARD=off keeps it from starting.
+  [ "${GAME_STUDIO_DASHBOARD-}" = off ] || (cd "$root" && "$py" "$here/dashboard.py" start --open 2>/dev/null)
 fi
 "$here/git-due.sh" "$root"
 # After a compaction the session is long: suggest a fresh one at the next quiet point.
