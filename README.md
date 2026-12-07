@@ -239,6 +239,11 @@ Hooks are advisory and never block, except the delegation check when `enforce_de
   free slots and stay silent when nothing changed; adds a commit reminder when the tree has
   uncommitted work and the last local commit is over an hour old. Silent on typed prompts and outside studio projects. (A SubagentStop
   hook is deliberately not used: its context goes to the finishing worker.)
+- **Stop:** refuses, once per stop, to let the coordinator end a turn while worker slots are free
+  (`<max_workers>` in `project.md` minus the ledger's running tasks) and ledger tasks can launch,
+  and names the slots and the tasks. Silent in a session that launched no worker, while the ledger
+  is on `hold` (a pause, or the user said to start nothing), when `project.md` gives no cap, and
+  with `enforce_ledger` set to `warn`.
 - **SessionStart:** if the project has `.claude/game-studio/project.md` (or
   `.claude/skills/game-studio/project.md`) or the queue doc, adds a one-line reminder to read them,
   and warns when the queue doc or the instruction file passes 10 KB. Prints the
@@ -350,6 +355,16 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.19.0** (the coordinator fills its worker slots)
+  - A coordinator could launch three long runs and wait on them all night with a dozen slots free
+    and launchable tasks in the ledger: nothing woke it, and nothing stopped it going quiet. A new
+    Stop hook refuses to end such a turn and names the free slots and the tasks to launch.
+  - A task that must follow a running one is ordered with `dep ID --after`, not skipped,
+    so `next` moves on to work that can start.
+  - `next` orders tasks to run side by side: one per scope row first, rows with no running worker
+    before the ones it marks `row busy`. Nice-to-have stays last and S0 first.
+  - New ledger command `hold` (`hold --off`): launches are on hold, for a pause or when the user
+    says to start nothing. `status` shows it; `studio-pause` sets it and `studio-resume` lifts it.
 - **1.18.5** (workers: idle, lost and finished are told apart)
   - A worker that stopped while any other worker had a background run going was logged as waiting,
     so its finished run was never recorded and the estimates stopped learning. Only a background

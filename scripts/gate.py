@@ -136,6 +136,47 @@ def worker_finished(d, agent, role, transcript=""):
     estimate.at_stop(d, agent, role, start.get("model", ""), transcript or start.get("transcript", ""), start.get("est"))
 
 
+def free_slots(data, root):
+    """Stop, main session: refuse to end the turn while worker slots are free and ledger tasks can launch.
+    Refuses once per stop (stop_hook_active) and stays silent whenever it cannot tell."""
+    d = root / ".claude" / "game-studio"
+    if (data.get("stop_hook_active") or (d / ledger.HOLD).exists()
+            or os.environ.get("CLAUDE_PLUGIN_OPTION_ENFORCE_LEDGER", "block").lower() == "warn"):
+        return
+    cap = None
+    for name in (d / "project.md", root / ".claude" / "skills" / "game-studio" / "project.md"):
+        try:  # "(`<max_workers>`, user 2026-11-20): at most 16 at once"; the unfilled template has no number here
+            cap = re.search(r"<max_workers>`?[^)\n]*\)\s*:?\s*(?:at most\s+)?(\d+)", name.read_text(encoding="utf-8"))
+        except OSError:
+            continue
+        break
+    if not cap:
+        return
+    session = str(data.get("session_id") or "")
+    try:  # shortcut: only a session that has launched a worker is checked, so a restarted coordinator
+        # that goes quiet before its first launch is not; upgrade if Stop input proves to name the agent.
+        mine = session and f'"session": "{session}"' in (d / ledger.EVENTS).read_text(encoding="utf-8")
+    except OSError:
+        return
+    con = open_ledger(root) if mine else None
+    if not con:
+        return
+    # Running tasks stand for running workers: a stale one only makes the check quieter.
+    free = int(cap.group(1)) - con.execute("SELECT count(*) FROM tasks WHERE status='running'").fetchone()[0]
+    if free <= 0:
+        return
+    ids = [str(r[0]) for r in ledger.launchable(con, free)]
+    if ids:
+        print(json.dumps({"decision": "block", "reason":
+              f"game-studio: {free} of {cap.group(1)} worker slots are free (cap minus the ledger's running tasks; "
+              f"never pass the cap) and {len(ids)} task(s) can launch now: {', '.join(ids)} (next {free}). Launch "
+              "them in this turn, after the load and disk check. A task that must follow a running one (same "
+              "files) is ordered, not skipped: dep ID --after <running task>; next then offers what can start, "
+              "nice-to-have work included. If none can start right now (engine cap, machine load), say which "
+              "limit holds each and stop. Running workers are no reason to wait with slots free. hold is for a "
+              "pause or the user's word only."}))
+
+
 def engine_run(command):
     """True when a segment of the command runs the engine or one of the project's launcher scripts
     (the same two options engine-cap.sh reads). `git add godot/` names the engine but does not run it."""
@@ -361,6 +402,9 @@ def main():
         return
     event = data.get("hook_event_name") or "PreToolUse"
     tool, tool_input = data.get("tool_name", ""), data.get("tool_input") or {}
+    if event == "Stop":
+        free_slots(data, root)
+        return
     if event == "SubagentStop":
         if str(data.get("agent_type", "")).startswith("game-studio:"):
             # A worker that stops with a background run of its own still going is idle, not finished: it wakes on

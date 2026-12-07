@@ -95,7 +95,7 @@ the signal to delegate.
    `coordinator-helper`, which have no Skill tool). Pick the role and model tier (`haiku`, `sonnet`, `opus`; `fable` for foundational `designer` work and the hardest chunks, per
    the skill's "Model choice"), and name models by their Claude names everywhere.
 4. **Launch:** start the role agents in parallel within the caps (check load and free disk first); refill freed
-   exclusive-tool slots first. `next` prints an estimate beside each task (`~12 min (up to 30)`), learned from this project's own finished runs. Launch in the order `next` gives: once the estimates have proved themselves it already puts first, among tasks of equal severity and priority, the ones that free the most waiting work per minute. When a line carries `BUDGET N`, write that number in the brief instead of 80. A notice under the list means the estimates are not yet reliable: read them as a hint, and the order and the budget of 80 are the fixed ones. Never run a setup step for this; it learns by itself.
+   exclusive-tool slots first. `next` prints an estimate beside each task (`~12 min (up to 30)`), learned from this project's own finished runs. Launch in the order `next` gives: once the estimates have proved themselves it already puts first, among tasks of equal severity and priority, the ones that free the most waiting work per minute. When a line carries `BUDGET N`, write that number in the brief instead of 80. A notice under the list means the estimates are not yet reliable: read them as a hint, and the order and the budget of 80 are the fixed ones. Never run a setup step for this; it learns by itself. `next` also spreads the list over scope rows, because tasks of one row tend to touch the same files: one task per row first, rows with no running worker before the ones marked `row busy`, then the seconds. Fill the slots from the top; a `row busy` task still launches when it does not touch the running worker's files.
    Take tasks from `next` (only tasks with nothing open to wait for: S0 first, then
    priority, then the rows closest to done). `next` ends with a `broken dependency:` line for every
    dependency that is wrong (it waits for a task that is gone, blocked on the user or deferred, or it
@@ -163,8 +163,14 @@ the signal to delegate.
    start.
 9. **Fill every free slot**, on every worker return and every user message: compare running
    workers with the caps and launch all independent tasks from `next`, after the load and disk check. Never end a turn with free
-   slots and unblocked work in the ledger, unless the studio is paused or the user said to hold
-   launches or not to start work.
+   slots and unblocked work in the ledger: a hook refuses the stop once and names the free slots and
+   the tasks. Long runs are no reason to wait; the slots beside them are for other work. A task that
+   must follow a running one (same files) is ordered, not skipped: `dep ID --after <running task>`
+   (it then waits until that task is done), and `next` offers what can start, nice-to-have work
+   included. When only the engine cap or machine load holds the rest, say which limit holds each
+   task and stop. Only when the studio is paused or the user said to hold launches or not to start
+   work, run the ledger `hold` (the check stays silent; `status` shows it) and `hold --off` when work
+   resumes.
 10. **Watch for stalls** at the same moments: a running worker with no new output in its evidence
     folder for `<stall_minutes>` (project.md; 30 if unset) is stalled. Stop it and relaunch a fresh
     worker from its checkpoint, before the user notices. Restart a hung tool or server through a

@@ -141,7 +141,7 @@ def read_ledger(d, want=()):
             "blocked": tasks(con, "status='blocked' AND nice=0", tail="ORDER BY updated, id"),
             "waiting": waiting, "running": running,
             "dep_problems": ledger.dep_problems(con), "stuck": stuck, "rewritten": rewritten, "ruled": ruled,
-            "next": [dict(zip(("id", "row", "tag", "kind", "title"), r)) for r in con.execute(ledger.NEXT, (8,))],
+            "next": [dict(zip(("id", "row", "tag", "kind", "title"), r)) for r in ledger.launchable(con, 8)],
             "opened": tasks(con, "title<>'imported as done'", tail="ORDER BY created DESC, id DESC LIMIT 12"),
             "closed": tasks(con, f"status IN {closed} AND title<>'imported as done'",
                             tail="ORDER BY updated DESC, id DESC LIMIT 12"),

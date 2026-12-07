@@ -84,6 +84,21 @@ class LedgerTests(unittest.TestCase):
         (self.studio / "ledger.db").write_bytes(b"")  # an empty database does not hide the copy
         self.assertIn("1/3 scope rows done", self.run_ledger("status"))
 
+    def test_next_spreads_over_scope_rows(self):
+        for key in ("1", "2", "3"):
+            self.run_ledger("row", "add", key, "Row " + key)
+        self.run_ledger("add", "a", "--row", "1", "--pri", "1")  # 1
+        self.run_ledger("add", "b", "--row", "1", "--pri", "1")  # 2: second of row 1
+        self.run_ledger("add", "c", "--row", "2")                # 3
+        self.run_ledger("add", "d", "--row", "3")                # 4: its row has a running worker
+        self.run_ledger("add", "e", "--row", "3")                # 5
+        self.run_ledger("start", "5", "--owner", "qa", "--evidence", "ev/e")
+        lines = self.run_ledger("next").splitlines()
+        self.assertEqual([line.split(" | ")[0] for line in lines], ["1", "3", "2", "4"])  # one per free row first
+        self.assertIn("row busy", lines[3])
+        self.assertEqual(self.run_ledger("next", "2").split()[0], "1")  # the cut comes after the spread
+        self.assertIn("3 | 2 |", self.run_ledger("next", "2"))
+
     def test_next_follows_dependencies_then_priority(self):
         self.run_ledger("row", "add", "1", "Row")
         self.run_ledger("add", "wire it in", "--row", "1")                          # 1, P2

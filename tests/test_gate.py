@@ -183,6 +183,36 @@ class GateTests(unittest.TestCase):
             self.assertIn("3000x1700", self.gate("Read", {"file_path": name}).get("permissionDecisionReason", ""), name)
         self.assertEqual(self.gate("Read", {"file_path": "docs/none.md"}), {})
 
+    def test_a_turn_cannot_end_with_free_slots_and_launchable_tasks(self):
+        def stop(session="s1", **extra):
+            data = {"hook_event_name": "Stop", "session_id": session, "cwd": self.project, **extra}
+            out = subprocess.run([sys.executable, str(SCRIPTS / "gate.py")], input=json.dumps(data), capture_output=True,
+                                 text=True, env={**os.environ, "CLAUDE_PROJECT_DIR": self.project}).stdout
+            return json.loads(out).get("reason", "") if out else ""
+        studio = Path(self.project, ".claude", "game-studio")
+        (studio / "project.md").write_text("- Workers (`<max_workers>`, user 2026-11-20): at most 3 at once\n", encoding="utf-8")
+        self.ledger("row", "add", "1", "Row")
+        for title in ("a", "b", "c"):
+            self.ledger("add", title, "--row", "1")
+        self.assertEqual(stop(), "")  # a session that launched no worker is not a coordinator at work
+        self.launch("feature-dev", "LEDGER: task 1\nEvidence folder: ev/a", event="PostToolUse", session_id="s1",
+                    tool_response={"agentId": "a1"})
+        reason = stop()
+        self.assertIn("2 of 3 worker slots are free", reason)
+        self.assertIn("2 task(s) can launch now: 2, 3", reason)
+        self.assertEqual(stop("other"), "")
+        self.assertEqual(stop(stop_hook_active=True), "")  # refuses once, never loops
+        self.ledger("hold")
+        self.assertEqual(stop(), "")
+        self.assertIn("LAUNCHES ON HOLD", self.ledger("status"))
+        self.ledger("hold", "--off")
+        self.ledger("dep", "2", "--after", "1")
+        self.ledger("dep", "3", "--after", "1")
+        self.assertEqual(stop(), "")  # what waits on a running worker is no reason to stay
+        (studio / "project.md").write_text("- Max workers (`<max_workers>`): <e.g. 8; below the limit>\n", encoding="utf-8")
+        self.ledger("add", "d", "--row", "1")
+        self.assertEqual(stop(), "")  # no cap in project.md: silent
+
 
 if __name__ == "__main__":
     unittest.main()

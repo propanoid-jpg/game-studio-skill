@@ -185,6 +185,7 @@ corpus integration, or `model: "gpt-6-luna"` for an exact named-test run. Claude
   looks things up goes to a worker, however small. Management questions (priorities, status,
   decisions, plans, reviews) are answered directly. When unsure, delegate.
 - **Estimates.** `next` prints an estimate beside each task (`~12 min (up to 30)`), learned from this project's own finished runs. Launch in the order `next` gives: once the estimates have proved themselves it already puts first, among tasks of equal severity and priority, the ones that free the most waiting work per minute. When a line carries `BUDGET N`, write that number in the brief instead of 80. A notice under the list means the estimates are not yet reliable: read them as a hint, and the order and the budget of 80 are the fixed ones. Never run a setup step for this; it learns by itself.
+- **Spread.** `next` also spreads the list over scope rows, because tasks of one row tend to touch the same files: one task per row first, rows with no running worker before the ones marked `row busy`, then the seconds. Fill the slots from the top; a `row busy` task still launches when it does not touch the running worker's files.
 - **Fresh worker per chunk**, with a self-contained brief sized for about 80 tool calls (or the `BUDGET N` that `next` prints) (a worker's
   cost grows with calls times context; never below about 50, each fresh worker pays to orient). Name
   start points (files, functions, line anchors) so the worker does not spend its first calls searching. Workers have no access to the
@@ -254,7 +255,7 @@ corpus integration, or `model: "gpt-6-luna"` for an exact named-test run. Claude
    launched (after checking there is no unsaved work). Never close what you did not start. Confirm
    the worker pruned its evidence folder to the disk budget.
 6. **Fill every free slot now**, not just one: launch all ledger tasks (`next`) that do not depend on a
-   running worker, up to the caps (not while paused or when the user said to hold launches). Refill a freed exclusive-tool slot first. A task waiting for
+   running worker, up to the caps (not while paused or when the user said to hold launches: run the ledger `hold` then, and `hold --off` after; without it a hook refuses to end a turn with free slots and launchable tasks). A task that must follow a running one (same files) gets `dep ID --after <running task>`, never a silent skip; `hold` is for a pause or the user's word only. Refill a freed exclusive-tool slot first. A task waiting for
    a busy tool or slot never holds back the other launches.
 
 ### Quality without the user
@@ -315,6 +316,7 @@ queue: what is open, what runs, who owns it, where the evidence is.
 | `defer ID --user "WORDS, DATE"` | removed from this scope, on the user's own words only |
 | `status` | the one progress line; quote it, never count by hand |
 | `audit EVIDENCE_DIR` | where the ledger and the evidence folders disagree: finished work still marked running, handoffs with no task |
+| `hold`, `hold --off` | launches on hold (a pause, or the user said to start nothing) and lifted; `status` shows it |
 | `snapshot` | write the text copy `ledger.sql` and commit the whole tree locally; never pushes |
 
 - Order is data, not memory: give every task its priority, and record "B needs A" as a

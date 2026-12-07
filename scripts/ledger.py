@@ -57,6 +57,7 @@ FOLDED = "fixed and shown fixed: "
 DOWN = ("WITH RECURSIVE down(id) AS (SELECT id FROM tasks WHERE parent=?1 UNION SELECT t.id FROM tasks t"
         " JOIN down ON t.parent=down.id) ")  # every item that came out of the given task, however far
 EVENTS = "ledger.db.events"  # what happened and when, for the dashboard; the ledger itself keeps no history
+HOLD = "ledger.db.hold"  # present while launches are on hold (a pause): the free-slot check stays silent
 # Launchable tasks, best first. frees: open work that holds a row and waits, directly or through others, for this task.
 NEXT = ("WITH RECURSIVE dn(root,id) AS (SELECT needs, task FROM deps UNION SELECT dn.root, d.task FROM deps d"
         f" JOIN dn ON d.needs=dn.id), frees(root,n) AS (SELECT dn.root, count(*) FROM dn JOIN tasks o ON o.id=dn.id"
@@ -458,6 +459,24 @@ def status_line(con):
             f"{n['held_closed']} closed) | nice to have: {n['nice']}")
 
 
+def spread(con, rows):
+    """NEXT rows reordered to run side by side: tasks of one scope row tend to touch the same files, so
+    the list takes one task per row first, rows with no running worker before busy ones, then seconds.
+    Nice-to-have stays last and S0 first; inside a turn the order given is kept."""
+    busy = dict(con.execute("SELECT row, count(*) FROM tasks WHERE status='running' AND row IS NOT NULL GROUP BY row"))
+    seen, keyed = {}, []
+    for i, r in enumerate(rows):
+        turn = busy.get(r[1], 0) + seen.get(r[1], 0) if r[1] != "NO ROW" else 0
+        seen[r[1]] = seen.get(r[1], 0) + 1
+        tag = r[2] + (" row busy" if busy.get(r[1]) and "row busy" not in r[2] else "")
+        keyed.append((("nice-to-have" in r[3], " S0" not in r[3], turn, i), (r[0], r[1], tag, *r[3:])))
+    return [r for _, r in sorted(keyed)]
+
+
+def launchable(con, n):
+    return spread(con, con.execute(NEXT, (-1,)).fetchall())[:n]
+
+
 def show(rows):
     for r in rows:
         print(" | ".join("" if v is None else str(v) for v in r))
@@ -551,6 +570,9 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("init", help="create the database")
     sub.add_parser("status", help="one line: rows done, percentage, task counts")
+    s = sub.add_parser("hold", help="launches are on hold (a pause, or the user said to start nothing): the free-slot "
+                                    "check stays silent until hold --off")
+    s.add_argument("--off", action="store_true", help="lift the hold")
     # Workers run `finding` only; every other command is the coordinator's.
     sub.add_parser("dump", help="write the tracked text copy ledger.sql")
     s = sub.add_parser("audit", help="list where the ledger and the evidence folders disagree")
@@ -655,7 +677,14 @@ def main(argv=None):
     if a.cmd == "init":
         print(f"ledger: ready at {d / 'ledger.db'}")
     elif a.cmd == "status":
-        print(status_line(con))
+        print(status_line(con) + (" | LAUNCHES ON HOLD (hold --off lifts it)" if (d / HOLD).exists() else ""))
+    elif a.cmd == "hold":
+        if a.off:
+            (d / HOLD).unlink(missing_ok=True)
+        else:
+            (d / HOLD).write_text(now() + "\n", encoding="utf-8")
+        print("ledger: launches " + ("resume; fill the free slots from next" if a.off else
+                                     "on hold; nothing new starts until hold --off"))
     elif a.cmd == "dump":
         dump(con, d)
         print(f"ledger: wrote {d / 'ledger.sql'}")
@@ -861,14 +890,14 @@ def main(argv=None):
              " owner, evidence, note FROM tasks t")
         show(con.execute(q + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY id", args).fetchall())
     elif a.cmd == "next":
-        rows, notice = con.execute(NEXT, (a.n,)).fetchall(), None
+        rows, notice = launchable(con, a.n), None
         try:
             if os.environ.get("GAME_STUDIO_ESTIMATES") == "off":
                 raise LookupError  # estimates are an extra: the list is printed without them if anything about them fails
             rows, notice = with_estimates(Path(con.execute("PRAGMA database_list").fetchone()[2]).parent, rows)
         except Exception:
             pass
-        show(rows)
+        show(spread(con, rows))  # again: the estimates reorder inside a priority
         if notice:
             print(notice)
         for p in dep_problems(con):  # fix these first: they hide work from this list or let it out early
