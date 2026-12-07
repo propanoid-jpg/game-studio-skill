@@ -165,14 +165,15 @@ def free_slots(data, root):
     free = int(cap.group(1)) - con.execute("SELECT count(*) FROM tasks WHERE status='running'").fetchone()[0]
     if free <= 0:
         return
-    ids = [str(r[0]) for r in ledger.launchable(con, free)]
+    rows = ledger.launchable(con, free)  # real work sorts first, and a nice-to-have launch is refused beside it
+    ids = [str(r[0]) for r in [r for r in rows if "nice-to-have" not in r[3]] or rows]
     if ids:
         print(json.dumps({"decision": "block", "reason":
               f"game-studio: {free} of {cap.group(1)} worker slots are free (cap minus the ledger's running tasks; "
               f"never pass the cap) and {len(ids)} task(s) can launch now: {', '.join(ids)} (next {free}). Launch "
               "them in this turn, after the load and disk check. A task that must follow a running one (same "
-              "files) is ordered, not skipped: dep ID --after <running task>; next then offers what can start, "
-              "nice-to-have work included. If none can start right now (engine cap, machine load), say which "
+              "files) is ordered, not skipped: dep ID --after <running task>. Nice-to-have work opens once "
+              "these are launched or ordered. If none can start right now (engine cap, machine load), say which "
               "limit holds each and stop. Running workers are no reason to wait with slots free. hold is for a "
               "pause or the user's word only."}))
 

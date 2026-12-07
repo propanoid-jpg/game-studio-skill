@@ -200,6 +200,9 @@ class GateTests(unittest.TestCase):
         reason = stop()
         self.assertIn("2 of 3 worker slots are free", reason)
         self.assertIn("2 task(s) can launch now: 2, 3", reason)
+        self.ledger("finding", "polish", "--from", "none", "--row", "1", "--sev", "S3")
+        self.ledger("nice", "4", "--cleanup")
+        self.assertIn("launch now: 2, 3 (", stop())  # nice-to-have is not offered beside real work
         self.assertEqual(stop("other"), "")
         self.assertEqual(stop(stop_hook_active=True), "")  # refuses once, never loops
         self.ledger("hold")
@@ -208,6 +211,8 @@ class GateTests(unittest.TestCase):
         self.ledger("hold", "--off")
         self.ledger("dep", "2", "--after", "1")
         self.ledger("dep", "3", "--after", "1")
+        self.assertIn("launch now: 4 (", stop())  # with the real work ordered, nice-to-have fills the slots
+        self.ledger("dep", "4", "--after", "1")
         self.assertEqual(stop(), "")  # what waits on a running worker is no reason to stay
         (studio / "project.md").write_text("- Max workers (`<max_workers>`): <e.g. 8; below the limit>\n", encoding="utf-8")
         self.ledger("add", "d", "--row", "1")
