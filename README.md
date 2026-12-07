@@ -350,6 +350,13 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.18.5** (workers: idle, lost and finished are told apart)
+  - A worker that stopped while any other worker had a background run going was logged as waiting,
+    so its finished run was never recorded and the estimates stopped learning. Only a background
+    run of its own, read from its transcript, keeps a worker waiting now.
+  - A worker idle on a background run stays idle for as long as the run takes, not 30 minutes.
+  - A lost worker leaves the page once its task is requeued, closed or launched again. A worker
+    that handed back is returned, even if its transcript is touched later.
 - **1.18.4** (likely done: from the size of the work, not only the pace)
   - The "Likely done" tile works from the first session: with no history it gives the open work in
     worker hours, from the shipped typical values per role. After 3 working days it gives a date.

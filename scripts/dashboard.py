@@ -282,12 +282,14 @@ def read_workers(events, cache, now):
             continue
         t = cache.setdefault(path, Transcript()).read(path) if seen else None
         # A stop is not the end: a worker idles on a background run and wakes, and the coordinator can resume one.
-        state = "running" if not w["stopped"] or seen > w["stopped"] + 5 else "idle" if w["waiting"] else "returned"
-        if state == "idle" and (now - w["stopped"] > QUIET or (t and t.handed)):
-            state = "returned"  # no background run keeps a worker waiting this long: it is not coming back
+        # A handback is the end, whatever touches the file afterwards.
+        state = ("returned" if w["stopped"] and t and t.handed else
+                 "running" if not w["stopped"] or seen > w["stopped"] + 5 else "idle" if w["waiting"] else "returned")
         if state == "running" and seen and now - seen > QUIET:
             state = "quiet" if w.get("session") == newest else "lost"  # lost: its session is gone
-        if state == "lost" and now - seen > 24 * 3600:
+        if state == "idle" and w.get("session") != newest:
+            state = "lost"  # a background run lasts hours, but it does not outlive its session
+        if state in ("lost", "idle") and now - (seen or w["stopped"]) > 24 * 3600:
             state = "old"
         named = re.findall(r"[A-Za-z0-9_-]+:[A-Za-z0-9_-]+", w.get("skills", ""))
         w.update(state=state, seen=seen or None, t=t, agent=agent,
@@ -610,12 +612,17 @@ def state(d, cache=None, engine=None):
     now, project = time.time(), d.parent.parent
     events = read_events(d)
     ws = read_workers(events, cache, now)
-    shown = [w for w in ws.values() if w["state"] != "old"]
     stale = False
     try:
-        led = cache["ledger"] = read_ledger(d, {w["task"] for w in shown if isinstance(w.get("task"), int)})
+        led = cache["ledger"] = read_ledger(d, {w["task"] for w in ws.values() if w["state"] != "old" and isinstance(w.get("task"), int)})
     except sqlite3.Error:  # a writer holds it, or it is mid-restore: keep the last picture and say so
         led, stale = cache.get("ledger"), True
+    if led:
+        running, latest = {t["id"] for t in led["running"]}, {w.get("task"): a for a, w in ws.items()}
+        for a, w in ws.items():
+            if w["state"] == "lost" and (w.get("task") not in running or latest[w.get("task")] != a):
+                w["state"] = "old"  # its task was requeued, closed or launched again: nothing is left to do about it
+    shown = [w for w in ws.values() if w["state"] != "old"]
     views = [w["view"] for w in shown][::-1]
     if led:
         live = {w["task"] for w in shown if w["state"] in ("running", "idle", "quiet")}

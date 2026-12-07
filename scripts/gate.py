@@ -111,6 +111,17 @@ def worker_started(data, role, prompt, root):
         worker_finished(d, agent, role)
 
 
+def own_run_open(transcript):
+    """Whether the worker started a background run that has not exited and that it has not handed back past."""
+    try:
+        text = Path(transcript).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return True  # no transcript to read: the session's list is all there is
+    exited, handed = set(re.findall(r"<task-id>(\w+)</task-id>", text)), text.rfind('"SubagentHandback"')
+    return any(m.group(1) not in exited and m.start() > handed
+               for m in re.finditer(r"running in background with ID: (\w+)", text))
+
+
 def worker_finished(d, agent, role, transcript=""):
     """The run's real outcome goes beside the estimate made at its launch: that pair is what the studio learns from."""
     import estimate
@@ -352,12 +363,13 @@ def main():
     tool, tool_input = data.get("tool_name", ""), data.get("tool_input") or {}
     if event == "SubagentStop":
         if str(data.get("agent_type", "")).startswith("game-studio:"):
-            # A worker that stops with a background run still going is idle, not finished: it wakes on the exit.
-            # The list holds the whole session's background work, the other workers included: a worker has no
-            # Agent tool, so only an entry that is not a subagent can be a run of its own.
+            # A worker that stops with a background run of its own still going is idle, not finished: it wakes on
+            # the exit. The list holds the whole session's background work, the other workers' runs included, so
+            # it only says that something runs; whether a run is this worker's own is read from its transcript.
             tasks = data.get("background_tasks")
             waiting = any(isinstance(t, dict) and t.get("type") != "subagent"
                           for t in (tasks if isinstance(tasks, list) else []))
+            waiting = waiting and own_run_open(str(data.get("agent_transcript_path") or ""))
             ledger.emit(root / ".claude" / "game-studio", "worker_stop", agent=str(data.get("agent_id") or ""),
                         role=str(data["agent_type"]).split(":", 1)[1], waiting=waiting,
                         transcript=str(data.get("agent_transcript_path") or ""))

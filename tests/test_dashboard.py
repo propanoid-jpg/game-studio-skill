@@ -56,6 +56,30 @@ class DashboardTests(unittest.TestCase):
                   tool_input={"subagent_type": "game-studio:ui-dev", "prompt": brief},
                   tool_response={"status": status, "agentId": agent, "resolvedModel": "claude-sonnet-5-5"})
 
+    def test_only_a_run_of_its_own_keeps_a_worker_idle_and_a_dealt_with_loss_is_dropped(self):
+        self.launch()
+        t = self.project / "s" / "subagents" / "agent-a1.jsonl"
+        t.parent.mkdir(parents=True)
+        stop = dict(hook_event_name="SubagentStop", agent_id="a1", agent_type="game-studio:ui-dev", agent_transcript_path=str(t),
+                    background_tasks=[{"id": "other", "type": "shell"}])
+        worker = lambda: self.state()["workers"][0]["state"]
+        t.write_text("{}\n", encoding="utf-8")
+        self.gate(**stop)  # another worker's run is in the session's list, none of its own
+        self.assertFalse(self.events("worker_stop")[-1]["waiting"])
+        t.write_text('{"x": "Command running in background with ID: b1"}\n', encoding="utf-8")
+        self.gate(**stop)
+        self.assertTrue(self.events("worker_stop")[-1]["waiting"])
+        log = self.dir / ledger.EVENTS
+        log.write_text("".join(json.dumps({**e, "ts": e["ts"] - 7200}) + "\n" for e in self.events()), encoding="utf-8")  # two hours ago
+        os.utime(t, (time.time() - 7200, time.time() - 7200))
+        self.assertEqual(worker(), "idle")  # a run lasts hours
+        self.launch("a2")  # a newer session: the idle worker's session is gone, and its task is not running
+        log.write_text(log.read_text(encoding="utf-8").replace('"session": "s"', '"session": "old"', 1), encoding="utf-8")
+        self.assertEqual([w["agent"] for w in self.state()["workers"]], ["a2"])
+        t.write_text(t.read_text(encoding="utf-8") + '{"x": "<task-id>b1</task-id>"}\n', encoding="utf-8")
+        self.gate(**stop)  # the run exited
+        self.assertFalse(self.events("worker_stop")[-1]["waiting"])
+
     def test_ledger_commands_are_logged_and_logging_never_fails_a_command(self):
         self.ledger("start", "1", "--owner", "ui-dev")
         self.ledger("check", "pass", "1", "1", "--evidence", "log.txt")
