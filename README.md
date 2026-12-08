@@ -363,6 +363,12 @@ recently opened and closed items, what the ledger would launch next, and flow me
     so `next` moves on to work that can start.
   - `next` orders tasks to run side by side: one per scope row first, rows with no running worker
     before the ones it marks `row busy`. Nice-to-have stays last and S0 first.
+  - 1.19.2: the coordinator emptied `next` by making tasks wait for running ones (48 queued, none
+    launchable, 3 workers). `dep --after` a running task now needs `--why` (the shared file or the
+    needed result), and the Stop hook lists every such wait that has no reason on record.
+  - 1.19.2: `next` is ordered by blockers first (the task that frees the most waiting work, nice-to-have
+    or not; such a task may launch beside real work), then side by side over scope rows, then priority,
+    severity, shortest estimated run, the row closest to done, the oldest.
   - 1.19.1: a question dialog froze a night run for an hour with four workers out. The dialog is now
     refused while any ledger task is running or can launch; the coordinator writes the question in
     its reply (`NEEDS YOU:`) and keeps working.

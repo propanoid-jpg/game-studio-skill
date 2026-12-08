@@ -20,11 +20,11 @@ class GateTests(unittest.TestCase):
         Path(self.project, "docs").mkdir()
         self.addCleanup(shutil.rmtree, self.project, ignore_errors=True)
 
-    def ledger(self, *args):
+    def ledger(self, *args, ok=True):
         r = subprocess.run([sys.executable, str(SCRIPTS / "ledger.py"), *args], cwd=self.project,
                            capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        return r.stdout
+        self.assertEqual(r.returncode == 0, ok, r.stderr)
+        return r.stdout + r.stderr
 
     def gate(self, tool, tool_input, event="PreToolUse", **extra):
         data = {"hook_event_name": event, "tool_name": tool, "tool_input": tool_input, "cwd": self.project, **extra}
@@ -215,10 +215,18 @@ class GateTests(unittest.TestCase):
         self.assertEqual(stop(), "")
         self.assertIn("LAUNCHES ON HOLD", self.ledger("status"))
         self.ledger("hold", "--off")
-        self.ledger("dep", "2", "--after", "1")
-        self.ledger("dep", "3", "--after", "1")
+        self.assertIn("needs the reason", self.ledger("dep", "2", "--after", "1", ok=False))
+        self.ledger("dep", "2", "--after", "1", "--why", "both edit bot.gd")
+        self.ledger("dep", "3", "--after", "1", "--why", "both edit bot.gd")
         self.assertIn("launch now: 4 (", stop())  # with the real work ordered, nice-to-have fills the slots
-        self.ledger("dep", "4", "--after", "1")
+        self.ledger("dep", "4", "--after", "1", "--why", "both edit bot.gd")
+        import sqlite3
+        con = sqlite3.connect(studio / "ledger.db")  # a wait written before 1.19.2 carries no reason
+        con.execute("UPDATE tasks SET note='' WHERE id=4")
+        con.commit()
+        con.close()
+        self.assertIn("behind 1: 4", stop())
+        self.ledger("dep", "4", "--after", "1", "--why", "both edit bot.gd")
         self.assertEqual(stop(), "")  # what waits on a running worker is no reason to stay
         (studio / "project.md").write_text("- Max workers (`<max_workers>`): <e.g. 8; below the limit>\n", encoding="utf-8")
         self.ledger("add", "d", "--row", "1")

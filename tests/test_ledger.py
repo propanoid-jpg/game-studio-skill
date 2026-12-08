@@ -99,6 +99,18 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(self.run_ledger("next", "2").split()[0], "1")  # the cut comes after the spread
         self.assertIn("3 | 2 |", self.run_ledger("next", "2"))
 
+    def test_next_puts_a_blocker_first_even_when_it_is_nice_to_have(self):
+        self.run_ledger("row", "add", "1", "Row")
+        self.run_ledger("row", "add", "2", "Row")
+        self.run_ledger("add", "urgent", "--row", "1", "--pri", "0")                 # 1
+        self.run_ledger("finding", "tidy the bot", "--from", "none", "--row", "2", "--sev", "S3")  # 2
+        self.run_ledger("nice", "2", "--cleanup")
+        self.run_ledger("finding", "polish", "--from", "none", "--row", "2", "--sev", "S3")  # 3
+        self.run_ledger("nice", "3", "--cleanup")
+        self.run_ledger("add", "read with the bot", "--row", "1", "--after", "2")  # 4 waits for the nice-to-have 2
+        ids = [line.split(" | ")[0] for line in self.run_ledger("next").splitlines()]
+        self.assertEqual(ids, ["2", "1", "3"])  # the blocker, then real work, then nice-to-have that frees nothing
+
     def test_next_follows_dependencies_then_priority(self):
         self.run_ledger("row", "add", "1", "Row")
         self.run_ledger("add", "wire it in", "--row", "1")                          # 1, P2
@@ -106,7 +118,7 @@ class LedgerTests(unittest.TestCase):
         self.run_ledger("add", "urgent other", "--row", "1", "--pri", "1")         # 3
         self.run_ledger("finding", "crash on load", "--from", "none", "--row", "1", "--sev", "S0", "--pri", "3")  # 4
         ids = [line.split(" | ")[0] for line in self.run_ledger("next").splitlines()]
-        self.assertEqual(ids, ["4", "3", "1"])  # S0 first, then priority; 2 is hidden while 1 is open
+        self.assertEqual(ids, ["4", "1", "3"])  # S0 first, then the task others wait for, then priority; 2 is hidden
         self.assertIn("(1 waiting on another task)", self.run_ledger("status"))
         self.assertIn("waits for 1", self.run_ledger("list", "--row", "1"))
         self.assertIn("already waits", self.run_ledger("dep", "1", "--after", "2", ok=False))

@@ -9,6 +9,7 @@ so the percentage is counted here and never typed by hand.
 import argparse
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -57,16 +58,16 @@ FOLDED = "fixed and shown fixed: "
 DOWN = ("WITH RECURSIVE down(id) AS (SELECT id FROM tasks WHERE parent=?1 UNION SELECT t.id FROM tasks t"
         " JOIN down ON t.parent=down.id) ")  # every item that came out of the given task, however far
 EVENTS = "ledger.db.events"  # what happened and when, for the dashboard; the ledger itself keeps no history
+WAITS_ON = "waits on {}:"  # in a task's note: why it waits for a running task (dep --why)
 HOLD = "ledger.db.hold"  # present while launches are on hold (a pause): the free-slot check stays silent
-# Launchable tasks, best first. frees: open work that holds a row and waits, directly or through others, for this task.
+# Launchable tasks; rank() orders them. frees: open work that waits, directly or through others, for this task.
 NEXT = ("WITH RECURSIVE dn(root,id) AS (SELECT needs, task FROM deps UNION SELECT dn.root, d.task FROM deps d"
         f" JOIN dn ON d.needs=dn.id), frees(root,n) AS (SELECT dn.root, count(*) FROM dn JOIN tasks o ON o.id=dn.id"
-        f" WHERE o.{HOLDS} GROUP BY dn.root)"
+        f" WHERE o.status NOT IN {CLOSED} GROUP BY dn.root)"
         " SELECT t.id, coalesce(t.row,'NO ROW'), 'P' || t.pri || coalesce(' frees ' || f.n, ''),"
         " t.kind || ' ' || t.sev || CASE t.nice WHEN 1 THEN ' nice-to-have' ELSE '' END, t.title, t.note FROM tasks t"
         f" LEFT JOIN frees f ON f.root=t.id WHERE t.status='queued' AND {WAITS} IS NULL"
-        " ORDER BY t.nice, (t.sev='S0') DESC, t.pri, coalesce(f.n, 0) DESC,"
-        f" (SELECT count(*) FROM tasks o WHERE o.row=t.row AND o.{HOLDS}), t.id LIMIT ?")
+        " ORDER BY t.id LIMIT ?")
 BIG = 20 * 1024 * 1024  # untracked files above this are left out of a snapshot
 
 
@@ -133,20 +134,16 @@ def with_estimates(d, rows):
     rank equally does a trusted estimate choose: most waiting work freed per expected minute first, and a
     task likely to need another run or to file follow-ups earlier, so its tail lands before the end."""
     import estimate
-    import re
     est, model = estimate.for_tasks(d, [r[0] for r in rows])
     trust = {k: bool(t["trusted"]) for k, t in model["targets"].items()}
     typical = sorted(e["minutes"][0] for e in est.values())[len(est) // 2] if est else 1
 
-    def key(item):
-        i, r = item
-        e, frees = est[r[0]], int((re.search(r"frees (\d+)", r[2]) or [0, 0])[1])
+    cost = {}  # minutes to a freed slot, for rank(); empty until the estimates have proved themselves
+    for r in rows if trust["minutes"] else ():
+        e = est[r[0]]
         minutes = typical if e["explore"] else e["minutes"][0]  # one in ten is placed as the fixed rule would
         tail = 1 + (e["again"] if trust["again"] else 0) + (e["followups"] if trust["followups"] else 0)
-        return ("nice-to-have" in r[3], " S0" not in r[3], r[2].split()[0], -(frees + 1) * tail / max(minutes, 0.5), i)
-
-    if trust["minutes"]:
-        rows = [r for _, r in sorted(enumerate(rows), key=key)]
+        cost[r[0]] = max(minutes, 0.5) / tail
     out = []
     for r in rows:
         e = est[r[0]]
@@ -155,7 +152,7 @@ def with_estimates(d, rows):
             text += f", BUDGET {80 if e['explore'] else estimate.budget(e)}"
         out.append((r[0], r[1], f"{r[2]} | {text}", *r[3:]))
     runs = model.get("runs", 0)
-    return out, (None if trust["minutes"] else f"{estimate.NOTICE} ({runs} runs so far); the order above is the fixed one.")
+    return out, (None if trust["minutes"] else f"{estimate.NOTICE} ({runs} runs so far); the order above is the fixed one."), cost
 
 
 def detach(args):
@@ -459,22 +456,33 @@ def status_line(con):
             f"{n['held_closed']} closed) | nice to have: {n['nice']}")
 
 
-def spread(con, rows):
-    """NEXT rows reordered to run side by side: tasks of one scope row tend to touch the same files, so
-    the list takes one task per row first, rows with no running worker before busy ones, then seconds.
-    Nice-to-have stays last and S0 first; inside a turn the order given is kept."""
+def rank(con, rows, cost=None):
+    """NEXT rows, best first. S0 leads, and nice-to-have work that frees nothing trails. Between them:
+    1. blockers: the task that frees the most waiting work, nice-to-have or not;
+    2. side by side: tasks of one scope row tend to touch the same files, so one task per row first,
+       rows with no running worker before busy ones, then the seconds;
+    3. the user's priority, then the finding's severity, then the shortest estimated run (a slot back
+       sooner), then the row with the least open work left (a scope row closed), then the oldest."""
     busy = dict(con.execute("SELECT row, count(*) FROM tasks WHERE status='running' AND row IS NOT NULL GROUP BY row"))
-    seen, keyed = {}, []
-    for i, r in enumerate(rows):
+    left = dict(con.execute(f"SELECT row, count(*) FROM tasks WHERE {HOLDS} AND row IS NOT NULL GROUP BY row"))
+    cost, items = cost or {}, []
+    for r in rows:
+        frees = int((re.search(r"frees (\d+)", r[2]) or [0, 0])[1])
+        sev = (re.search(r" (S\d)", r[3]) or [0, "S9"])[1]  # a plain task carries no severity
+        items.append((("nice-to-have" in r[3] and not frees, -frees, r[2].split()[0], sev, cost.get(r[0], 0),
+                       left.get(r[1], 0), r[0]), r))
+    items.sort(key=lambda x: (" S0" not in x[1][3], x[0]))
+    seen, out = {}, []
+    for k, r in items:  # the turn of a task inside its row, counted in rank order
         turn = busy.get(r[1], 0) + seen.get(r[1], 0) if r[1] != "NO ROW" else 0
         seen[r[1]] = seen.get(r[1], 0) + 1
         tag = r[2] + (" row busy" if busy.get(r[1]) and "row busy" not in r[2] else "")
-        keyed.append((("nice-to-have" in r[3], " S0" not in r[3], turn, i), (r[0], r[1], tag, *r[3:])))
-    return [r for _, r in sorted(keyed)]
+        out.append(((" S0" not in r[3], k[0], k[1], turn, k[2:]), (r[0], r[1], tag, *r[3:])))
+    return [r for _, r in sorted(out, key=lambda x: x[0])]
 
 
 def launchable(con, n):
-    return spread(con, con.execute(NEXT, (-1,)).fetchall())[:n]
+    return rank(con, con.execute(NEXT, (-1,)).fetchall())[:n]
 
 
 def show(rows):
@@ -641,6 +649,8 @@ def main(argv=None):
     s.add_argument("id", type=int)
     s.add_argument("--after", default="")
     s.add_argument("--drop", default="")
+    s.add_argument("--why", default="", help="needed to wait for a RUNNING task: the file both edit, or what "
+                   "of its result this task uses")
 
     s = sub.add_parser("rewire", help="every open task that waits for OLD waits for NEW instead (all or none)")
     s.add_argument("old", type=int)
@@ -737,7 +747,17 @@ def main(argv=None):
         print(f"task {a.id} priority {a.value}")
     elif a.cmd == "dep":
         need_task(con, a.id)
-        add_deps(con, a.id, parse_ids(con, a.after))
+        after = parse_ids(con, a.after)
+        live = [n for n in after if con.execute("SELECT status='running' FROM tasks WHERE id=?", (n,)).fetchone()[0]]
+        if live and len(a.why.strip()) < 8:
+            sys.exit(f"ledger: task {live[0]} is running. Waiting for a running task keeps a worker slot empty, so it "
+                     "needs the reason: --why \"<the file both edit, or what of its result this task uses>\". "
+                     "Without one the task can run beside it: launch it.")
+        add_deps(con, a.id, [n for n in after if n not in live or not con.execute(
+            "SELECT 1 FROM deps WHERE task=? AND needs=?", (a.id, n)).fetchone()])  # a reason may be added later
+        for n in live:
+            write(con, "UPDATE tasks SET note=trim(note || ' | ' || ?, ' |') WHERE id=?",
+                  (WAITS_ON.format(n) + " " + a.why.strip(), a.id))
         for n in parse_ids(con, a.drop, exist=False):  # a dependency on a task that is gone can still be dropped
             write(con, "DELETE FROM deps WHERE task=? AND needs=?", (a.id, n))
         waits = con.execute(f"SELECT {WAITS} FROM tasks t WHERE t.id=?", (a.id,)).fetchone()[0]
@@ -890,14 +910,14 @@ def main(argv=None):
              " owner, evidence, note FROM tasks t")
         show(con.execute(q + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY id", args).fetchall())
     elif a.cmd == "next":
-        rows, notice = launchable(con, a.n), None
+        rows, notice, cost = launchable(con, a.n), None, None
         try:
             if os.environ.get("GAME_STUDIO_ESTIMATES") == "off":
                 raise LookupError  # estimates are an extra: the list is printed without them if anything about them fails
-            rows, notice = with_estimates(Path(con.execute("PRAGMA database_list").fetchone()[2]).parent, rows)
+            rows, notice, cost = with_estimates(Path(con.execute("PRAGMA database_list").fetchone()[2]).parent, rows)
         except Exception:
             pass
-        show(spread(con, rows))  # again: the estimates reorder inside a priority
+        show(rank(con, rows, cost))  # again: the estimates break ties
         if notice:
             print(notice)
         for p in dep_problems(con):  # fix these first: they hide work from this list or let it out early

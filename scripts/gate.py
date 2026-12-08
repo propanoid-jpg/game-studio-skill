@@ -167,15 +167,27 @@ def free_slots(data, root):
         return
     rows = ledger.launchable(con, free)  # real work sorts first, and a nice-to-have launch is refused beside it
     ids = [str(r[0]) for r in [r for r in rows if "nice-to-have" not in r[3]] or rows]
+    head = f"game-studio: {free} of {cap.group(1)} worker slots are free (cap minus the ledger's running tasks; never pass the cap)"
     if ids:
         print(json.dumps({"decision": "block", "reason":
-              f"game-studio: {free} of {cap.group(1)} worker slots are free (cap minus the ledger's running tasks; "
-              f"never pass the cap) and {len(ids)} task(s) can launch now: {', '.join(ids)} (next {free}). Launch "
-              "them in this turn, after the load and disk check. A task that must follow a running one (same "
-              "files) is ordered, not skipped: dep ID --after <running task>. Nice-to-have work opens once "
-              "these are launched or ordered. If none can start right now (engine cap, machine load), say which "
-              "limit holds each and stop. Running workers are no reason to wait with slots free. hold is for a "
-              "pause or the user's word only."}))
+              f"{head} and {len(ids)} task(s) can launch now: {', '.join(ids)} (next {free}). Launch them in this "
+              "turn, after the load and disk check. Only a task that edits a file a running worker is editing, or "
+              "needs that worker's result, waits: dep ID --after <running task> --why \"<the file or the result>\". "
+              "Nice-to-have work opens once these are launched or ordered. If none can start right now (engine "
+              "cap, machine load), say which limit holds each and stop. Running workers are no reason to wait "
+              "with slots free. hold is for a pause or the user's word only."}))
+        return
+    # Queued behind a running task with no reason on record: the cheap way to empty next.
+    loose = con.execute(
+        "SELECT d.needs, group_concat(t.id, ' ') FROM deps d JOIN tasks t ON t.id=d.task JOIN tasks n ON n.id=d.needs"
+        " WHERE t.status='queued' AND n.status='running' AND instr(t.note, 'waits on ' || d.needs || ':')=0"
+        " GROUP BY d.needs").fetchall()
+    if loose:
+        print(json.dumps({"decision": "block", "reason":
+              f"{head} and nothing can launch, because tasks were made to wait for running ones with no reason "
+              "on record: " + "; ".join(f"behind {n}: {ids}" for n, ids in loose) + ". For each, either it edits "
+              "a file that worker is editing or needs its result (dep ID --after N --why \"<the file or the "
+              "result>\"), or it can run now: dep ID --drop N and launch it in this turn."}))
 
 
 def question_dialog(event, root):
@@ -276,7 +288,8 @@ def launch(event, data, root):
                "way, so everything the review reported would hold the row open.")
             + " The verdict is check pass / check fail on X; what lies outside those checks is nice to have.", True)
     free = con.execute(f"SELECT count(*) FROM tasks t WHERE status='queued' AND nice=0 AND {ledger.WAITS} IS NULL").fetchone()[0]
-    if nice and free:
+    if nice and free and not con.execute(  # a nice-to-have task that others wait for is a blocker: it runs
+            f"SELECT 1 FROM deps d JOIN tasks o ON o.id=d.task WHERE d.needs=? AND o.status NOT IN {ledger.CLOSED}", (tid,)).fetchone():
         say(event, f"game-studio: launch refused. Task {tid} is nice to have and {free} task(s) that hold a scope row "
             "open can launch now (next). Nice-to-have work waits until none is left.", True)
     hit = ledger.stuck(con, tid)
