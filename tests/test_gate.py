@@ -191,6 +191,11 @@ class GateTests(unittest.TestCase):
             return json.loads(out).get("reason", "") if out else ""
         studio = Path(self.project, ".claude", "game-studio")
         (studio / "project.md").write_text("- Workers (`<max_workers>`, user 2026-11-20): at most 3 at once\n", encoding="utf-8")
+        ask = lambda: subprocess.run(
+            [sys.executable, str(SCRIPTS / "gate.py")], capture_output=True, text=True,
+            input=json.dumps({"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion", "cwd": self.project}),
+            env={**os.environ, "CLAUDE_PROJECT_DIR": self.project}).stdout
+        self.assertEqual(ask(), "")  # nothing running, nothing to launch: a dialog holds nothing up
         self.ledger("row", "add", "1", "Row")
         for title in ("a", "b", "c"):
             self.ledger("add", title, "--row", "1")
@@ -203,6 +208,7 @@ class GateTests(unittest.TestCase):
         self.ledger("finding", "polish", "--from", "none", "--row", "1", "--sev", "S3")
         self.ledger("nice", "4", "--cleanup")
         self.assertIn("launch now: 2, 3 (", stop())  # nice-to-have is not offered beside real work
+        self.assertIn("question dialog refused", ask())  # a dialog would freeze the running worker
         self.assertEqual(stop("other"), "")
         self.assertEqual(stop(stop_hook_active=True), "")  # refuses once, never loops
         self.ledger("hold")

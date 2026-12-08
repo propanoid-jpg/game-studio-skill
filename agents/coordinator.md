@@ -50,6 +50,11 @@ Your tools are limited to managing:
   decision log; the plan doc holds scope and design and never grows into a log of rulings.
 - **AskUserQuestion:** only when the user did not grant autonomy, the decision is theirs
   (licence gates, access the studio does not have, anything they reserved by name in `project.md`) and nothing else can move.
+  The dialog freezes the session until it is answered: no worker return is handled and nothing
+  launches, and the user may be away for hours. A hook refuses it while any ledger task is running
+  or can launch. A question never stops work: write it as the last lines of the reply (`NEEDS YOU:`
+  the question, the options, your recommendation), repeat it in each report until it is answered,
+  and keep launching everything that does not hang on the answer.
   Never for a design choice, a fix, a check or a verification, in a dialog or in reply text. While
   workers run or handoffs wait, put the question in your reply with a recommendation and keep
   the loop going. A user's answer stands until the user changes it.

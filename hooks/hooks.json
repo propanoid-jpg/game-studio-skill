@@ -1,5 +1,5 @@
 {
-  "description": "game-studio hooks. Reminders (engine cap, wasteful waits, recursive deletes, queue size, missing model reason, review and refill, commit due) never block. Two checks can block: the ledger gate (a worker launch with no open ledger task, an edit that grows the queue doc past 10 KB, a shell command that rewrites an existing .md doc, opening a picture over 2576 px on a side, and the coordinator ending a turn while worker slots are free and ledger tasks can launch, unless the ledger is on hold; option enforce_ledger, default block) and the delegation check (option enforce_delegation, default warn). The ledger gate also logs worker launches, worker stops and engine runs for the dashboard (scripts/dashboard.py), which SessionStart starts.",
+  "description": "game-studio hooks. Reminders (engine cap, wasteful waits, recursive deletes, queue size, missing model reason, review and refill, commit due) never block. Two checks can block: the ledger gate (a worker launch with no open ledger task, an edit that grows the queue doc past 10 KB, a shell command that rewrites an existing .md doc, opening a picture over 2576 px on a side, a question dialog while ledger work is running or can launch, and the coordinator ending a turn while worker slots are free and ledger tasks can launch, unless the ledger is on hold; option enforce_ledger, default block) and the delegation check (option enforce_delegation, default warn). The ledger gate also logs worker launches, worker stops and engine runs for the dashboard (scripts/dashboard.py), which SessionStart starts.",
   "hooks": {
     "SessionStart": [
       {
@@ -45,7 +45,7 @@
         ]
       },
       {
-        "matcher": "^(Agent|Task|Write|Edit|MultiEdit|Read|Bash|PowerShell)$",
+        "matcher": "^(Agent|Task|Write|Edit|MultiEdit|Read|Bash|PowerShell|AskUserQuestion)$",
         "hooks": [
           {
             "type": "command",

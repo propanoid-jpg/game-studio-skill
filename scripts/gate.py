@@ -178,6 +178,23 @@ def free_slots(data, root):
               "pause or the user's word only."}))
 
 
+def question_dialog(event, root):
+    """The question dialog holds the session until the user answers: no worker return is handled and
+    nothing launches meanwhile. Refused while the ledger has work running or ready to launch."""
+    con = open_ledger(root)
+    if not con:
+        return
+    running = con.execute("SELECT count(*) FROM tasks WHERE status='running'").fetchone()[0]
+    if running or ledger.launchable(con, 1):
+        say(event, "game-studio: question dialog refused. It freezes the studio until the user answers "
+            f"({running} task(s) running, more can launch), and the user may be away for hours. Never stop work "
+            "for a question: write it as the last lines of your reply (NEEDS YOU: the question, the options, "
+            "your recommendation) and keep working. Until the answer comes, act on your recommendation when it "
+            "can be undone, or leave that one task: block ID --for licence|reserved|access --note when only the "
+            "user can give it, a designer ruling for anything else. Launch everything that does not hang on the "
+            "answer.", True)
+
+
 def engine_run(command):
     """True when a segment of the command runs the engine or one of the project's launcher scripts
     (the same two options engine-cap.sh reads). `git add godot/` names the engine but does not run it."""
@@ -426,6 +443,8 @@ def main():
             launch(event, data, root)
     elif event == "PreToolUse" and tool in ("Write", "Edit", "MultiEdit"):
         queue_doc_growth(event, tool, tool_input, root)
+    elif event == "PreToolUse" and tool == "AskUserQuestion":
+        question_dialog(event, root)
     elif event == "PreToolUse" and tool == "Read":
         picture_size(event, tool_input, data.get("cwd") or root)
     elif event == "PreToolUse" and tool in ("Bash", "PowerShell"):

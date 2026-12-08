@@ -363,6 +363,9 @@ recently opened and closed items, what the ledger would launch next, and flow me
     so `next` moves on to work that can start.
   - `next` orders tasks to run side by side: one per scope row first, rows with no running worker
     before the ones it marks `row busy`. Nice-to-have stays last and S0 first.
+  - 1.19.1: a question dialog froze a night run for an hour with four workers out. The dialog is now
+    refused while any ledger task is running or can launch; the coordinator writes the question in
+    its reply (`NEEDS YOU:`) and keeps working.
   - New ledger command `hold` (`hold --off`): launches are on hold, for a pause or when the user
     says to start nothing. `status` shows it; `studio-pause` sets it and `studio-resume` lifts it.
 - **1.18.5** (workers: idle, lost and finished are told apart)
