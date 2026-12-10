@@ -164,8 +164,8 @@ handoff documents a gap it could not close, for game design, or for a foundation
 One top-tier worker settles the design or root cause and writes it down; cheaper workers build it.
 
 A strongest-tier implementer may perform focused checks needed to implement the change and one quick
-final gameplay review. Once design/root cause is settled, hand repeated corpus, suite and routine
-validation to a fresh mid-tier integration or QA chunk; fixed isolated runs may use the cheapest.
+final gameplay review. Once design/root cause is settled, hand corpus, suite and routine
+validation to the iteration's QA task (section 11: once, after its last task), a fresh mid-tier integration or QA chunk; fixed isolated runs may use the cheapest.
 Name the exact remaining checks, criteria, files, evidence and next model in the handoff. Keep
 coupled complex implementation together: do not delegate every command or switch models mid-chunk.
 Escalate only for concrete complexity or a documented failure/root-cause gap, not merely because
@@ -466,8 +466,8 @@ queue: what is open, what runs, who owns it, where the evidence is.
 | Layer | When | Owner |
 |---|---|---|
 | Targeted tests | every change | implementing worker |
-| Generation corpus | procedural change | integration worker |
-| Campaign/playthrough bots | progression, combat, balance change | integration/balance worker |
+| Generation corpus | once per iteration with a procedural change, after its last task | integration worker |
+| Campaign/playthrough bots | once per iteration with a progression, combat or balance change, after its last task (never mid-refactor) | integration/balance worker |
 | Full test-health sweep | ONLY when the user explicitly asks | QA worker |
 | Live-play readability review | after visual/UI milestones | visual polish worker |
 | Design review | new mechanic, progression, economy or endgame design; milestone design critique | designer |

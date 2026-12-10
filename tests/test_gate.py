@@ -232,6 +232,23 @@ class GateTests(unittest.TestCase):
         self.ledger("add", "d", "--row", "1")
         self.assertEqual(stop(), "")  # no cap in project.md: silent
 
+    def test_qa_planned_after_its_iteration_is_not_asked_to_start_early(self):
+        studio = Path(self.project, ".claude", "game-studio")
+        (studio / "project.md").write_text("- Workers (`<max_workers>`): at most 3 at once\n", encoding="utf-8")
+        self.ledger("row", "add", "1", "Row")
+        self.ledger("add", "refactor", "--row", "1")
+        self.ledger("add", "corpus and bots", "--row", "1", "--after", "1")
+        self.launch("feature-dev", "LEDGER: task 1\nEvidence folder: ev/a", event="PostToolUse", session_id="s1",
+                    tool_response={"agentId": "a1"})
+        out = subprocess.run([sys.executable, str(SCRIPTS / "gate.py")], capture_output=True, text=True,
+                             input=json.dumps({"hook_event_name": "Stop", "session_id": "s1", "cwd": self.project}),
+                             env={**os.environ, "CLAUDE_PROJECT_DIR": self.project}).stdout
+        self.assertEqual(out, "")  # the wait was planned before task 1 started: it has its reason
+        self.ledger("add", "late", "--row", "1", "--after", "1")  # made to wait for a task already running
+        self.assertEqual(self.ledger("list").count("waits on 1"), 1)
+        self.ledger("dep", "2", "--after", "3", "--why", "QA of the iteration")  # joined the iteration later
+        self.assertIn("waits on 3: QA of the iteration", self.ledger("list"))
+
 
 if __name__ == "__main__":
     unittest.main()

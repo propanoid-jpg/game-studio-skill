@@ -369,6 +369,12 @@ recently opened and closed items, what the ledger would launch next, and flow me
   - 1.19.2: `next` is ordered by blockers first (the task that frees the most waiting work, nice-to-have
     or not; such a task may launch beside real work), then side by side over scope rows, then priority,
     severity, shortest estimated run, the row closest to done, the oldest.
+  - 1.19.3: the coordinator launched corpus and bot runs of hours in the middle of a refactor, and the
+    same checks were run again on every pass. Long QA is now one task per iteration, planned `--after`
+    all its tasks; `add --after` records the planned order as the wait's reason, so the Stop hook no
+    longer asks to drop it and launch. Build tasks carry short checks only, and a passed check is run
+    again only when the files it covers changed. Checks are sized to the change: a swapped texture gets
+    a load check and one capture, never a rerun of "the entrance still works".
   - 1.19.1: a question dialog froze a night run for an hour with four workers out. The dialog is now
     refused while any ledger task is running or can launch; the coordinator writes the question in
     its reply (`NEEDS YOU:`) and keeps working.

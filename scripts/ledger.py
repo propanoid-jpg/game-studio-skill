@@ -310,6 +310,10 @@ def add_task(con, title, row, kind="task", sev="", evidence="", note="", status=
         "SELECT id, substr(title, 1, 70) FROM tasks WHERE kind='finding' AND row IS ?1 AND row IS NOT NULL AND"
         f" status NOT IN {CLOSED} ORDER BY parent IS ?2 DESC, id DESC LIMIT 6", (row, parent)).fetchall() \
         if kind == "finding" else []
+    # A wait planned before the needed task started is the plan's order (QA after its iteration), not a way to
+    # empty next: it carries its reason, so the Stop hook never asks to drop it once that task runs.
+    note = " | ".join([note] * bool(note) + [WAITS_ON.format(n) + " planned order" for n in needs if con.execute(
+        "SELECT status!='running' FROM tasks WHERE id=?", (n,)).fetchone()[0]])
     tid = write(con, "INSERT INTO tasks(row,title,kind,sev,status,evidence,note,created,updated,pri,parent,nice)"
                 " VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                 (row, title, kind, sev, status, evidence, note, t, t, 3 if nice else pri, parent, bool(nice))).lastrowid
@@ -755,7 +759,7 @@ def main(argv=None):
                      "Without one the task can run beside it: launch it.")
         add_deps(con, a.id, [n for n in after if n not in live or not con.execute(
             "SELECT 1 FROM deps WHERE task=? AND needs=?", (a.id, n)).fetchone()])  # a reason may be added later
-        for n in live:
+        for n in after if a.why.strip() else []:  # the reason stays on record for when that task runs
             write(con, "UPDATE tasks SET note=trim(note || ' | ' || ?, ' |') WHERE id=?",
                   (WAITS_ON.format(n) + " " + a.why.strip(), a.id))
         for n in parse_ids(con, a.drop, exist=False):  # a dependency on a task that is gone can still be dropped

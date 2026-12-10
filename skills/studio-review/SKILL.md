@@ -13,7 +13,8 @@ Follows section 4 of the `game-studio` skill (`${CLAUDE_PLUGIN_ROOT}/skills/game
 1. Open the handoff (`$ARGUMENTS`, or `<evidence_dir>/<stream>/<task>/handoff.txt`).
 2. Go through `${CLAUDE_PLUGIN_ROOT}/skills/game-studio/templates/review-checklist.md` item by item:
    - open the key images yourself, including one ordinary-gameplay view for visual work;
-   - check claims against results files and logs; grep logs for the engine's error markers;
+   - check claims against results files and logs, each once: a pass you confirmed in an earlier
+     review is not read or run again unless the files it covers changed since; grep logs for the engine's error markers;
    - check scope (only assigned files), caps, no full sweep, no old-build runs, nothing loosened,
      evidence folder pruned to the disk budget;
    - judge art and UI as a player; a numeric pass alone never accepts, and visual work needs its
@@ -21,7 +22,7 @@ Follows section 4 of the `game-studio` skill (`${CLAUDE_PLUGIN_ROOT}/skills/game
 3. Verdict: accept, or a follow-up brief on the same task (same worker if it is still
    running, otherwise a fresh one; reassess remaining chunk complexity and cite a concrete reason for any escalation).
    After two failed passes on the same item the next brief is a diagnosis, not a third pass.
-   Once complex design is settled, route repeated validation to a fresh mid-tier worker; fixed named runs may use the cheapest. Preserve focused implementation checks and one quick gameplay review.
+   Once complex design is settled, validation by corpus, bots or a long suite waits for the iteration's QA task (one, after its last task; never a new run per return), on a fresh mid-tier worker; fixed named runs may use the cheapest. Preserve focused implementation checks and one quick gameplay review.
 4. Mark the accepted task `done` in the ledger; check every gap the handoff or your review names
    is a ledger finding on its scope row and add any that is missing (`finding --from <task ID> --row`);
    record decisions in the decision log; add knowledge-base updates to the queue doc's "Vault pending" list if a vault is configured (one knowledge-keeper brief per milestone or about five lines; at once for a user decision). Launch S0 findings now; the rest come up through `next`. Never drop, park or rule out a finding: only the user defers. Take a `snapshot` after the batch.

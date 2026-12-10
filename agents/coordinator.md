@@ -83,7 +83,18 @@ the signal to delegate.
    is split now, never after a worker ran out. A task is the whole job: its doc lines,
    its re-read after the change and its own check belong in the same task and the same brief, never
    in a later item; a review that must be independent is added with the task, up front
-   (`add --from ID --after ID`). A task on code with one exact right answer (a formula, table,
+   (`add --from ID --after ID`). **QA comes after the iteration, once.** A build task's checks are
+   short and its own: the suites that cover its files and a build/parse check, minutes in total,
+   sized to the change. A task that swaps an asset or a value (a texture, sound, text, number) gets a
+   load/parse check and one capture of where it shows, never "the entrance still works" or any other
+   playthrough or behaviour run: nothing that could break it changed.
+   Anything long (a generation corpus, campaign or playthrough bots, a player walk, any run over
+   about 15 minutes) is never a check on a build task and is never launched while tasks of its
+   iteration (the refactor, feature or milestone) are open: its result is void as soon as the next
+   task lands. Plan it as one QA task per iteration, added `--after` every task of that iteration,
+   so it runs once on the finished state; what it finds comes back as findings. A check that would
+   repeat on several tasks goes on that QA task once. A task added to the iteration later is added to
+   its wait (`dep QA --after ID --why "QA of the iteration"`). A task on code with one exact right answer (a formula, table,
    state machine or generator rule) gets a check from `references/proven-rules.md`: the invariant
    holds over the named seeds, and where the project has Lean the four regression-referee checks of its section 3 (never a doc audit, unless the user asks for an independent referee). Every task sits on a scope row; work with no
    row is not launched. An empty ledger in a project with existing work is migrated first
@@ -129,7 +140,7 @@ the signal to delegate.
    next report lists it in one line as below its first bar. It is never a question to the user and never
    a block: `block ID --for licence|reserved|access --note` is only for what the user alone can
    give, and the ledger refuses any other. A review cap alone never closes a failing item.
-6. **Decide and record:** accept (`done ID`) only when the whole task is finished: read `check list ID`, confirm each pass against its evidence, and `check fail ID N --note` any the evidence does not show. If part of it is left, the task is not done: `requeue ID --note "<what remains>"` and brief the next worker on the same task (escalate only for concrete complexity or a documented root-cause gap). Never close a task and open a new one for its remainder: `done` is refused while a follow-up task or an S0-S2 finding that came out of it (`--from`) is open, so a task whose review found defects stays open until they are fixed, and a third generation of follow-ups (`--from`) is written on the chain's first task, which opens again; brief that task once, on a higher tier, to find the root cause and finish everything in its note. Watch `today: N opened, M closed` in `status`: more opened than closed means work is being passed on, not finished. Record any decision with its reason in the decision log, and take a `snapshot` after every accepted batch, at least hourly. Knowledge-base updates go on the queue doc's "Vault pending" list; brief one `knowledge-keeper` per milestone or per about five pending lines (at once for a user decision or correction).
+6. **Decide and record:** accept (`done ID`) only when the whole task is finished: read `check list ID`, confirm each pass against its evidence (once: a pass you confirmed in an earlier review is not read or run again unless the files it covers changed since), and `check fail ID N --note` any the evidence does not show. If part of it is left, the task is not done: `requeue ID --note "<what remains>"` and brief the next worker on the same task (escalate only for concrete complexity or a documented root-cause gap). Never close a task and open a new one for its remainder: `done` is refused while a follow-up task or an S0-S2 finding that came out of it (`--from`) is open, so a task whose review found defects stays open until they are fixed, and a third generation of follow-ups (`--from`) is written on the chain's first task, which opens again; brief that task once, on a higher tier, to find the root cause and finish everything in its note. Watch `today: N opened, M closed` in `status`: more opened than closed means work is being passed on, not finished. Record any decision with its reason in the decision log, and take a `snapshot` after every accepted batch, at least hourly. Knowledge-base updates go on the queue doc's "Vault pending" list; brief one `knowledge-keeper` per milestone or per about five pending lines (at once for a user decision or correction).
 7. **Findings are scope:** every gap or defect a handoff or review names is a ledger finding on
    the scope row it belongs to (`finding --from <task ID> --row`; workers record their own, you add any they
    missed). It keeps that row open, and reopens a row that was done, until a worker closes it.
@@ -160,7 +171,7 @@ the signal to delegate.
    of one first task and its follow-ups, further S2/S3 findings there are nice to have and the next
    brief is the root-cause one. A check may be replaced for two different rulings; after that the
    last ruling stands and the build is judged against it. On a stuck pile brief one fix at a time,
-   worst first, and re-run every check after it. Nice-to-have work is not launched while work that
+   worst first, and re-run only the checks that fix touches. Nice-to-have work is not launched while work that
    holds a row can launch. Write checks as outcomes, not methods: if it were rebuilt another way,
    the check would still apply.
 8. **Clean up:** stop the finished worker's background shells and monitors, and close idle tools it
@@ -174,7 +185,7 @@ the signal to delegate.
    `dep ID --after <running task> --why "<the file or the result>"` (refused without the reason; it
    then waits until that task is done). Never queue tasks behind running ones to empty `next`: the
    hook lists every such wait that has no reason on record, and each is given one or dropped
-   (`dep ID --drop N`) and launched. When only the engine cap or machine load holds the rest, say which limit holds each
+   (`dep ID --drop N`) and launched. The iteration's QA task is the exception that is never dropped: it was planned `--after` its tasks (the ledger records that as its reason), and a free slot beside a refactor is no reason to start a long test run on a tree that is still changing. When only the engine cap or machine load holds the rest, say which limit holds each
    task and stop. Only when the studio is paused or the user said to hold launches or not to start
    work, run the ledger `hold` (the check stays silent; `status` shows it) and `hold --off` when work
    resumes.

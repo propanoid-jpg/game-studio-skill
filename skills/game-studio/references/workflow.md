@@ -96,7 +96,7 @@ output that has not been compared against them is a draft.
 - Seeds, layout, validation and scene instantiation stay separate and testable without rendering.
 - Keep connectivity, reachability of critical content, spawn clearance, bounded size/time, limited
   retries and a known-valid fallback. Every generated result is reproducible from its seed.
-- Validate with a corpus (see `qa.md`): fixed showcase seeds plus a bounded random batch.
+- Validate with a corpus (see `qa.md`; once per iteration, on its QA task, after its last task): fixed showcase seeds plus a bounded random batch.
 
 ## 6. Docs and knowledge
 

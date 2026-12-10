@@ -3,6 +3,11 @@
 QA is layered; each layer has a trigger, an owner and a required output. All runs obey the resource
 caps in `worker-rules.md`. Commands come from `project.md`.
 
+**When.** Layer 1 runs with every change and takes minutes. Layers 2 and 3 run once per iteration
+(a refactor, feature or milestone), on its finished state: one QA task that waits (`--after`) for
+every task of the iteration. Never in the middle of it: the result is void as soon as the next task
+lands. A run that passed is not repeated unless files it covers changed since.
+
 ## Determinism rules (all tests)
 
 - Fixed seeds; record every seed used. Session seeds are exposed for reproduction.
@@ -16,9 +21,13 @@ caps in `worker-rules.md`. Commands come from `project.md`.
 
 - Owner: the implementing worker.
 - Run the suites that cover the change plus a build/parse check. Split long suites by argument.
+- Size the check to the change. A swapped asset or value (a texture, sound, text, number) gets a
+  load/parse check and one capture of where it shows: never a playthrough, a walk or a behaviour
+  suite ("the entrance still works"). Those run only when code or scene logic changed, and for a
+  batch of assets once, on the iteration's QA task.
 - Output: command lines, pass/fail counts and the results file path in the handoff.
 
-## Layer 2: generation corpus (procedural changes)
+## Layer 2: generation corpus (once per iteration with procedural changes)
 
 - Owner: the feature worker for its area, or the integration worker after an art drop.
 - Fixed showcase seeds plus a bounded random batch (typically 16-32 per area), queued within the
@@ -28,7 +37,7 @@ caps in `worker-rules.md`. Commands come from `project.md`.
   an unrelated change, or the change is explained).
 - A generator that errors without retry or fallback is an S0/S1 defect.
 
-## Layer 3: campaign and playthrough bots
+## Layer 3: campaign and playthrough bots (once per iteration, after its last task)
 
 - Owner: integration or balance worker. Several seeds, bounded time, real game flow (no shortcuts
   the player lacks).

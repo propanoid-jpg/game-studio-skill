@@ -34,7 +34,7 @@ Paths, tools and numbers come from `project.md`.
   later": only the user removes work from the scope. `finding` and `check` are the only ledger commands
   you run; marking work done, blocked or deferred is the coordinator's.
 - Your task is done only when its acceptance checks pass. Read them first (`<LEDGER command> check
-  list <task ID>`); before the handoff run each one and record it: `check pass <task ID> <N>
+  list <task ID>`); before the handoff run each one that is still open, and a passed one only if your change touches what it covers, and record it: `check pass <task ID> <N>
   --evidence <path>` or `check fail <task ID> <N> --note "<what you saw>"`. Never pass a check
   you did not run, and never reword one: a check that is wrong goes in the handoff.
 - Exclusive tools: only a worker whose brief names "owner, slot X" drives that tool, and only on
@@ -77,7 +77,9 @@ Paths, tools and numbers come from `project.md`.
   references and sketches, before-data, review boards and reusable scripts. Check free disk before
   long batches; stop and report below `<min_free_disk>`.
 - Grep every run log for the engine's error markers before trusting a round.
-- Run only the tests your change needs. Never run a full sweep unless the brief says the user asked.
+- Run only the tests your change needs, each once: a run that passed is not repeated unless you changed
+  what it covers. Never run a full sweep unless the brief says the user asked, and never a corpus,
+  bot or other run over about 15 minutes unless the brief names it. Size the check to the change: a swapped asset or value (a texture, sound, text, number) gets a load/parse check and one capture of where it shows, never a playthrough, walk or behaviour suite; those run only when code or scene logic changed.
 - Generation batches are not test sweeps: a batch authorised in a brief (seed lists, variant
   grids, per-line dialogue) is production work, bounded by `<batch_cap>` from `project.md` and
   the single ComfyUI/GPU slot lease. ComfyUI jobs do not count against the engine-run caps above.
@@ -185,7 +187,7 @@ Several workers may edit one tree at once.
 
 ## Model boundary
 
-Follow SKILL.md "Route by current chunk complexity". Keep focused checks with coupled implementation; once design is settled, hand repeated corpus/suite/routine validation to a fresh mid-tier chunk (fixed named-test runs may use the cheapest). Workers report gaps and never launch replacement workers.
+Follow SKILL.md "Route by current chunk complexity". Keep focused checks with coupled implementation; once design is settled, leave corpus/suite/routine validation to the iteration's QA task (`qa.md`: once, after its last task), a fresh mid-tier chunk (fixed named-test runs may use the cheapest). Workers report gaps and never launch replacement workers.
 
 ## Handoff
 
