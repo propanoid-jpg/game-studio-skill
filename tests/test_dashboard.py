@@ -147,6 +147,18 @@ class DashboardTests(unittest.TestCase):
         effort = self.state()["effort"]  # three days of runs: hours become days, but unchecked estimates carry no weight
         self.assertEqual((effort["a_day"], effort["weight"], effort["source"], effort["work"][0]), (10.0, 0, "size", 1))
 
+    def test_every_tenth_engine_run_reminds_a_worker_that_checks_are_short(self):
+        self.launch()
+        ledger.emit(self.dir, "worker_start", agent="a2", long_runs="final check of alpha")
+        run = lambda agent: subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "gate.py")], capture_output=True, text=True, env=self.env,
+            input=json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "agent_id": agent,
+                              "agent_type": "game-studio:ui-dev", "tool_input": {"command": "godot --headless -s t.gd"}})).stdout
+        said = [run("a1") for _ in range(10)]
+        self.assertEqual([bool(x) for x in said], [False] * 9 + [True])
+        self.assertIn("10 engine runs on this task", said[9])
+        self.assertEqual([run("a2") for _ in range(10)], [""] * 10)  # its brief names the long runs
+
     def test_launch_stop_and_engine_runs_are_logged(self):
         self.launch()
         start = self.events("worker_start")[0]

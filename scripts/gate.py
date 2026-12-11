@@ -105,6 +105,7 @@ def worker_started(data, role, prompt, root):
         goal=(goal.group(1).strip() if goal else str(tool_input.get("description", "")))[:300],
         skills=brief_line(prompt, "SKILLS"), budget=int(budget.group(0)) if budget else None,
         evidence=ev.group(1) if ev else "", reason=brief_line(prompt, "CHUNK MODEL"),
+        long_runs=brief_line(prompt, "LONG RUNS").split("<-")[0].strip(),
         transcript=str(Path(session).with_suffix("") / "subagents" / f"agent-{agent}.jsonl") if session and agent else "")
     if resp.get("status") == "completed":
         ledger.emit(d, "worker_stop", agent=agent, role=role, waiting=False, ms=resp.get("totalDurationMs"))
@@ -231,6 +232,20 @@ def engine_run(command):
             except re.error:
                 return False
     return False
+
+
+def many_runs(event, d, agent):
+    """Every 10th engine run of a worker whose brief names no long runs: a reminder that checks are short."""
+    try:
+        mine = [json.loads(l) for l in open(d / ledger.EVENTS, encoding="utf-8") if f'"agent": "{agent}"' in l]
+    except (OSError, ValueError):
+        return
+    runs = sum(e["kind"] == "engine_start" for e in mine)
+    if runs and runs % 10 == 0 and all(str(e.get("long_runs") or "none").lower().startswith("none") for e in mine):
+        say(event, f"game-studio: {runs} engine runs on this task. A task's checks are a build/parse check and one focused "
+                   "test or capture, 10 engine runs and 10 minutes of run time at most; a run that passed is not repeated and a run broken from "
+                   "outside your files is run once more, no more. Runs that are the task's product (captures, a batch) go on. "
+                   "Checks stop here: write in the handoff what is proven and what is not.", False)
 
 
 def launch(event, data, root):
@@ -468,6 +483,8 @@ def main():
                         role=str(data.get("agent_type") or "coordinator").split(":")[-1],
                         use=str(data.get("tool_use_id") or ""), command=command[:300],
                         background=bool(tool_input.get("run_in_background")))
+            if data.get("agent_id"):
+                many_runs(event, root / ".claude" / "game-studio", str(data["agent_id"]))
 
 
 if __name__ == "__main__":

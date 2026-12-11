@@ -18,7 +18,8 @@ something needs re-running, that is a follow-up brief.
 - [ ] Only assigned files edited; shared files changed with targeted edits; nothing reverted.
 - [ ] Tests exit non-zero on failure; no coverage deleted without a note.
 - [ ] No old/frozen build runs; before-data came from records.
-- [ ] No full test sweep (unless the user asked); no unrequested performance work, migrations or
+- [ ] No long run (suite, corpus, bots, walk) outside a brief whose `LONG RUNS` line names it; no run repeated after it
+      passed; no raised timeout; no unrequested performance work, migrations or
       packaging (per the project's opt-in policies).
 - [ ] Resource caps respected; windows off-screen; no leftover shells, monitors or processes.
 - [ ] Evidence folder within the disk budget and pruned (raw captures, old iterations, scratch and

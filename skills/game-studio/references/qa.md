@@ -3,10 +3,11 @@
 QA is layered; each layer has a trigger, an owner and a required output. All runs obey the resource
 caps in `worker-rules.md`. Commands come from `project.md`.
 
-**When.** Layer 1 runs with every change and takes minutes. Layers 2 and 3 run once per iteration
-(a refactor, feature or milestone), on its finished state: one QA task that waits (`--after`) for
-every task of the iteration. Never in the middle of it: the result is void as soon as the next task
-lands. A run that passed is not repeated unless files it covers changed since.
+**When.** Layer 1 runs with every change: 10 engine runs and 10 minutes of run time at most per task. Layers 2 and 3 are
+long runs and run once, as the final check of a finished build (the milestone, act or release
+candidate the user will be given): one QA task that waits (`--after`) for all of its work, on the
+brief whose `LONG RUNS` line names them. A feature, a refactor or a fix gets no long run. A run
+that passed is not repeated.
 
 ## Determinism rules (all tests)
 
@@ -17,29 +18,29 @@ lands. A run that passed is not repeated unless files it covers changed since.
 - A test is flaky until repeated runs agree; fix the cause (race, wall clock, window setup) rather
   than retrying until green.
 
-## Layer 1: targeted tests (every change)
+## Layer 1: the short check (every change)
 
 - Owner: the implementing worker.
-- Run the suites that cover the change plus a build/parse check. Split long suites by argument.
+- Run a build/parse check and the one focused test or capture that shows the change works. A suite
+  is split by argument down to the part the change touches.
 - Size the check to the change. A swapped asset or value (a texture, sound, text, number) gets a
   load/parse check and one capture of where it shows: never a playthrough, a walk or a behaviour
-  suite ("the entrance still works"). Those run only when code or scene logic changed, and for a
-  batch of assets once, on the iteration's QA task.
+  suite ("the entrance still works"). Those run on the final check of the finished build.
 - Output: command lines, pass/fail counts and the results file path in the handoff.
 
-## Layer 2: generation corpus (once per iteration with procedural changes)
+## Layer 2: generation corpus (final check of a finished build with procedural changes)
 
 - Owner: the feature worker for its area, or the integration worker after an art drop.
-- Fixed showcase seeds plus a bounded random batch (typically 16-32 per area), queued within the
+- Fixed showcase seeds plus a bounded random batch (16 to 32 per area; the brief names the number), queued within the
   caps, plus a forced-fallback run.
 - Report per area: seeds passed/failed, **invalid-seed count**, **fallback count**, generation time
   (max and typical), **showcase-seed hash stability** (same seed, same layout hash before and after
   an unrelated change, or the change is explained).
 - A generator that errors without retry or fallback is an S0/S1 defect.
 
-## Layer 3: campaign and playthrough bots (once per iteration, after its last task)
+## Layer 3: campaign and playthrough bots (final check of a finished build)
 
-- Owner: integration or balance worker. Several seeds, bounded time, real game flow (no shortcuts
+- Owner: integration or balance worker. The seeds and the time limit the brief names, real game flow (no shortcuts
   the player lacks).
 - A bot pass is an engineering check, never proof of feel, pacing or balance.
 - **Probe validity.** A bot or probe can be the thing that is wrong. Before reporting a game
@@ -56,7 +57,7 @@ lands. A run that passed is not repeated unless files it covers changed since.
 > the user explicitly asks. Otherwise use targeted suites and route single failing tests to
 > focused workers.
 
-- Owner: QA/test-health worker. Run the whole suite (headless where possible, windowed serial for
+- Owner: QA/test-health worker. Run the whole suite (headless for every test that captures no image, windowed serial for
   capture tests).
 - For each failure decide: **stale test** (update to current authorised behaviour, dated comment, no
   coverage deleted), **flaky** (fix the cause), **too long** (bound or split), or **real bug** (fix
@@ -101,8 +102,9 @@ lands. A run that passed is not repeated unless files it covers changed since.
 - Run the acceptance tests of the relevant reference as targeted tests: the boss stand-still,
   ignore-the-adds, coverage-matrix and build-matrix tests (`boss-encounters.md`); the skill
   identity and distance tests (`skill-animation.md`); the audio coverage and acceptance tests
-  (`audio-design.md`); the segmented playtest protocol (`fun-profile.md`). These are targeted
-  suites for the change, never a full test-health sweep (Layer 4 still needs the user's ask).
+  (`audio-design.md`); the segmented playtest protocol (`fun-profile.md`). These are the
+  short check of that task, inside its 10 engine runs and 10 minutes of run time; a matrix that does not fit runs on the
+  final check of the build. Never a full test-health sweep (Layer 4 needs the user's ask).
 
 ## Severity triage and routing
 
@@ -119,8 +121,9 @@ Every routed finding carries evidence: path, seed, command, log line or probe.
 
 - Before trusting a round, grep all logs for the engine's error markers (`project.md`). A hit fails
   the test.
-- A timeout exit is a hang to investigate, not a pass.
-- A round voided by another worker's build break is rerun after the fix; the break is reported.
+- A timeout exit is a hang to investigate, not a pass. The limit is never raised to run again.
+- A round voided by another worker's build break is run once more; if it breaks again the file is
+  reported and the worker stops. Nobody waits in a loop for the tree to clear.
 
 ## What QA never does
 

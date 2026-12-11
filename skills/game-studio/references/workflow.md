@@ -14,8 +14,7 @@ content, UI, art and tuning at any stage. Paths and tools come from `project.md`
    (SKILL.md "The ledger"). For a large programme write one plan doc with the scope and design;
    reuse existing plan docs. Status, rulings and progress never go into the plan doc: status is
    the ledger, rulings are short dated entries in the decision log.
-5. Order: data and logic before presentation; prep before exclusive-tool work; that work before its
-   integration sweep. Pull non-exclusive parts of later phases forward.
+5. Order: data and logic before presentation; prep before exclusive-tool work; that work before the final check of the build. Pull non-exclusive parts of later phases forward.
 6. Launch as many parallel workers as the caps allow; one owner per exclusive-tool slot.
 
 ## 2. Implementation order (every worker)
@@ -71,9 +70,9 @@ obsolete compatibility paths in the system you change (not unrelated ones).
    technical pass only.
 4. **Promote and wire in:** move the export and its import metadata into the runtime tree in one
    step (the project's promotion tool, if any) and import immediately, then wire in at the
-   consumer named in the brief; one quick in-game capture.
+   consumer named in the brief; one in-game capture.
 5. **Integration worker:** captures and comparisons at several resolutions, acceptance checks, seed
-   sweeps and campaigns for affected content, near-miss fixes.
+   sweeps and campaigns for affected content on the final check of the finished build, near-miss fixes.
 6. **Acceptance review:** a fresh visual polish worker judges the item against the project's
    reference set and its concept (SKILL.md "Quality without the user"); the builder's verdict
    does not count and the user is not asked.
@@ -96,7 +95,7 @@ output that has not been compared against them is a draft.
 - Seeds, layout, validation and scene instantiation stay separate and testable without rendering.
 - Keep connectivity, reachability of critical content, spawn clearance, bounded size/time, limited
   retries and a known-valid fallback. Every generated result is reproducible from its seed.
-- Validate with a corpus (see `qa.md`; once per iteration, on its QA task, after its last task): fixed showcase seeds plus a bounded random batch.
+- Validate with a corpus (see `qa.md`; once, on the final check of the finished build): fixed showcase seeds plus a bounded random batch.
 
 ## 6. Docs and knowledge
 
@@ -110,7 +109,7 @@ output that has not been compared against them is a draft.
 ## 7. Definition of done (worker)
 
 - Acceptance criteria met, or an honest BLOCKED with the exact blocker.
-- Changed code builds/parses; affected scenes/levels load; targeted tests pass; logs grep clean.
+- Changed code builds/parses; affected scenes/levels load; the task's short check passes; logs grep clean.
 - Visual changes: locked criteria pass on final captures at every resolution, plus a written manual
   review as a player.
 - Owning docs updated; handoff written; every gap you found and did not fix recorded as a ledger

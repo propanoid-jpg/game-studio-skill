@@ -81,7 +81,7 @@ for any sweep, art or balance follow-up.
 
 **Responsibilities:** models, rigs and animates in the live art tool session on its slot, following
 the project's art style; exports through the project's pipeline; wires the asset into the game; does
-**one quick in-game capture and review**. Checks the connection and inspects the scene before
+**one in-game capture and review**. Checks the connection and inspects the scene before
 modifying it, preserves unrelated open work, and checks proportions against the reference early.
 
 **Allowed:** its slot only; background/CLI export of existing sources; edits to its source files,
@@ -156,7 +156,7 @@ that self/probe comparisons pass, spec discrepancies as findings.
 
 ## Integration/validation worker
 
-**Responsibilities:** after an art drop or a large feature: seed sweeps (fixed seeds plus a bounded
+**Responsibilities:** on the final check of a finished build, or on a sweep the user asked for: seed sweeps (fixed seeds plus a bounded
 random batch), forced-fallback checks, campaigns, smoke slices, comparison rounds; fixes comparison
 near-misses in code or placement (not in art sources or criteria).
 

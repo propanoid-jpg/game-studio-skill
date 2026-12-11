@@ -17,7 +17,7 @@ CHANGES
 - Vault gap for the keeper: <question or page to update | none>
 
 DECISIONS
-- <decision> - reason: <why>; alternatives rejected: <if material>.
+- <decision> - reason: <why>; alternatives rejected: <each one you weighed, or none>.
 
 RESULTS
 - Tests: <command> -> <N pass / M fail / K timeout>; results file: <path>. Logs grep clean: yes/no.

@@ -1,7 +1,7 @@
 # Worker brief template
 
 Before launching, choose the worker's model tier and runtime ID per SKILL.md "Runtime model mapping" and "Model choice". Copy, fill every `<...>`,
-delete lines that do not apply. Size the chunk for about 80 tool calls, or for the `BUDGET N` that `ledger.py next` prints beside the task (never below about 50: every
+delete lines that do not apply. Size the chunk for 80 tool calls, or for the `BUDGET N` that `ledger.py next` prints beside the task (never below 50: every
 fresh worker pays an orientation cost) and split larger work by file ownership. A model above the
 role's default needs its reason on the CHUNK MODEL line. The brief must be self-contained: the worker cannot see the
 coordinator's conversation or memory.
@@ -11,7 +11,8 @@ You are a fresh worker on <project> (workspace root <workspace_root>; engine pro
 SKILLS: <one or two domain skills that match this chunk, by exact name, e.g. game-studio:godot-ui, game-studio:hud-system (index: <skill_dir>/references/skill-catalogue.md) | none (<reason>) when none fits; the launch is refused without this line | delete the line only for surveyor, knowledge-keeper, coordinator-helper>  <- FIRST ACTION: load each with the Skill tool, before any other call (keep this line here, in the first lines: the launch is refused when it sits lower)
 CHUNK MODEL: <runtime-valid model>; complexity: <light | medium | complex | hardest>; reason: <current work or concrete failure>
 VALIDATION HANDOFF: <focused checks retained; exact routine checks and next fresh cheaper-tier owner after design settles>
-BUDGET: about <80> tool calls, then hand off PARTIAL with a resume point; image reads <12>, boards first
+LONG RUNS: none  <- or the runs, on exactly two kinds of task: the final check of a finished build, a sweep the user asked for (<date>)
+BUDGET: <80> tool calls, then hand off PARTIAL with a resume point; image reads <12>, boards first
 SKILL DIR: <skill_dir>
 LEDGER: python <skill_dir>/../../scripts/ledger.py (run from the project root); your task <id> on scope row <key>
 ROLE: <Feature/system worker | Art owner | Prep worker | Integration/validation worker |
@@ -40,8 +41,9 @@ FILES
 - Everything else: read-only. Report needed changes as findings.
 
 ACCEPTANCE
-- <targeted tests to pass, exact commands>
-- <corpus: areas, seeds (fixed + random batch), invalid/fallback counts, hash stability>
+- <build/parse check, exact command>
+- <the one focused test or capture that shows this change works, exact command; 10 engine runs and 10 minutes of run time at most>
+- <only when LONG RUNS names them: corpus areas and seeds (fixed + random batch), invalid/fallback counts, hash stability; bots; walks>
 - <visual: sketch + locked criteria at <resolutions> (path), all pass, manual review as a player>
 - <balance: before/after table from recorded data>
 - <docs to update>
@@ -64,17 +66,18 @@ WORKER RULES (canonical: <skill_dir>/references/worker-rules.md)
 
 HANDOFF
 - Write <evidence folder>/handoff.txt using <skill_dir>/templates/handoff.md.
-- Next owner after you: <e.g. integration worker runs sweeps X, Y>.
+- Next owner after you: <role and what it does next | none>.
+- Docs to update: <paths | none>.
 - Vault: <pages for a knowledge-keeper update brief | "none: no decision or system fact introduced">. Report any vault gap as a finding; never file a routine lookup to the vault yourself.
 - Acceptance checks (paste `LEDGER check list <id>` here): the task is done only when each has passed. Run each one and record it with `LEDGER check pass <id> <N> --evidence <path>` or `LEDGER check fail <id> <N> --note "<what you saw>"`.
 - Findings: record each gap you did not fix with `LEDGER finding "<what>" --from <your task ID> --row <key> --sev <S0-S3> --evidence <path>`; never label one out of scope or for later.
-- Return a concise report: status, files, decisions, numbers, test counts, image paths, finding IDs.
+- Return a report of 1,500 characters at most: status, files, decisions, numbers, test counts, image paths, finding IDs.
 ```
 
 ## Role-specific additions
 
 - **Art owner:** asset list in queue order, prep packet paths (concepts, sketches, locked criteria,
-  spec, capture cases), export manifests, wiring target; "one quick in-game capture only; name the
+  spec, capture cases), export manifests, wiring target; "one in-game capture only; name the
   integration worker's outstanding sweeps in your handoff".
 - **Prep worker:** assets, capture environment, resolutions, stability probes, proof the current
   state fails, spec discrepancies to report.

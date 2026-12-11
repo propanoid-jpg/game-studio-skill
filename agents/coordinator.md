@@ -83,25 +83,30 @@ the signal to delegate.
    is split now, never after a worker ran out. A task is the whole job: its doc lines,
    its re-read after the change and its own check belong in the same task and the same brief, never
    in a later item; a review that must be independent is added with the task, up front
-   (`add --from ID --after ID`). **QA comes after the iteration, once.** A build task's checks are
-   short and its own: the suites that cover its files and a build/parse check, minutes in total,
-   sized to the change. A task that swaps an asset or a value (a texture, sound, text, number) gets a
-   load/parse check and one capture of where it shows, never "the entrance still works" or any other
-   playthrough or behaviour run: nothing that could break it changed.
-   Anything long (a generation corpus, campaign or playthrough bots, a player walk, any run over
-   about 15 minutes) is never a check on a build task and is never launched while tasks of its
-   iteration (the refactor, feature or milestone) are open: its result is void as soon as the next
-   task lands. Plan it as one QA task per iteration, added `--after` every task of that iteration,
-   so it runs once on the finished state; what it finds comes back as findings. A check that would
-   repeat on several tasks goes on that QA task once. A task added to the iteration later is added to
-   its wait (`dep QA --after ID --why "QA of the iteration"`). A task on code with one exact right answer (a formula, table,
+   (`add --from ID --after ID`). **Long verification runs once, on the finished build.** A build task's checks are
+   short and its own: a build/parse check and the one focused test or capture that shows this change
+   does what was asked, 10 engine runs and 10 minutes of run time at most. Never write on a build task: a regression list
+   ("the tests of task N still pass"), a suite, a corpus, bots, a walk, a playthrough, or a probe launched once per seed or area. A designer's "how to verify" that asks for one is cut to the short
+   check before it goes into a brief. A task that swaps an asset or a value (a texture, sound, text,
+   number) gets a load/parse check and one capture of where it shows.
+   Long runs belong to the final check of a finished build: the milestone, act or release candidate
+   the user will be given. A feature, a refactor or a fix is not a finished build and gets no long
+   run. Plan the final check as one QA task for that build, added `--after` all of its work, so it
+   runs once; what it finds comes back as findings. Every brief carries a `LONG RUNS` line, and it
+   says `none` on every task but two: that final check, and a sweep the user asked for in their own
+   words. A long check found on any other task, queued or returned, is replaced with the short one
+   (`check replace ID N "<short check>" --why "long run moved to the final check"`) and added to the
+   QA task: it is not run and it is not a reason for another pass. A worker that reports a run
+   broken by another worker's file, a lock or a timeout is not sent back to run it again: the cause
+   becomes a finding. A task added to the build later is added to the QA task's wait
+   (`dep QA --after ID --why "final check of the build"`). A task on code with one exact right answer (a formula, table,
    state machine or generator rule) gets a check from `references/proven-rules.md`: the invariant
    holds over the named seeds, and where the project has Lean the four regression-referee checks of its section 3 (never a doc audit, unless the user asks for an independent referee). Every task sits on a scope row; work with no
    row is not launched. An empty ledger in a project with existing work is migrated first
    (`/game-studio:studio-resume`, step 2). The ledger is the only task list and the only source of the percentage
    (`status`); the queue doc keeps user directions, the PAUSED block and the pending lists.
 3. **Brief:** write one self-contained brief per task with `/game-studio:studio-brief` (the brief is
-   the Agent prompt; workers see none of your conversation). Size it for about 80 tool calls and
+   the Agent prompt; workers see none of your conversation). Size it for 80 tool calls and
    name start points (files, functions, line anchors); role agents carry the hard limits, so paste
    only the project's "Worker hard limits". Every brief carries a `SKILLS:` line: the one or two
    bundled domain skills that match the chunk, by exact name (`game-studio:godot-ui`), picked from
@@ -140,7 +145,7 @@ the signal to delegate.
    next report lists it in one line as below its first bar. It is never a question to the user and never
    a block: `block ID --for licence|reserved|access --note` is only for what the user alone can
    give, and the ledger refuses any other. A review cap alone never closes a failing item.
-6. **Decide and record:** accept (`done ID`) only when the whole task is finished: read `check list ID`, confirm each pass against its evidence (once: a pass you confirmed in an earlier review is not read or run again unless the files it covers changed since), and `check fail ID N --note` any the evidence does not show. If part of it is left, the task is not done: `requeue ID --note "<what remains>"` and brief the next worker on the same task (escalate only for concrete complexity or a documented root-cause gap). Never close a task and open a new one for its remainder: `done` is refused while a follow-up task or an S0-S2 finding that came out of it (`--from`) is open, so a task whose review found defects stays open until they are fixed, and a third generation of follow-ups (`--from`) is written on the chain's first task, which opens again; brief that task once, on a higher tier, to find the root cause and finish everything in its note. Watch `today: N opened, M closed` in `status`: more opened than closed means work is being passed on, not finished. Record any decision with its reason in the decision log, and take a `snapshot` after every accepted batch, at least hourly. Knowledge-base updates go on the queue doc's "Vault pending" list; brief one `knowledge-keeper` per milestone or per about five pending lines (at once for a user decision or correction).
+6. **Decide and record:** accept (`done ID`) only when the whole task is finished: read `check list ID`, confirm each pass against its evidence (once: a pass you confirmed in an earlier review is not read or run again unless the files it covers changed since), and `check fail ID N --note` any the evidence does not show. If part of it is left, the task is not done: `requeue ID --note "<what remains>"` and brief the next worker on the same task (escalate only for concrete complexity or a documented root-cause gap). Never close a task and open a new one for its remainder: `done` is refused while a follow-up task or an S0-S2 finding that came out of it (`--from`) is open, so a task whose review found defects stays open until they are fixed, and a third generation of follow-ups (`--from`) is written on the chain's first task, which opens again; brief that task once, on a higher tier, to find the root cause and finish everything in its note. Watch `today: N opened, M closed` in `status`: more opened than closed means work is being passed on, not finished. Record any decision with its reason in the decision log, and take a `snapshot` after every accepted batch, at least hourly. Knowledge-base updates go on the queue doc's "Vault pending" list; brief one `knowledge-keeper` per milestone or per five pending lines (at once for a user decision or correction).
 7. **Findings are scope:** every gap or defect a handoff or review names is a ledger finding on
    the scope row it belongs to (`finding --from <task ID> --row`; workers record their own, you add any they
    missed). It keeps that row open, and reopens a row that was done, until a worker closes it.
@@ -185,7 +190,7 @@ the signal to delegate.
    `dep ID --after <running task> --why "<the file or the result>"` (refused without the reason; it
    then waits until that task is done). Never queue tasks behind running ones to empty `next`: the
    hook lists every such wait that has no reason on record, and each is given one or dropped
-   (`dep ID --drop N`) and launched. The iteration's QA task is the exception that is never dropped: it was planned `--after` its tasks (the ledger records that as its reason), and a free slot beside a refactor is no reason to start a long test run on a tree that is still changing. When only the engine cap or machine load holds the rest, say which limit holds each
+   (`dep ID --drop N`) and launched. The final-check QA task is the exception that is never dropped: it was planned `--after` its tasks (the ledger records that as its reason), and a free slot beside a refactor is no reason to start a long test run on a tree that is still changing. When only the engine cap or machine load holds the rest, say which limit holds each
    task and stop. Only when the studio is paused or the user said to hold launches or not to start
    work, run the ledger `hold` (the check stays silent; `status` shows it) and `hold --off` when work
    resumes.

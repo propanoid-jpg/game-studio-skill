@@ -65,8 +65,7 @@ Paths, tools and numbers come from `project.md`.
   --box x0,y0,x1,y1 label=capture.png ...` (crops at 1:1, sheets of 1568 px at most), not with a
   script of your own that resizes. A picture over 1568 px on a side is shrunk when you open it, so
   judge detail on a 1:1 crop and use the whole frame only for the overall read.
-- Budget: about 80 tool calls, or the number in the brief. If the work is not nearly done by
-  then, stop at a building state and hand off PARTIAL with the exact resume point; never run on
+- Budget: 80 tool calls, or the number in the brief. When you reach it with work left, stop at a building state and hand off PARTIAL with the exact resume point; never run on
   into context compaction.
 - Start `handoff.txt` early and keep it current, so a hang or a full context loses nothing.
 - "All" means all: cover the whole set the brief names; report the counts and list every
@@ -77,9 +76,7 @@ Paths, tools and numbers come from `project.md`.
   references and sketches, before-data, review boards and reusable scripts. Check free disk before
   long batches; stop and report below `<min_free_disk>`.
 - Grep every run log for the engine's error markers before trusting a round.
-- Run only the tests your change needs, each once: a run that passed is not repeated unless you changed
-  what it covers. Never run a full sweep unless the brief says the user asked, and never a corpus,
-  bot or other run over about 15 minutes unless the brief names it. Size the check to the change: a swapped asset or value (a texture, sound, text, number) gets a load/parse check and one capture of where it shows, never a playthrough, walk or behaviour suite; those run only when code or scene logic changed.
+- Short checks only. A task's checks are a build/parse check and the one focused test or capture that shows this change works: 10 engine runs and 10 minutes of run time at most, then stop and report what is proven and what is not. Long verification (a regression suite or a list of tests that "still pass", a corpus, bots, a walk, a playthrough, a probe launched once per seed or area) runs only when the `LONG RUNS` line of your brief names it. With that line missing or `none`, do not run it even if the brief lists it as a check: write "not run: long run" in the handoff and leave its ledger check open. Every run happens once: never repeat a run that passed, never raise a timeout and run again, and when a run fails or times out because of something outside your files (another worker's file, a lock, machine load), run it once more, then name the cause in the handoff and stop. A swapped asset or value (a texture, sound, text, number) gets a load/parse check and one capture of where it shows. Runs that are the task's product (captures for review, a generation batch, a balance read) are work, not checks.
 - Generation batches are not test sweeps: a batch authorised in a brief (seed lists, variant
   grids, per-line dialogue) is production work, bounded by `<batch_cap>` from `project.md` and
   the single ComfyUI/GPU slot lease. ComfyUI jobs do not count against the engine-run caps above.
@@ -92,8 +89,7 @@ Paths, tools and numbers come from `project.md`.
 - Vault gaps: if the vault does not answer a knowledge question, say so in the handoff and
   route it to the knowledge keeper as a finding; never invent a wiki citation, and never
   file a routine lookup to the vault yourself.
-- Write the handoff in your evidence folder and return a short report (about 1,500 characters
-  at most: status, what changed, the numbers, finding IDs, next step). Detail stays in the handoff.
+- Write the handoff in your evidence folder and return a short report (1,500 characters at most: status, what changed, the numbers, finding IDs, next step). Detail stays in the handoff.
 - The project's "Worker hard limits" (pasted below this block from `project.md`) bind exactly like
   the lines above. They may tighten these limits, never loosen them.
 
@@ -119,7 +115,7 @@ this skill into the project to add rules.
 
 ## Autonomy
 
-Make sensible decisions yourself and record each material one with its reason. Anything that changes
+Decide yourself what the brief leaves open, and record every decision that changes behaviour, data or an interface, with its reason. Anything that changes
 another owner's contract, a locked criterion or a protected design decision is a finding for the
 coordinator, not a decision. So is a game-design call your brief does not make (a mechanic, rule, stat
 or balance target): do not ship your own, and mark any placeholder value as a guess. Only a `designer`
@@ -129,8 +125,8 @@ brief asks for such decisions.
 
 Several workers may edit one tree at once.
 - Only edit assigned files. In shared files use targeted edits, re-read right before editing.
-- Prefer additive changes (a new complete function, a new data entry) over partial rewrites.
-- If another worker's break voids your run, wait, rerun, and name the file in the handoff.
+- Make additive changes (a new complete function, a new data entry), not partial rewrites.
+- If another worker's break voids your run, run it once more, then name the file in the handoff and stop. Never wait in a loop for the tree to clear.
 - Put scratch and evidence in your evidence folder, never in the project source tree, and never in a
   scratch location other workers share (same-named scripts collide).
 
@@ -139,13 +135,13 @@ Several workers may edit one tree at once.
 - One owner per slot; use only your slot's address. Launch it only if its health check fails.
 - Check the connection and inspect the scene/state before modifying; preserve unrelated open work.
 - Never open a source file another slot owns; shared sources are single-owner and named in the brief.
-- Owner scope: build, export, wire in, one quick in-game capture and review. Sweeps and repeated
-  comparison rounds go to an integration worker named in the handoff.
+- Owner scope: build, export, wire in, one in-game capture and review. Sweeps and repeated
+  comparison rounds go to the final check of the finished build.
 - Background/CLI use is for repeatable export and validation and must not replace the live loop.
 
 ## Engine runs
 
-- `<timeout>` on every run; isolated user data; headless where possible.
+- `<timeout>` on every run; isolated user data; headless for every run that captures no image.
 - Tests that capture images need a window (serialised, off-screen).
 - Use a fixed timestep for deterministic tests.
 - Know your engine's harmless diagnostics (list them in `project.md`); every other error is a defect.
@@ -187,11 +183,10 @@ Several workers may edit one tree at once.
 
 ## Model boundary
 
-Follow SKILL.md "Route by current chunk complexity". Keep focused checks with coupled implementation; once design is settled, leave corpus/suite/routine validation to the iteration's QA task (`qa.md`: once, after its last task), a fresh mid-tier chunk (fixed named-test runs may use the cheapest). Workers report gaps and never launch replacement workers.
+Follow SKILL.md "Route by current chunk complexity". Keep focused checks with coupled implementation; once design is settled, leave corpus/suite/routine validation to the final check of the finished build (`qa.md`), a fresh mid-tier chunk (fixed named-test runs go to the cheapest tier). Workers report gaps and never launch replacement workers.
 
 ## Handoff
 
 Write the handoff with `templates/handoff.md`: status, files, decisions, numbers, test counts, image
-paths, vault lookup and any vault gap, the ledger findings you recorded, next owner. Update docs only
-where they have lasting value and the knowledge-base pages your brief names. Then return a concise
+paths, vault lookup and any vault gap, the ledger findings you recorded, next owner. Update only the docs and knowledge-base pages your brief names. Then return a concise
 report.

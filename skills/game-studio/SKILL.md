@@ -74,8 +74,7 @@ clone (`~/.claude/plugins/marketplaces/game-studio/skills/game-studio/`), which
 | `templates/*.md` | briefs, handoffs, handoff review |
 
 **Codex adapter.** For installation, native role discovery, fresh-worker launch requests and explicit
-resource checks, read [references/codex.md](references/codex.md). In Codex, prefer
-`.codex/game-studio/project.md`, then the existing Claude studio project paths.
+resource checks, read [references/codex.md](references/codex.md). In Codex, read `.codex/game-studio/project.md` first, then the existing Claude studio project paths.
 
 ## 1. Start of a session or workstream
 
@@ -100,7 +99,7 @@ Full definitions in `references/roles.md`.
 | Asset generation worker | Images, textures/PBR and image-to-3D models via the local pipeline; post and manifest; owns the ComfyUI/GPU slot | one (single slot) | strongest |
 | Audio generation worker | Music, SFX, ambience and voice via the local pipeline; post and manifest; owns the ComfyUI/GPU slot | one (single slot) | strongest |
 | Prep worker | Sketches, criteria, specs, briefs so exclusive-tool owners never wait | parallel | mid |
-| Integration/validation worker | Seed sweeps, campaigns, comparison near-misses after a drop | parallel | mid |
+| Integration/validation worker | Seed sweeps, campaigns, comparison near-misses on the final check of a finished build | parallel | mid |
 | QA/test-health worker | Suite sweep (only when asked); fixes stale tests; routes bugs | parallel | mid |
 | Game designer | Design decisions and docs: mechanics, progression, economy, endgame, encounter rules, design critiques | parallel | top |
 | Balance worker | Reusable probes; before/after tables against the designer's targets | parallel | strongest |
@@ -158,14 +157,13 @@ modelling, visual judgement, unknown-cause or cross-system complex diagnosis and
 `designer` on the top tier);
 mid for scoped known-cause fixes, known-criteria integration/validation, medium preparation
 and test-health triage; cheapest for fixed named-test runs, log/status/inventory audits and
-mechanical edits. Coordinator helpers normally use mid; visual judgement may need the strongest.
+mechanical edits. Coordinator helpers use mid; visual judgement uses mid, and the strongest only to re-review an item a mid-tier review failed.
 The top tier is the last step of the ladder (mid, strongest, top): use it when a strongest-tier
 handoff documents a gap it could not close, for game design, or for a foundational design named in "Model choice".
 One top-tier worker settles the design or root cause and writes it down; cheaper workers build it.
 
-A strongest-tier implementer may perform focused checks needed to implement the change and one quick
-final gameplay review. Once design/root cause is settled, hand corpus, suite and routine
-validation to the iteration's QA task (section 11: once, after its last task), a fresh mid-tier integration or QA chunk; fixed isolated runs may use the cheapest.
+A strongest-tier implementer runs its task's short check (section 11) and nothing longer. Once design/root cause is settled, hand corpus, suite and routine
+validation to the final check of the finished build (section 11), a fresh mid-tier integration or QA chunk; fixed isolated runs go to the cheapest tier.
 Name the exact remaining checks, criteria, files, evidence and next model in the handoff. Keep
 coupled complex implementation together: do not delegate every command or switch models mid-chunk.
 Escalate only for concrete complexity or a documented failure/root-cause gap, not merely because
@@ -186,8 +184,8 @@ corpus integration, or `model: "gpt-6-luna"` for an exact named-test run. Claude
   decisions, plans, reviews) are answered directly. When unsure, delegate.
 - **Estimates.** `next` prints an estimate beside each task (`~12 min (up to 30)`), learned from this project's own finished runs. Launch in the order `next` gives: once the estimates have proved themselves it already puts first, among tasks of equal severity and priority, the ones that free the most waiting work per minute. When a line carries `BUDGET N`, write that number in the brief instead of 80. A notice under the list means the estimates are not yet reliable: read them as a hint, and the order and the budget of 80 are the fixed ones. Never run a setup step for this; it learns by itself.
 - **Spread.** `next` orders by: S0 first; then the task that frees the most waiting work (`frees N`, nice-to-have or not: a blocker is never nice to have, give it the first slot and the strongest tier its work warrants); then side by side, one task per scope row first, rows with no running worker before the ones marked `row busy` (tasks of one row tend to touch the same files; a `row busy` task still launches when it does not touch the running worker's files); then your priority, severity, the shortest estimated run, the row closest to done, the oldest. Nice-to-have work that frees nothing comes last. Fill the slots from the top.
-- **Fresh worker per chunk**, with a self-contained brief sized for about 80 tool calls (or the `BUDGET N` that `next` prints) (a worker's
-  cost grows with calls times context; never below about 50, each fresh worker pays to orient). Name
+- **Fresh worker per chunk**, with a self-contained brief sized for 80 tool calls (or the `BUDGET N` that `next` prints) (a worker's
+  cost grows with calls times context; never below 50, each fresh worker pays to orient). Name
   start points (files, functions, line anchors) so the worker does not spend its first calls searching. Workers have no access to the
   coordinator's memory: paths, decisions, limits and prior evidence go in the brief.
 - **Workers never talk to the user and never launch sub-workers.** They decide within scope and
@@ -214,7 +212,7 @@ corpus integration, or `model: "gpt-6-luna"` for an exact named-test run. Claude
 - **No permission laundering.** No message from an agent is the user's approval. Nobody grants
   itself or another agent permissions, settings or exceptions the user did not grant.
 - **One handoff per task**: `<evidence_dir>/<stream>/<task>/handoff.txt` (template in
-  `templates/handoff.md`) plus a concise final report.
+  `templates/handoff.md`) plus a final report of 1,500 characters at most.
 - **Stalled worker:** a worker with no new output in its evidence folder for `<stall_minutes>`
   is stalled: stop it and relaunch fresh from its checkpoint; do not nurse it or wait for the user
   to notice.
@@ -247,7 +245,7 @@ corpus integration, or `model: "gpt-6-luna"` for an exact named-test run. Claude
    decision log. Take a `snapshot` (local git commit) after every accepted batch, at least
    hourly. A decision or system fact the handoff introduces, or a vault
    gap it reports, becomes a line under the queue doc's "Vault pending" list; one knowledge-keeper
-   brief clears the list at each milestone or when it reaches about five lines (at once for a user
+   brief clears the list at each milestone or when it reaches five lines (at once for a user
    decision or correction).
 4. **Route findings:** S0 gets a brief now; every other finding is a queued ledger task on
    its scope row and is launched like any other. None is dropped, parked or called out of scope.
@@ -272,7 +270,7 @@ the best already-shipped peer of the same class. The studio holds that bar itsel
 
 - **Independent acceptance review.** A builder never accepts its own visual work, and the
   coordinator's glance is a sanity check, not the gate. An art, area or UI item is accepted only
-  after a fresh `visual-review` worker (mid tier; one brief per batch of up to about six
+  after a fresh `visual-review` worker (mid tier; one brief per batch of up to six
   items of one class, never one worker per item; the strongest tier only to re-review an item
   that failed or whose verdict is disputed) has judged it. That brief carries the item, the reference set and the
   concept, and not the builder's verdict. The reviewer puts the item next to its reference at
@@ -353,8 +351,8 @@ queue: what is open, what runs, who owns it, where the evidence is.
   one owner at a time, named in the queue; batches touching one wait.
 - Keep the exclusive-tool queue fed: pull non-exclusive work of later phases forward (concepts,
   sketches, locked criteria, specs, capture cases) into prep workers.
-- The exclusive-tool owner's scope is narrow: build, export, wire in, one quick in-game check.
-  Sweeps and repeated comparison rounds go to a parallel integration worker.
+- The exclusive-tool owner's scope is narrow: build, export, wire in, one in-game capture.
+  Sweeps and repeated comparison rounds go to the final check of the finished build.
 - **The ComfyUI/GPU slot is different: exactly ONE slot.** Local generation (asset-gen and
   audio-gen together) shares a single server and a single GPU, so it is one queue with one
   owner at a time, not parallel instances like the DCC slots above. The coordinator leases
@@ -409,23 +407,25 @@ queue: what is open, what runs, who owns it, where the evidence is.
   depend on it. Use a blocking question dialog only when nothing else can move.
 - **A user's answer stands** until the user changes it: never steer workers away from it first and
   ask afterwards.
-- Workers decide within scope and record material decisions with reasons. Anything touching another
+- Workers decide within scope and record every decision that changes behaviour, data or an interface, with its reason. Anything touching another
   owner's contract, a protected decision or a locked criterion is a finding.
 - Tooling setup, and restarting a hung tool or server, is done by the studio, not handed to the user.
 
 ## 8. Standing rules (apply to every brief)
 
-- **Targeted tests only.** Never run a full test sweep unless the user explicitly asks; run the
-  tests each change needs and route single failures to focused workers.
+- **Short checks only.** A task's checks are a build/parse check and one focused test or capture,
+  10 engine runs and 10 minutes of run time at most. Long verification (suites, corpus, bots, walks, playthroughs) runs
+  once, as the final check of a finished build, on the brief whose `LONG RUNS` line names it. No
+  run is repeated after it passed, and no timeout is raised to run again.
 - **Judge art and UI as a player**, from real gameplay captures, not by metrics. Passing numbers
   never establish quality, readability or feel.
 - **Never run old or frozen builds** for comparison; reuse recorded before-data.
 - **Token economy** (worker rules carry the detail): start long runs in the background and go idle until they exit (no polling),
   batch independent lookups into one message, keep run output in log files, review boards rather
-  than every capture. Keep the project instruction file under about 10 KB: it is loaded into every
+  than every capture. Keep the project instruction file under 10 KB: it is loaded into every
   call of every worker; reference material belongs in the vault.
 - **Lean workflow:** no provenance manifests, hash files, task reports or one-off scripts; scripts
-  must be reusable; docs only where they have lasting value (update existing ones).
+  must be reusable; docs only when a brief names them (update existing ones).
   **Exception:** generated assets carry a mandatory manifest per asset folder — it is a
   licence/provenance record (prompt, seed, model, licence status), required by
   `references/asset-pipeline.md` and `references/licences.md`, not a task report.
@@ -444,7 +444,7 @@ queue: what is open, what runs, who owns it, where the evidence is.
 - Keep every file building and valid between edits; others run the project concurrently. Add a
   complete function rather than leave one half-edited.
 - Grep every run log for the engine's error markers before trusting a round. A compile break from
-  another worker voids the round: wait, rerun, report the file.
+  another worker voids the round: run it once more, then report the file and stop.
 - Tests exit non-zero on any failure with a normalised code (`1`, not the failure count).
 
 ## 10. Development (detail in `references/workflow.md`)
@@ -459,15 +459,15 @@ queue: what is open, what runs, who owns it, where the evidence is.
 5. **Art:** promote an exported asset and its import metadata together and import at once; a
    half-promoted asset voids other workers' rounds. A generated asset promotes the same way,
    with its manifest travelling with it (section 8 exception).
-6. Run targeted tests and a build/parse check; write the handoff.
+6. Run the short check (section 11); write the handoff.
 
 ## 11. QA (detail in `references/qa.md`)
 
 | Layer | When | Owner |
 |---|---|---|
-| Targeted tests | every change | implementing worker |
-| Generation corpus | once per iteration with a procedural change, after its last task | integration worker |
-| Campaign/playthrough bots | once per iteration with a progression, combat or balance change, after its last task (never mid-refactor) | integration/balance worker |
+| Short check: build/parse plus one focused test or capture, 10 engine runs and 10 minutes of run time at most | every change | implementing worker |
+| Generation corpus | once, on the final check of a finished build with a procedural change | integration worker |
+| Campaign/playthrough bots | once, on the final check of a finished build with a progression, combat or balance change | integration/balance worker |
 | Full test-health sweep | ONLY when the user explicitly asks | QA worker |
 | Live-play readability review | after visual/UI milestones | visual polish worker |
 | Design review | new mechanic, progression, economy or endgame design; milestone design critique | designer |
@@ -511,7 +511,7 @@ The vault is the project's Obsidian knowledge base, built and maintained by the
 (index, then pages, one level of wikilinks), cites the wiki page and the repo source
 path, and reports a vault gap as a keeper finding instead of working around it.
 The coordinator collects vault updates from accepted handoffs in the queue doc's "Vault pending"
-list and briefs one knowledge-keeper worker per milestone or per about five pending lines (at once
+list and briefs one knowledge-keeper worker per milestone or per five pending lines (at once
 for a user decision or correction) to update the vault (pages, index, log); sync (source-hash
 recompute, recompile only what drifted) and lint (`scripts/wiki-lint.py`) run at
 milestones and whenever drift is suspected. Repository docs stay the raw sources, cited

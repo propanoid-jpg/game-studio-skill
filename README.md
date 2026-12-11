@@ -369,6 +369,14 @@ recently opened and closed items, what the ledger would launch next, and flow me
   - 1.19.2: `next` is ordered by blockers first (the task that frees the most waiting work, nice-to-have
     or not; such a task may launch beside real work), then side by side over scope rows, then priority,
     severity, shortest estimated run, the row closest to done, the oldest.
+    - 1.19.4: workers still spent most of a task in engine runs. The coordinator and the designer wrote
+    the long runs into the checks (six walk probes, "the tests of task N still pass"), and "unless
+    the brief names it" let them through; workers ran a check again after another worker's file broke
+    the tree, and raised a timeout to run again. Now a task's checks are a build/parse check and one
+    focused test or capture, 10 engine runs and 10 minutes of run time at most. Long verification runs once, as the final
+    check of a finished build, and only on the brief whose `LONG RUNS` line names it. A run broken
+    from outside the worker's files is run once more, then reported. The gate reminds a worker of
+    this on every 10th engine run.
   - 1.19.3: the coordinator launched corpus and bot runs of hours in the middle of a refactor, and the
     same checks were run again on every pass. Long QA is now one task per iteration, planned `--after`
     all its tasks; `add --after` records the planned order as the wait's reason, so the Stop hook no
