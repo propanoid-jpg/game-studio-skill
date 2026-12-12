@@ -33,10 +33,11 @@ Coordinator (or `game-studio:coordinator-helper`). Follows section 15 of the `ga
    loads only the skills its brief names. Do not load a domain skill yourself to paste it into a
    brief. Write `SKILLS: none (reason)` when none fits: the launch gate refuses a brief without
    the line. Delete the line only for `surveyor`, `knowledge-keeper` and `coordinator-helper`
-   (no Skill tool). In Codex the same skills are installed by the adapter
+   (no Skill tool). In Codex and Antigravity the same skills are installed by the adapter
    under their bare names (`godot-ui`).
 6. Add the role-specific lines from the template. In Claude, launch with the Agent tool using
    `subagent_type: "game-studio:<role>"`. In Codex, use `collaboration.spawn_agent` with `task_name`,
-   `message`, the mapped `model`, and `fork_turns: "none"` for a fresh worker. Set the LEDGER line (the command printed at session start, the task ID and its scope row); the launch is refused without it, and the task is marked running automatically.
+   `message`, the mapped `model`, and `fork_turns: "none"` for a fresh worker. In Antigravity, invoke the
+   custom subagent `game-studio-<role>` and run `ledger.py start <id>` yourself after the launch. Set the LEDGER line (the command printed at session start, the task ID and its scope row); the launch is refused without it, and the task is marked running automatically.
 
 Return the brief text (or launch it, if asked to).

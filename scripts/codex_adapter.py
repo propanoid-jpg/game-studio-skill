@@ -41,16 +41,16 @@ def roles():
     return [p.stem for p in sorted((ROOT / "agents").glob("*.md")) if p.stem != "coordinator"]
 
 
-def instructions(name):
+def instructions(name, runtime="Codex"):
     _, body = role(name)
     skill = ROOT / "skills" / "game-studio"
     prefix = (
-        "CODEX RUNTIME: You are a fresh " + name + " worker, never the coordinator.\n"
+        runtime.upper() + " RUNTIME: You are a fresh " + name + " worker, never the coordinator.\n"
         "Read " + str(skill / "SKILL.md") + " and " + str(skill / "references/worker-rules.md") + ".\n"
         "Read .codex/game-studio/project.md first, falling back to .claude/game-studio/project.md "
         "or .claude/skills/game-studio/project.md. The launch brief defines owned files, acceptance, "
         "resource limits and evidence location. Higher-priority runtime and user instructions win.\n"
-        "Claude tool names/frontmatter below are role guidance, not Codex tool grants. "
+        "Claude tool names/frontmatter below are role guidance, not " + runtime + " tool grants. "
         "Use only available authorized tools. Never spawn sub-workers. "
         "Return questions/blockers to the coordinator through the available agent messaging tool.\n"
         "A surveyor must remain read-only and return its handoff in the final agent reply; "
@@ -73,9 +73,72 @@ def toml_role(name):
     return text
 
 
+def markdown_role(name):
+    """An Antigravity custom subagent: .agents/agents/<name>.md, YAML frontmatter then the system prompt."""
+    metadata, _ = role(name)
+    # Only tool names the Antigravity subagent docs list. No invoke_subagent: workers never spawn workers.
+    tools = ["read_file", "run_command", "send_message"] if name == "surveyor" else [
+        "read_file", "edit_file", "write_file", "run_command", "send_message"]
+    # Measured on agy 1.5.30: only inherit, flash and pro are accepted (an exact model ID drops the agent),
+    # flash runs Gemini 4 Hydrogen (high), pro runs Hydrogen (xhigh), inherit runs the session model
+    # (Neon or Carbon), and invoke_subagent's Model parameter does not override the role file.
+    tier = {"haiku": "flash", "sonnet": "pro"}.get(metadata.get("model"), "inherit")
+    return ("---\n" + MARK + "\nname: game-studio-" + name + "\ndescription: " +
+            json.dumps(metadata["description"], ensure_ascii=False) +  # a JSON string is a valid YAML scalar
+            "\nsubagent: true\nmainAgent: false\nmodel: " + tier + "\ntools: [" + ", ".join(tools) + "]\n---\n\n" +
+            re.sub(r"(?m)^Codex worker default:.*\n", "", instructions(name, "Antigravity")))
+
+
+def antigravity_rule():
+    """The always-on workspace rule. A rule without a valid trigger is silently discarded."""
+    ledger = 'python "' + str(ROOT / "scripts/ledger.py") + '"'
+    adapter = 'python "' + str(ROOT / "scripts/codex_adapter.py") + '"'
+    return "---\ntrigger: always_on\n" + MARK + "\n---\n\n" + (
+        "## Game Studio coordinator (Antigravity)\n"
+        "This rule is loaded into every agent of this workspace. If your system prompt says you are a "
+        "game-studio worker, you are that worker and this section is background only. Otherwise you are the "
+        "main session: run it as the studio coordinator and delegate implementation, research, art and "
+        "validation to fresh studio workers. Answer management questions and review handoffs yourself. "
+        "Workers must not spawn sub-workers.\n"
+        "Read " + str(ROOT / "skills/game-studio/SKILL.md") + " and " +
+        str(ROOT / "skills/game-studio/references/antigravity.md") + ". In the studio's skill texts "
+        "${CLAUDE_PLUGIN_ROOT} means " + str(ROOT) + ". Any Codex block in AGENTS.md is for Codex only.\n"
+        "At the start of a session read the studio project file (.codex/game-studio/project.md, else "
+        ".claude/game-studio/project.md, else .claude/skills/game-studio/project.md), then the top of the "
+        "queue doc it names (docs/TODO.md if it names none; PAUSED block, latest user directions), and "
+        "CLAUDE.md in the project root if present: it holds the project's standing instructions and "
+        "Antigravity does not load it. LEDGER command = " + ledger +
+        " (run it from the project root; put this line in every brief). Run LEDGER status, then follow the "
+        "studio-resume skill: the ledger, the queue doc and the evidence folders are shared with Claude Code "
+        "and Codex sessions, so work continues from where the last session stopped. A task that LEDGER "
+        "list --status running shows has no live worker in a new session: read its evidence folder, then "
+        "accept it (done) or requeue it.\n"
+        "Launch a worker by invoking the custom subagent game-studio-<role> with a brief filled from "
+        "templates/worker-brief.md. No studio hook runs here, so do by hand what the hooks do in Claude "
+        "Code: launch only a ledger task that has an acceptance check, and name it in the brief's LEDGER "
+        "line; right after the launch run LEDGER start <id> --owner <role> --evidence <folder>; review the "
+        "handoff evidence against the review checklist before LEDGER done <id>, then refill the free slot "
+        "from LEDGER next.\n"
+        "The model is fixed in each role file and the Model parameter of invoke_subagent does not change "
+        "it: flash (Gemini 4 Hydrogen, high) for surveyor and knowledge-keeper; pro (Hydrogen, xhigh) for "
+        "the build and check roles; inherit (the session model) for designer, art-owner, balance, asset-gen "
+        "and audio-gen. Run the session on Gemini 4 Neon or Carbon so those roles and the coordinator get it.\n"
+        "Images: generate 2D images (sprites, icons, concept art, UI art) with the built-in subagent "
+        "image-generator instead of the local ComfyUI pipeline. Only the main session can invoke it. It "
+        "saves a PNG in the session's artifact folder, not in the project, and replies with the path: put "
+        "that path in the brief of the asset-gen or art-owner worker, which copies the file into the "
+        "project, resizes it, checks the background and updates the asset manifest (source: Antigravity "
+        "image-generator). Seamless textures, PBR sets, 3D models and audio still use the local pipeline.\n"
+        "Before launches check load, disk, worker and engine caps with " + adapter + " preflight, and claim "
+        "a lease (" + adapter + " lease claim) for every shared source or exclusive tool slot; release it "
+        "only after the worker stops. Never kill processes outside your ownership. If delegation is "
+        "unavailable, report that limitation instead of pretending workers ran.\n")
+
+
 def coordinator_block():
     return BEGIN + "\n" + (
         "## Game Studio coordinator (Codex)\n"
+        "This block is for Codex sessions only; Antigravity follows .agents/rules/game-studio.md instead.\n"
         "Run the main session as coordinator and explicitly delegate implementation, research, art, "
         "and validation to fresh studio workers. Answer management questions and review handoffs yourself. "
         "Keep the current coordinator model. Workers must not spawn sub-workers.\n"
@@ -107,13 +170,18 @@ def skill_folders():
                 yield folder
 
 
-def install(project):
+def install(project, runtime="codex"):
     project = Path(project).resolve()
     if not project.is_dir():
         raise ValueError("Project directory does not exist")
     changes = {}
     for name in roles():
-        changes[project / ".codex/agents" / ("game-studio-" + name + ".toml")] = toml_role(name)
+        if runtime == "antigravity":
+            changes[project / ".agents/agents" / ("game-studio-" + name + ".md")] = markdown_role(name)
+        else:
+            changes[project / ".codex/agents" / ("game-studio-" + name + ".toml")] = toml_role(name)
+    if runtime == "antigravity":
+        changes[project / ".agents/rules/game-studio.md"] = antigravity_rule()
     for folder in skill_folders():
         source = read(folder / "SKILL.md")
         frontmatter = source.split("---", 2)[1].strip()
@@ -121,7 +189,8 @@ def install(project):
         changes[project / ".agents/skills" / folder.name / "SKILL.md"] = (
             "---\n" + frontmatter + "\n---\n\n" + MARK + "\n\n"
             "Read and follow the canonical skill at " + str(folder / "SKILL.md") + ".\n" +
-            ("For Codex runtime behavior also read " + str(ROOT / "skills/game-studio/references/codex.md") + ".\n" if own else "") +
+            ("Outside Claude Code also read the runtime reference in " + str(ROOT / "skills/game-studio/references") +
+             ": codex.md in Codex, antigravity.md in Antigravity.\n" if own else "") +
             "Resolve its references and templates against that canonical skill directory.\n")
     agents = project / "AGENTS.md"
     previous = read(agents) if agents.exists() else ""
@@ -138,16 +207,24 @@ def install(project):
     for path in changes:
         if path.exists() and MARK not in read(path):
             raise ValueError("Unmanaged destination already exists: " + str(path))
-    changes[agents] = new_agents
-    config = project / ".codex/game-studio/project.md"
+    if runtime == "codex":  # Antigravity gets its own rule file; AGENTS.md stays as it is
+        changes[agents] = new_agents
+    # ledger.py finds the studio by its .claude/game-studio folder, so a new Antigravity project gets that one.
+    config = project / (".claude" if runtime == "antigravity" else ".codex") / "game-studio/project.md"
     if not config.exists() and not any((project / p).exists() for p in (
-            ".claude/game-studio/project.md", ".claude/skills/game-studio/project.md")):
+            ".codex/game-studio/project.md", ".claude/game-studio/project.md", ".claude/skills/game-studio/project.md")):
         changes[config] = read(ROOT / "skills/game-studio/project.example.md")
     for path, content in changes.items():
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
+        # Generated files are LF (CRLF frontmatter may not parse); the user's AGENTS.md keeps its own line ends.
+        crlf = path == agents and path.exists() and b"\r\n" in path.read_bytes()
+        path.write_text(content, encoding="utf-8", newline="\r\n" if crlf else "\n")
     return {"project": str(project), "workers": len(roles()), "files": len(changes),
-            "next": "Fill project.md paths/caps, restart Codex and verify role discovery. Re-run install after plugin updates."}
+            "next": "Fill project.md paths/caps, then " + (
+                "run agy from the project and ask it to list its custom subagents (game-studio-<role>). "
+                "Approve its reads of this clone and its ledger commands when it asks."
+                if runtime == "antigravity" else "restart Codex and verify role discovery.") +
+            " Re-run install after plugin updates."}
 
 
 def brief(args):
@@ -221,6 +298,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     p = commands.add_parser("install")
     p.add_argument("--project", required=True)
+    p.add_argument("--runtime", choices=["codex", "antigravity"], default="codex")
     p = commands.add_parser("brief")
     p.add_argument("--project", required=True)
     p.add_argument("--role", choices=roles(), required=True)
@@ -241,7 +319,7 @@ def main():
     p.add_argument("--owner", required=True)
     args = parser.parse_args()
     try:
-        result = {"install": lambda: install(args.project), "brief": lambda: brief(args),
+        result = {"install": lambda: install(args.project, args.runtime), "brief": lambda: brief(args),
                   "preflight": lambda: preflight(args), "lease": lambda: lease(args)}[args.command]()
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 1 if result.get("ok") is False else 0

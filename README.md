@@ -1,4 +1,4 @@
-# game-studio plugin for Claude Code and Codex
+# game-studio plugin for Claude Code, Codex and Antigravity
 
 A Claude Code plugin that turns one main session (the **coordinator**) and many fresh **workers**
 into a small game studio. It is engine- and art-pipeline-agnostic. It bundles:
@@ -66,7 +66,7 @@ From a persistent clone of this repository (Python 3.11+):
 python scripts/codex_adapter.py install --project /absolute/path/to/game
 ```
 
-This installs 14 native Codex worker roles, discoverable skill pointers and coordinator instructions
+This installs 15 native Codex worker roles, discoverable skill pointers and coordinator instructions
 into the target project. Fill the generated studio project file, restart Codex, and verify role
 discovery. Re-run installation after updating or moving the clone. Existing project instructions
 are preserved; global Codex settings and permissions are not changed.
@@ -75,6 +75,21 @@ See [the Codex adapter reference](skills/game-studio/references/codex.md) for la
 model routing, resource preflight, exclusive-tool leases and runtime limits. Sessions without
 named-agent spawning use self-contained role briefs. Claude hooks and tool allowlists do not
 automatically apply in Codex; the adapter documents which checks are explicit and advisory.
+
+### Antigravity installation
+
+From a persistent clone of this repository (Python 3.11+):
+
+```text
+python scripts/codex_adapter.py install --runtime antigravity --project /absolute/path/to/game
+```
+
+This writes an always-on rule (`.agents/rules/game-studio.md`), 15 custom subagents
+(`.agents/agents/game-studio-<role>.md`) and skill pointers (`.agents/skills/`) into the project.
+Then run `agy` from the project: the session acts as the coordinator and continues from the
+ledger and the queue doc that Claude Code or Codex sessions left. `AGENTS.md` is not changed, and a
+Codex install can share the project. No studio hook runs in Antigravity and the model is fixed
+per role (run the session on Gemini 4 Neon or Carbon); see [the Antigravity adapter reference](skills/game-studio/references/antigravity.md).
 
 ## What's inside
 
@@ -187,6 +202,10 @@ when overriding the model; `"all"` full-history forks inherit the
 coordinator's model. Codex does not accept `subagent_type` or Claude role-agent identifiers.
 Read the relevant role instructions into the brief; a Claude plugin installation does not register
 role agents in Codex. Never pass `haiku`, `sonnet` or `opus` as a Codex model.
+
+In Antigravity, invoke the custom subagent `game-studio-<role>` with the brief. The tier is fixed in
+the role file (`flash` and `pro` run Gemini 4 Hydrogen, `inherit` runs the session model), so this
+table does not apply there; see [references/antigravity.md](skills/game-studio/references/antigravity.md).
 
 | Agent | Role | Model |
 |---|---|---|
@@ -355,6 +374,13 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.20.0** (Google Antigravity)
+  - `codex_adapter.py install --runtime antigravity` writes an always-on rule, 15 custom subagents and
+    skill pointers into the project, so `agy` started there runs as the coordinator and continues
+    from the shared ledger and queue doc. No studio hook runs there; the rule lists what the
+    coordinator does by hand. Roles map to `flash`, `pro` or `inherit`, and 2D images come from the
+    built-in `image-generator` instead of the local pipeline.
+  - The Codex block in `AGENTS.md` now says it is for Codex only, because Antigravity reads that file too.
 - **1.19.0** (the coordinator fills its worker slots)
   - A coordinator could launch three long runs and wait on them all night with a dozen slots free
     and launchable tasks in the ledger: nothing woke it, and nothing stopped it going quiet. A new
@@ -369,7 +395,7 @@ recently opened and closed items, what the ledger would launch next, and flow me
   - 1.19.2: `next` is ordered by blockers first (the task that frees the most waiting work, nice-to-have
     or not; such a task may launch beside real work), then side by side over scope rows, then priority,
     severity, shortest estimated run, the row closest to done, the oldest.
-    - 1.19.4: workers still spent most of a task in engine runs. The coordinator and the designer wrote
+  - 1.19.4: workers still spent most of a task in engine runs. The coordinator and the designer wrote
     the long runs into the checks (six walk probes, "the tests of task N still pass"), and "unless
     the brief names it" let them through; workers ran a check again after another worker's file broke
     the tree, and raised a timeout to run again. Now a task's checks are a build/parse check and one

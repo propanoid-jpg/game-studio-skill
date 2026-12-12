@@ -45,6 +45,47 @@ class AdapterTests(unittest.TestCase):
         self.assertIn(str(a.ROOT / "vendor/godot-prompter/skills/godot-ui/SKILL.md"), pointer)
         self.assertNotIn("codex.md", pointer)
 
+    def test_antigravity_install_shares_a_project_with_codex(self):
+        (self.project / "AGENTS.md").write_text("User's durable instructions.\n", encoding="utf-8")
+        self.assertEqual(a.install(self.project, "antigravity")["workers"], 15)
+        # Antigravity reads AGENTS.md too, but its coordinator rules live in the rule file.
+        self.assertEqual((self.project / "AGENTS.md").read_text(encoding="utf-8"), "User's durable instructions.\n")
+        rule = (self.project / ".agents/rules/game-studio.md").read_text(encoding="utf-8")
+        self.assertTrue(rule.startswith("---\ntrigger: always_on\n"))  # any other trigger is silently discarded
+        self.assertLess(len(rule.encode("utf-8")), 24000)  # larger rule files are truncated
+        self.assertIn(str(a.ROOT / "scripts/ledger.py"), rule)
+        files = sorted((self.project / ".agents/agents").glob("*.md"))
+        self.assertEqual(len(files), 15)
+        for path in files:
+            head, body = path.read_text(encoding="utf-8").split("\n---\n", 1)
+            fields = dict(line.split(": ", 1) for line in head.splitlines()[2:])
+            self.assertEqual(fields["name"], path.stem)
+            self.assertTrue(json.loads(fields["description"]))
+            self.assertIn(fields["model"], ("inherit", "flash", "pro"))  # an exact model ID drops the agent
+            self.assertNotIn("invoke_subagent", fields["tools"])
+            self.assertIn("ANTIGRAVITY RUNTIME", body)
+            self.assertNotIn("collaboration.spawn_agent", body)
+            self.assertNotIn(b"\r", path.read_bytes())
+        surveyor = (self.project / ".agents/agents/game-studio-surveyor.md").read_text(encoding="utf-8")
+        self.assertIn("model: flash\ntools: [read_file, run_command, send_message]\n", surveyor)
+        tiers = {p.stem[12:]: p.read_text(encoding="utf-8").split("\nmodel: ")[1].split("\n")[0] for p in files}
+        self.assertEqual((tiers["qa"], tiers["feature-dev"], tiers["designer"], tiers["art-owner"]),
+                         ("pro", "pro", "inherit", "inherit"))
+        # Both runtimes own .agents/skills: either install order works and neither rewrites the other's files.
+        before = {p: p.read_bytes() for p in self.project.rglob("*") if p.is_file()}
+        a.install(self.project)
+        a.install(self.project, "antigravity")
+        self.assertEqual({p: p.read_bytes() for p in before if p.name != "AGENTS.md"},
+                         {p: b for p, b in before.items() if p.name != "AGENTS.md"})
+        self.assertIn("Codex sessions only", (self.project / "AGENTS.md").read_text(encoding="utf-8"))
+        self.assertEqual(len(list((self.project / ".codex/agents").glob("*.toml"))), 15)
+
+    def test_install_keeps_the_line_endings_of_agents_md(self):
+        (self.project / "AGENTS.md").write_bytes(b"User rules.\r\nSecond line.\r\n")
+        a.install(self.project)
+        data = (self.project / "AGENTS.md").read_bytes()
+        self.assertEqual(data.count(b"\n"), data.count(b"\r\n"))
+
     def test_collision_does_not_partially_install(self):
         path = self.project / ".codex/agents/game-studio-qa.toml"
         path.parent.mkdir(parents=True)
@@ -109,7 +150,7 @@ class AdapterTests(unittest.TestCase):
     def test_release_versions_match(self):
         plugin = json.loads(a.read(a.ROOT / ".claude-plugin/plugin.json"))
         market = json.loads(a.read(a.ROOT / ".claude-plugin/marketplace.json"))
-        self.assertEqual(plugin["version"], "1.19.4")
+        self.assertEqual(plugin["version"], "1.20.0")
         self.assertEqual(market["plugins"][0]["version"], plugin["version"])
 
 

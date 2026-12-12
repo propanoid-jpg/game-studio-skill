@@ -76,6 +76,9 @@ clone (`~/.claude/plugins/marketplaces/game-studio/skills/game-studio/`), which
 **Codex adapter.** For installation, native role discovery, fresh-worker launch requests and explicit
 resource checks, read [references/codex.md](references/codex.md). In Codex, read `.codex/game-studio/project.md` first, then the existing Claude studio project paths.
 
+**Antigravity adapter.** For installation, the always-on rule, custom subagents and what replaces the
+hooks, read [references/antigravity.md](references/antigravity.md). The project file paths are the same as in Codex.
+
 ## 1. Start of a session or workstream
 
 1. Read `project.md`, the project's instruction file, the top of `<queue_doc>` (pauses, latest
@@ -132,6 +135,10 @@ when overriding the model; `"all"` full-history forks inherit the
 coordinator's model. Codex does not accept `subagent_type` or Claude role-agent identifiers.
 Read the relevant role instructions into the brief; a Claude plugin installation does not register
 role agents in Codex. Never pass `haiku`, `sonnet`, `opus` or `fable` as a Codex model.
+
+In Antigravity, invoke the custom subagent `game-studio-<role>` with the brief. The tier is fixed in
+the role file (`flash` and `pro` run Gemini 4 Hydrogen, `inherit` runs the session model), so this
+table does not apply there; see [references/antigravity.md](references/antigravity.md).
 
 ### Model choice
 
