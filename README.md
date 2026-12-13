@@ -375,6 +375,11 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.22.0** (external review by another tool and model, off by default)
+  - A project file line `` `external_review` `<command with {prompt}>` `` turns it on; `codex_adapter.py
+    review` then runs a `visual-review` or `qa` review through that command (`agy -p` on Claude Opus,
+    `claude -p`, any CLI) and returns the verdict. See
+    [antigravity.md](skills/game-studio/references/antigravity.md).
 - **1.21.1** (Antigravity: snapshots, silent workers, run records)
   - On a coordinator's launch the Antigravity hook refuses once when the last local commit is over
     60 minutes old with changes in the tree, and once when a running task's worker has been silent for

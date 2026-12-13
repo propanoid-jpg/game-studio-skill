@@ -7,10 +7,12 @@ import io
 import json
 from pathlib import Path
 import re
+import shlex
 import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
 
@@ -134,7 +136,11 @@ def antigravity_rule():
         "Before launches check disk, worker and engine caps with " + adapter + " preflight --project . (the "
         "caps are the project file's numbers; never pass higher ones), and claim "
         "a lease (" + adapter + " lease claim) for every shared source or exclusive tool slot; release it "
-        "only after the worker stops. A tool call refused with a reason that starts with game-studio: is the "
+        "only after the worker stops. When the project file gives an `external_review` command, an independent "
+        "review (visual-review, qa) is not a subagent: write the review brief to a file and run " + adapter +
+        " review --project . --role visual-review|qa --task-file <brief> --out <evidence folder>/review.md "
+        "(another tool and model, up to 30 minutes, prints the verdict), then record the check and file the findings from "
+        "the saved review yourself. A tool call refused with a reason that starts with game-studio: is the "
         "studio's own hook, not an error: do what the reason says, then repeat the call. "
         "Never kill processes outside your ownership. If delegation is "
         "unavailable, report that limitation instead of pretending workers ran.\n")
@@ -250,10 +256,49 @@ def brief(args):
     if not config:
         raise ValueError("Missing studio project.md; install and configure first")
     rules = read(ROOT / "skills/game-studio/references/worker-rules.md")
-    return {"task_name": args.task_name, "fork_turns": "none", "model": MODELS[args.tier],
-            "message": instructions(args.role) + "\n\nWORKSPACE: " + str(project) +
-            "\nCHUNK MODEL: " + MODELS[args.tier] + "\n\nCANONICAL WORKER RULES\n" + rules +
+    model = getattr(args, "model", None) or MODELS[args.tier]
+    return {"task_name": args.task_name, "fork_turns": "none", "model": model,
+            "message": instructions(args.role, getattr(args, "runtime", "Codex")) + "\n\nWORKSPACE: " + str(project) +
+            "\nCHUNK MODEL: " + model + "\n\nCANONICAL WORKER RULES\n" + rules +
             "\n\nPROJECT SETTINGS AND HARD LIMITS\n" + read(config) + "\n\nTASK BRIEF\n" + task}
+
+
+def review(args):
+    """An independent review by another tool and model: the command the project file gives in `external_review`,
+    for example agy -p or claude -p on another vendor's model. Off when the project file gives none. The
+    reviewer's reply goes to --out and its verdict comes back to the coordinator, which records the check."""
+    project, out = Path(args.project).resolve(), Path(args.out).resolve()
+    command = shlex.split(caps(project)["external_review"])
+    if not command:
+        raise ValueError("External review is off: the studio project file has no `external_review` command")
+    if not any("{prompt}" in part for part in command):
+        raise ValueError("The `external_review` command needs {prompt} where the tool takes its prompt")
+    tool = shutil.which(command[0])
+    if not tool:
+        raise ValueError("External review tool is not on PATH: " + command[0])
+    message = brief(argparse.Namespace(project=project, task_file=args.task_file, task_name="review", role=args.role,
+                                       model=" ".join(command), runtime="External review"))["message"]
+    message += ("\n\nEXTERNAL REVIEW: read only. Run nothing and write nothing: your whole reply is the review "
+                "and is saved as the handoff. Judge only what you opened yourself. Rank the defects with the file "
+                "and the place in it. Write nothing to the ledger: the coordinator records the check and files "
+                "the findings from your reply. End with one line, VERDICT: PASS or VERDICT: FAIL.")
+    # From an empty folder, so the reviewer loads neither the project's coordinator rule nor its hooks. The brief
+    # is a file: it is longer than a Windows command line may be.
+    with tempfile.TemporaryDirectory() as empty:
+        (Path(empty) / "review_brief.md").write_text(message, encoding="utf-8")
+        fill = {"{prompt}": "Read review_brief.md in the current folder and do the review it describes. It is your "
+                "whole task. Use file-reading tools only: a shell command is refused here and ends the review with "
+                "no reply. Reply with the review only.", "{project}": str(project), "{plugin}": str(ROOT)}
+        argv = [tool] + [re.sub(r"\{(?:prompt|project|plugin)\}", lambda m: fill[m.group(0)], part) for part in command[1:]]
+        run = subprocess.run(argv, stdin=subprocess.DEVNULL, cwd=empty, capture_output=True, text=True,
+                             encoding="utf-8", errors="replace", timeout=args.timeout)
+    verdict = re.findall(r"^\W*VERDICT:\W*(PASS|FAIL)\b", run.stdout, re.M)
+    if run.returncode or not verdict:
+        raise ValueError("External review gave no verdict (exit " + str(run.returncode) + "): " +
+                         (run.stdout[-300:] + " | " + run.stderr[-300:]).strip())
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(run.stdout, encoding="utf-8")
+    return {"verdict": verdict[-1], "tool": " ".join(command), "out": str(out)}
 
 
 def caps(project):
@@ -266,7 +311,8 @@ def caps(project):
     return {"max_workers": int(find(r"<max_workers>`?[^)\n]*\)\s*:?\s*(?:at most\s+)?(\d+)") or 0),  # as gate.py
             "max_engine_runs": int(find(r"`max_engine_runs`\s+(\d+)") or 0),
             "engine_process": find(r"`engine_process`\s+`?([\w.-]+)"),
-            "engine_launchers": find(r"`engine_launchers`\s+`([^`\n]+)`")}
+            "engine_launchers": find(r"`engine_launchers`\s+`([^`\n]+)`"),
+            "external_review": find(r"`external_review`\s+`([^`\n]+)`")}
 
 
 def running_workers(project):
@@ -563,6 +609,12 @@ def main():
     p.add_argument("--max-engine-runs", type=int)
     p = commands.add_parser("hook")
     p.add_argument("--project", required=True)
+    p = commands.add_parser("review")
+    p.add_argument("--project", required=True)
+    p.add_argument("--role", choices=["visual-review", "qa"], required=True)
+    p.add_argument("--task-file", required=True)
+    p.add_argument("--out", required=True)
+    p.add_argument("--timeout", type=int, default=1800)
     p = commands.add_parser("runs")
     p.add_argument("--project", required=True)
     p.add_argument("--brain", required=True)
@@ -576,7 +628,7 @@ def main():
     try:
         result = {"install": lambda: install(args.project, args.runtime), "brief": lambda: brief(args),
                   "preflight": lambda: preflight(args), "lease": lambda: lease(args),
-                  "hook": lambda: hook(args), "runs": lambda: agy_runs(args)}[args.command]()
+                  "hook": lambda: hook(args), "runs": lambda: agy_runs(args), "review": lambda: review(args)}[args.command]()
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 1 if result.get("ok") is False else 0
     except (ValueError, OSError, subprocess.SubprocessError, sqlite3.Error) as error:

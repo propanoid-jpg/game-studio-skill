@@ -155,7 +155,33 @@ class AdapterTests(unittest.TestCase):
             "- Plugin options: `engine_process` Godot, `max_engine_runs` 24, `engine_launchers` `run_tests|e2e`.\n"
             "- Workers (`<max_workers>`, user 2026-12-12): at most 4 at once.\n", encoding="utf-8")
         self.assertEqual(a.caps(self.project), {"max_workers": 4, "max_engine_runs": 24,
-                                                "engine_process": "Godot", "engine_launchers": "run_tests|e2e"})
+                                                "engine_process": "Godot", "engine_launchers": "run_tests|e2e",
+                                                "external_review": ""})
+        task = self.project / "review.md"
+        task.write_text("Review x", encoding="utf-8")
+        off = SimpleNamespace(project=self.project, role="qa", task_file=task, out=self.project / "r.md", timeout=5)
+        with self.assertRaisesRegex(ValueError, "External review is off"):  # off unless the project file names a model
+            a.review(off)
+        config = self.project / ".claude/game-studio/project.md"
+        config.write_text(config.read_text(encoding="utf-8") + "- External review: `external_review` `agy -p {prompt} --model m --add-dir {project}`.\n",
+                          encoding="utf-8")
+        self.assertEqual(a.caps(self.project)["external_review"], "agy -p {prompt} --model m --add-dir {project}")
+        seen = []
+        which, run = a.shutil.which, a.subprocess.run
+        try:
+            a.shutil.which = lambda name: name
+            a.subprocess.run = lambda cmd, **kw: seen.append((cmd, (Path(kw["cwd"]) / "review_brief.md").read_text(encoding="utf-8"))) or SimpleNamespace(
+                returncode=0, stderr="", stdout="No defects.\nVERDICT: PASS\n")
+            self.assertEqual(a.review(off)["verdict"], "PASS")
+            self.assertEqual((seen[0][0][:2], seen[0][0][3:]), (["agy", "-p"], ["--model", "m", "--add-dir", str(self.project.resolve())]))
+            self.assertIn("review_brief.md", seen[0][0][2])
+            self.assertIn("TASK BRIEF\nReview x", seen[0][1])
+            self.assertIn("VERDICT: PASS", (self.project / "r.md").read_text(encoding="utf-8"))
+            a.subprocess.run = lambda cmd, **kw: SimpleNamespace(returncode=0, stderr="", stdout="I could not open the files.")
+            with self.assertRaisesRegex(ValueError, "no verdict"):
+                a.review(off)
+        finally:
+            a.shutil.which, a.subprocess.run = which, run
         args = SimpleNamespace(project=self.project)
         call = lambda name, **kw: {"toolCall": {"name": name, "args": kw}}
         runs, workers = a.engine_runs, a.running_workers
@@ -241,7 +267,7 @@ class AdapterTests(unittest.TestCase):
     def test_release_versions_match(self):
         plugin = json.loads(a.read(a.ROOT / ".claude-plugin/plugin.json"))
         market = json.loads(a.read(a.ROOT / ".claude-plugin/marketplace.json"))
-        self.assertEqual(plugin["version"], "1.21.1")
+        self.assertEqual(plugin["version"], "1.22.0")
         self.assertEqual(market["plugins"][0]["version"], plugin["version"])
 
 

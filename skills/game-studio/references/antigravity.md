@@ -116,6 +116,37 @@ The coordinator does the rest itself:
   sources and exclusive tool slots (same commands and lock folder as in [codex.md](codex.md));
 - the dashboard is not started; run `python scripts/dashboard.py start --open` from the project if wanted.
 
+## External review (off unless the project file turns it on)
+
+A custom subagent cannot be pinned to a model id: its file takes `inherit`, `flash` or `pro` only, and a
+role file with a Claude id is not loaded. To have another tool and model do the independent reviews, add
+one line to the studio project file:
+
+```
+- External review: `external_review` `agy -p {prompt} --model claude-opus-5-5-high --add-dir {project} --add-dir {plugin}`
+```
+
+Then the coordinator runs a `visual-review` or `qa` review as
+
+```
+python scripts/codex_adapter.py review --project . --role visual-review --task-file <brief> --out <evidence>/review.md
+```
+
+The command checks that the line is there, builds the role's brief, starts the tool in an empty folder
+(so it loads neither this project's coordinator rule nor its hooks), saves the reply to `--out` and prints
+`{"verdict": "PASS"|"FAIL", ...}`. No verdict line in the reply is an error. The coordinator records the
+check and files the findings itself. Any CLI tool fits: `{prompt}` marks where it takes its prompt,
+`{project}` and `{plugin}` are the two folders it must be able to read. With Claude Code:
+
+```
+`external_review` `claude -p {prompt} --model claude-fable-5-2 --tools Read,Glob,Grep --setting-sources project --no-session-persistence --add-dir {project} {plugin}`
+```
+
+Checked on agy 1.5.30 and Claude Code (Windows): both commands read the brief and the PNG boards of a
+real task and returned a verdict; the agy reviewer ran on `claude-opus-5-5-high`. In agy's print mode a
+shell command is refused and ends the run with no reply, so the reviewer only reads. Not recorded in
+`ledger.db.runs`, and not counted by the worker cap.
+
 The coordinator runs on the model the session was started with: `agy --model <id>` (`agy models` lists
 the ids, Claude models among them; checked with `claude-sonnet-5-5-medium`). Roles whose file says `model: inherit` run on that model too;
 `flash` and `pro` roles stay on Gemini.
