@@ -76,14 +76,49 @@ models and audio have no built-in generator and still use the local pipeline.
 
 ## What the hooks do in Claude Code, by hand here
 
-No studio hook runs in Antigravity. The coordinator does these itself:
+One studio hook runs in Antigravity: `install` adds `game-studio-caps` to `.agents/hooks.json` (other
+hooks in that file are kept). Before `run_command` and `invoke_subagent` it runs `codex_adapter.py hook`,
+which reads the caps from the studio project file and denies the call at the cap:
+
+- an engine launch (the command names `engine_process` or matches `engine_launchers`) while
+  `max_engine_runs` engine runs are live; a Windows `_console` launcher is not counted as a second run;
+- a `game-studio-<role>` launch while the ledger has `<max_workers>` running tasks.
+
+The project file must carry the numbers in this form: `` `engine_process` Godot ``,
+`` `max_engine_runs` 24 ``, optionally ``` `engine_launchers` `run_tests|e2e` ```, and the
+`<max_workers>` line of the template. A cap that is not there is not enforced. A launch is an
+`invoke_subagent` call whose `TypeName` holds `game-studio-`.
+
+On a coordinator's launch the same hook does the work of the Claude Code worker-return hook:
+
+- it refuses the launch once when the tree has changes and the last local commit is over 60 minutes old;
+  the reason says to run `ledger.py snapshot`;
+- it refuses the launch once when a running ledger task's worker has written nothing to its transcript
+  for 30 minutes; the reason names the task and says to look at the worker and requeue the task;
+- it records the finished workers in `ledger.db.runs` (role, model, minutes at work, tool calls, tokens),
+  so the estimates learn from Antigravity runs. The tier of a Gemini or GPT worker is the model family
+  (`neon`, `hydrogen`), not opus or sonnet.
+
+The same reminder comes back after 30 minutes at the earliest, so the repeated launch passes. A fault
+in this part lets the launch through.
+
+Checked on agy 1.5.30 (Windows): the hook fires for the coordinator's and for a subagent's commands
+(`conversationId` differs from `rootConversationId` in a subagent), a `deny` stops the call, and the model
+reads the reason as `tool call denied by pre-tool hook: <reason>`.
+
+The coordinator does the rest itself:
 
 - launch only a ledger task that has an acceptance check, and name it in the brief's `LEDGER` line;
 - `ledger.py start <id> --owner <role> --evidence <folder>` right after the launch;
 - review the handoff evidence before `ledger.py done <id>`, then refill the slot from `ledger.py next`;
-- `codex_adapter.py preflight` before launches and `codex_adapter.py lease claim|release` for shared
+- `codex_adapter.py preflight --project .` before launches (caps and running workers come from the
+  project file and the ledger; a flag overrides one) and `codex_adapter.py lease claim|release` for shared
   sources and exclusive tool slots (same commands and lock folder as in [codex.md](codex.md));
 - the dashboard is not started; run `python scripts/dashboard.py start --open` from the project if wanted.
+
+The coordinator runs on the model the session was started with: `agy --model <id>` (`agy models` lists
+the ids, Claude and GPT models among them). Roles whose file says `model: inherit` run on that model too;
+`flash` and `pro` roles stay on Gemini.
 
 ## Limits
 
@@ -95,5 +130,9 @@ No studio hook runs in Antigravity. The coordinator does these itself:
   session told only "Continue the studio work" ran the resume steps, launched `game-studio-feature-dev`
   on the open ledger task, reviewed its handoff and check log, and closed the task with `ledger.py done`.
   Not checked: several workers at once, leases, and a project with MCP tools.
-- All 129 skill descriptions count toward Antigravity's shared 20,000-token customization budget
-  (about half of it). If rules get demoted to pointers, delete unused `.agents/skills/<name>` folders.
+- All 150 skill descriptions count toward Antigravity's shared 20,000-token customization budget, and
+  they no longer all fit. Checked on agy 1.5.30: with the 129 skills before the TRIZ set every studio
+  skill kept its description; with 150, agy lists about two dozen (most of the TRIZ set) by name only,
+  as "excluded due to context budget limits". Such a skill still loads by name: the coordinator picks
+  from `skill-catalogue.md`, not from the listing. If rules get demoted to pointers, delete unused
+  `.agents/skills/<name>` folders.

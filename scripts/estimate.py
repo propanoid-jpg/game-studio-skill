@@ -142,7 +142,7 @@ def tier(model):
 
 
 def brief_features(brief):
-    task = re.search(r"your task (\d+)", brief) or re.search(r"^\s*LEDGER.*?task\s+#?(\d+)", brief, re.M)
+    task = re.search(r"your task (\d+)", brief) or re.search(r"^\s*LEDGER.*?tasks?\s+#?(\d+)", brief, re.M)
     budget = re.search(r"^\s*BUDGET[^\d\n]{0,40}(\d+)", brief, re.M)
     skills = re.search(r"^\s*SKILLS.*$", brief, re.M)
     return {"task": int(task.group(1)) if task else None, "budget": int(budget.group(1)) if budget else 0,

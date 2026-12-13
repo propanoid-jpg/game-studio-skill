@@ -29,7 +29,7 @@ Coordinator (or `game-studio:coordinator-helper`). Follows section 15 of the `ga
    Set SKILL DIR to `${CLAUDE_PLUGIN_ROOT}/skills/game-studio`, size the chunk for 80 tool calls, and name start points (files, functions, line anchors). Set `LONG RUNS: none` and write only the short check (a build/parse check and one focused test or capture, 10 engine runs and 10 minutes of run time at most); name long runs on that line on two kinds of task only: the final check of a finished build, and a sweep the user asked for in their own words. Set the SKILLS line to the one
    or two domain skills that match the chunk, by exact name (`game-studio:<name>`), picked from
    `${CLAUDE_PLUGIN_ROOT}/skills/game-studio/references/skill-catalogue.md` (the bundled Godot,
-   Blender and engine-neutral skills by chunk type) or from another installed plugin; a worker
+   Blender, engine-neutral and problem-solving skills by chunk type) or from another installed plugin; a worker
    loads only the skills its brief names. Do not load a domain skill yourself to paste it into a
    brief. Write `SKILLS: none (reason)` when none fits: the launch gate refuses a brief without
    the line. Delete the line only for `surveyor`, `knowledge-keeper` and `coordinator-helper`

@@ -72,7 +72,9 @@ python scripts/codex_adapter.py lease claim --project /absolute/path/to/game --r
 python scripts/codex_adapter.py lease release --project /absolute/path/to/game --resource blender-slot-1 --owner art_task_1
 ```
 
-The numbers above are examples; use project values. Preflight returns a failing exit status when
+The numbers above are examples; use project values. A cap flag that is left out takes the number in the
+studio project file (`<max_workers>`, `` `max_engine_runs` N ``, `` `engine_process` name ``), and
+`--active-workers` the ledger's running tasks. Preflight returns a failing exit status when
 a cap is reached or disk is low. Check machine load separately with available read-only tools.
 Pass current live worker counts; preflight does not query the host agent registry. Engine counting
 is an advisory snapshot, not an atomic reservation. Check per-worker timeouts, evidence budgets,

@@ -55,6 +55,10 @@ def vendor(name, src):
                     hits += 1
             if not hits:  # upstream text moved: the replacement needs a fresh look
                 raise SystemExit(name + ": replacement matched nothing: " + old)
+        if src.get("preface"):  # a note for every skill of the source, right after its frontmatter
+            for doc in skills.glob("*/SKILL.md"):
+                head, front, body = doc.read_bytes().split(b"---", 2)
+                doc.write_bytes(head + b"---" + front + b"---\n\n" + src["preface"].encode() + b"\n" + body)
         print(name, src["commit"][:8], count, "skills")
 
 

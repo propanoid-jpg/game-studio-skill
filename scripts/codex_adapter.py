@@ -8,8 +8,10 @@ import json
 from pathlib import Path
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
+import time
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -114,8 +116,8 @@ def antigravity_rule():
         "list --status running shows has no live worker in a new session: read its evidence folder, then "
         "accept it (done) or requeue it.\n"
         "Launch a worker by invoking the custom subagent game-studio-<role> with a brief filled from "
-        "templates/worker-brief.md. No studio hook runs here, so do by hand what the hooks do in Claude "
-        "Code: launch only a ledger task that has an acceptance check, and name it in the brief's LEDGER "
+        "templates/worker-brief.md. The only studio hook here denies a launch at the worker or engine cap of "
+        "the project file; do by hand what the other hooks do in Claude Code: launch only a ledger task that has an acceptance check, and name it in the brief's LEDGER "
         "line; right after the launch run LEDGER start <id> --owner <role> --evidence <folder>; review the "
         "handoff evidence against the review checklist before LEDGER done <id>, then refill the free slot "
         "from LEDGER next.\n"
@@ -129,9 +131,12 @@ def antigravity_rule():
         "that path in the brief of the asset-gen or art-owner worker, which copies the file into the "
         "project, resizes it, checks the background and updates the asset manifest (source: Antigravity "
         "image-generator). Seamless textures, PBR sets, 3D models and audio still use the local pipeline.\n"
-        "Before launches check load, disk, worker and engine caps with " + adapter + " preflight, and claim "
+        "Before launches check disk, worker and engine caps with " + adapter + " preflight --project . (the "
+        "caps are the project file's numbers; never pass higher ones), and claim "
         "a lease (" + adapter + " lease claim) for every shared source or exclusive tool slot; release it "
-        "only after the worker stops. Never kill processes outside your ownership. If delegation is "
+        "only after the worker stops. A tool call refused with a reason that starts with game-studio: is the "
+        "studio's own hook, not an error: do what the reason says, then repeat the call. "
+        "Never kill processes outside your ownership. If delegation is "
         "unavailable, report that limitation instead of pretending workers ran.\n")
 
 
@@ -214,6 +219,13 @@ def install(project, runtime="codex"):
     if not config.exists() and not any((project / p).exists() for p in (
             ".codex/game-studio/project.md", ".claude/game-studio/project.md", ".claude/skills/game-studio/project.md")):
         changes[config] = read(ROOT / "skills/game-studio/project.example.md")
+    if runtime == "antigravity":  # merged, not replaced: the file may hold the user's own hooks
+        hooks = project / ".agents/hooks.json"
+        merged = json.loads(read(hooks)) if hooks.exists() else {}
+        merged["game-studio-caps"] = {"PreToolUse": [{"matcher": "run_command|invoke_subagent", "hooks": [
+            {"type": "command", "timeout": 20, "command": 'python "' + str(ROOT / "scripts/codex_adapter.py") +
+             '" hook --project "' + str(project) + '"'}]}]}
+        changes[hooks] = json.dumps(merged, indent=2) + "\n"
     for path, content in changes.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         # Generated files are LF (CRLF frontmatter may not parse); the user's AGENTS.md keeps its own line ends.
@@ -244,9 +256,247 @@ def brief(args):
             "\n\nPROJECT SETTINGS AND HARD LIMITS\n" + read(config) + "\n\nTASK BRIEF\n" + task}
 
 
+def caps(project):
+    """Worker and engine caps from the studio project file, so every runtime obeys the same numbers."""
+    text = next((read(project / p) for p in (".codex/game-studio/project.md", ".claude/game-studio/project.md",
+                                             ".claude/skills/game-studio/project.md") if (project / p).exists()), "")
+    def find(pattern):
+        match = re.search(pattern, text)
+        return match.group(1) if match else ""
+    return {"max_workers": int(find(r"<max_workers>`?[^)\n]*\)\s*:?\s*(?:at most\s+)?(\d+)") or 0),  # as gate.py
+            "max_engine_runs": int(find(r"`max_engine_runs`\s+(\d+)") or 0),
+            "engine_process": find(r"`engine_process`\s+`?([\w.-]+)"),
+            "engine_launchers": find(r"`engine_launchers`\s+`([^`\n]+)`")}
+
+
+def running_workers(project):
+    """The ledger's running tasks stand for running workers, as in gate.py."""
+    d = project / ".claude/game-studio"
+    if not (d / "ledger.db").exists() and not (d / "ledger.sql").exists():
+        return 0
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import ledger
+    return ledger.connect(d).execute("SELECT count(*) FROM tasks WHERE status='running'").fetchone()[0]
+
+
+def engine_runs(name):
+    if sys.platform == "win32":
+        output = subprocess.check_output(["tasklist", "/FO", "CSV", "/NH"], text=True)
+        names = [row[0] for row in csv.reader(io.StringIO(output)) if row]
+    else:
+        names = subprocess.check_output(["ps", "-A", "-o", "comm="], text=True).splitlines()
+    # A Windows engine run is a *_console launcher plus its real child: count the run once, as engine-cap.sh does.
+    return sum(name.casefold() in n.casefold() and "_console" not in n.casefold() for n in names)
+
+
+STALL_MIN, SNAPSHOT_MIN, AGAIN_MIN = 30, 60, 30  # minutes: silent worker, commit age, same reminder again
+
+
+def studio():
+    """The ledger and estimate modules beside this file, and nothing else on the path."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import estimate
+    import ledger
+    return ledger, estimate
+
+
+def snapshot_age(project):
+    """git-due.sh's rule: minutes since the last local commit when it is over an hour old and the tree has
+    changes, else 0."""
+    def git(*a):
+        return subprocess.run(["git", "-C", str(project), *a], capture_output=True, text=True, timeout=10).stdout.strip()
+    last = git("log", "-1", "--format=%ct")
+    age = int((time.time() - int(last)) / 60) if last.isdigit() else 0
+    return age if age >= SNAPSHOT_MIN and git("status", "--porcelain") else 0
+
+
+def agy_briefs(brain, root):
+    """Every worker the coordinator conversation `root` launched: (its transcript, the brief it was sent).
+    A worker's first transcript line is the coordinator's message, which names the sender."""
+    for path in Path(brain).glob("*/.system_generated/logs/transcript.jsonl"):
+        try:
+            with open(path, encoding="utf-8", errors="ignore") as f:
+                head = str(json.loads(f.readline()).get("content") or "")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if "sender=" + root in head:
+            yield path, head
+
+
+def running_tasks(project):
+    ledger, _ = studio()
+    con = ledger.connect(project / ".claude/game-studio")
+    try:
+        return {r[0] for r in con.execute("SELECT id FROM tasks WHERE status='running'")}
+    finally:
+        con.close()
+
+
+def silent_workers(project, brain, root, now=None):
+    """Running ledger tasks whose newest worker transcript has not moved for STALL_MIN minutes: {task: minutes}.
+    Measured on agy 1.5.30 over 159 workers: no live worker left a gap over 30 minutes, a 26-minute engine walk included."""
+    _, estimate = studio()
+    running, last, now = running_tasks(project), {}, now or time.time()
+    for path, head in agy_briefs(brain, root):
+        task = estimate.brief_features(head)["task"]
+        if task in running:
+            last[task] = max(last.get(task, 0), path.stat().st_mtime)
+    return {task: int((now - at) / 60) for task, at in last.items() if now - at > STALL_MIN * 60}
+
+
+def reminders(project, data):
+    """What the worker-return hook says in Claude Code, for the coordinator's next launch. Each one is given
+    once per AGAIN_MIN minutes, so a launch is never refused twice in a row for the same reason."""
+    notes, now = {}, time.time()
+    age = snapshot_age(project)
+    if age:
+        notes["snapshot"] = (f"uncommitted work and the last local commit is {age} minutes old: run the ledger "
+                             "snapshot command now (local commit, never a push)")
+    brain, root = Path(str(data.get("transcriptPath") or "")).parents[3], str(data.get("rootConversationId") or "")
+    for task, minutes in sorted(silent_workers(project, brain, root, now).items()) if root else ():
+        notes[f"silent {task}"] = (f"task {task} is running but its worker has written nothing for {minutes} minutes: "
+                                   "look at it with manage_subagents and its evidence folder, then requeue the task "
+                                   "and brief a fresh worker, or message the worker if it is alive")
+    state = project / ".claude/game-studio/ledger.db.agy"  # ignored by git with ledger.db*
+    try:
+        told = json.loads(read(state))
+    except (OSError, ValueError):
+        told = {}
+    due = {key: text for key, text in notes.items() if now - told.get(key, 0) > AGAIN_MIN * 60}
+    if due:
+        state.write_text(json.dumps({**{k: v for k, v in told.items() if k in notes}, **dict.fromkeys(due, now)}), encoding="utf-8")
+    return list(due.values())
+
+
+def agy_outcome(path):
+    """estimate.outcome for an Antigravity transcript: start, minutes at work (waits over five minutes are
+    not work), tool calls, tokens and the model. None when the worker did nothing."""
+    _, estimate = studio()
+    first = last = prev = None
+    idle, tools, tokens, model = 0.0, 0, 0, ""
+    with open(path, encoding="utf-8", errors="ignore") as f:
+        for line in f:
+            try:
+                step = json.loads(line)
+            except ValueError:
+                continue
+            t = estimate._ts(step.get("created_at"))
+            if t:
+                first = first or t
+                idle += t - prev if prev and t - prev > 300 else 0
+                prev = last = t
+            tools += len(step.get("tool_calls") or [])
+            tokens += int(step.get("input_tokens") or 0) + int(step.get("output_tokens") or 0)
+            model = step.get("model") or model
+    if not first or not tools:
+        return None
+    return {"start": first, "minutes": max((last - first - idle) / 60, 0.05), "tools": tools, "tokens": tokens, "model": model}
+
+
+def agy_runs(args):
+    """Append the finished workers of one coordinator conversation to ledger.db.runs, the file estimate.py
+    learns from. A worker is finished when its task is no longer running, or it has been silent for STALL_MIN."""
+    _, estimate = studio()
+    project, brain = Path(args.project).resolve(), Path(args.brain)
+    d = project / ".claude/game-studio"
+    lock = d / "ledger.db.agy.lock"
+    if lock.exists() and time.time() - lock.stat().st_mtime > 600:
+        lock.unlink()  # left by a recorder that died
+    try:
+        lock.touch(exist_ok=False)
+    except FileExistsError:
+        return {"recorded": 0}
+    try:
+        return record_agy_runs(d, project, brain, args.root)
+    finally:
+        lock.unlink()
+
+
+def record_agy_runs(d, project, brain, root):
+    _, estimate = studio()
+    runs, running, roles, asked = estimate.read_runs(d), running_tasks(project), {}, []
+    with open(brain / root / ".system_generated/logs/transcript.jsonl", encoding="utf-8", errors="ignore") as f:
+        for line in f:  # the role is only in the coordinator's launch call; each result names the worker it made
+            if '"invoke_subagent"' in line:
+                asked += [str((c.get("args") or {}).get("TypeName") or "").strip('"').removeprefix("game-studio-")
+                          for c in json.loads(line).get("tool_calls") or [] if c.get("name") == "invoke_subagent"]
+            elif asked and "Created the following subagent" in line:
+                made = re.search(r'conversationId\W+([0-9a-f-]{36})', line)
+                roles[made.group(1) if made else ""] = asked.pop(0)
+    have, rows = {r["agent"] for r in runs}, []
+    for path, head in agy_briefs(brain, root):
+        agent, features = path.parents[2].name, estimate.brief_features(head)
+        if agent in have or (features["task"] in running if features["task"] else time.time() - path.stat().st_mtime < STALL_MIN * 60):
+            continue
+        o = agy_outcome(path)
+        if o:
+            model = o.pop("model")
+            family = re.search(r"(gemini|gpt)[\d.-]*-([a-z]+)", model)
+            tier = estimate.tier(model) if estimate.tier(model) != "?" else family.group(2) if family else "?"
+            rows.append({"agent": agent, "role": roles.get(agent) or "?",
+                         "tier": tier, **o, **features})
+    rows.sort(key=lambda r: r["start"])
+    view = estimate.ledger_view(d)
+    for r in rows:
+        nth = sum(1 for x in runs if x.get("task") == r["task"]) if r["task"] else 0
+        r.update(estimate.task_features(view, r["task"], r["start"], nth), pred=None, explore=False)
+        runs.append(r)
+    if rows:
+        with open(d / estimate.RUNS, "a", encoding="utf-8") as f:
+            f.writelines(json.dumps(r) + "\n" for r in rows)
+        estimate.fit(d)
+    return {"recorded": len(rows)}
+
+
+def hook(args, data=None):
+    """Antigravity PreToolUse hook: deny an engine launch or a studio worker launch at the project's cap."""
+    project, data = Path(args.project).resolve(), json.load(sys.stdin) if data is None else data
+    call, cap = data.get("toolCall") or {}, caps(project)
+    text = json.dumps(call.get("args") or {})
+    if call.get("name") == "run_command":
+        text = str((call.get("args") or {}).get("CommandLine") or text)
+        # A launch is the engine binary followed by a flag, or a launcher script: a command that only names
+        # the engine (a count, a grep, project.godot) must pass at the cap, or nobody can poll for a slot.
+        starts = "|".join(filter(None, (
+            cap["engine_process"] and r"(?:^|[\s;&|('\"`/\\])" + re.escape(cap["engine_process"]) + r"[\w.-]*[\"']?\s+-",
+            cap["engine_launchers"])))
+        if starts and cap["max_engine_runs"] and re.search(starts, text, re.I):
+            count = engine_runs(cap["engine_process"])
+            if count >= cap["max_engine_runs"]:
+                return {"decision": "deny", "reason": f"game-studio: {count} {cap['engine_process']} runs are live "
+                        f"(cap {cap['max_engine_runs']} across all workers). Wait for a free slot; never kill "
+                        "processes you did not start."}
+    elif call.get("name") == "invoke_subagent" and "game-studio-" in str((call.get("args") or {}).get("TypeName") or ""):
+        count = running_workers(project) if cap["max_workers"] else 0
+        if cap["max_workers"] and count >= cap["max_workers"]:
+            return {"decision": "deny", "reason": f"game-studio: {count} workers are running (cap "
+                    f"{cap['max_workers']}, the ledger's running tasks). Wait for a handoff. Another session may own "
+                    "those tasks: do not requeue or close a task you did not launch unless the user says so."}
+        try:  # the housekeeping must never cost a launch because of its own fault
+            root = str(data.get("rootConversationId") or "")
+            if not root or root != str(data.get("conversationId") or ""):
+                return {}
+            brain = Path(str(data.get("transcriptPath") or "")).parents[3]
+            studio()[0].detach([sys.executable, str(Path(__file__).resolve()), "runs", "--project", str(project),
+                                "--brain", str(brain), "--root", root])
+            due = reminders(project, data)
+            if due:
+                return {"decision": "deny", "reason": "game-studio: before this launch, " + "; ".join(due) +
+                        ". Then send the same launch again: it will pass."}
+        except Exception:
+            pass
+    return {}
+
+
 def preflight(args):
     project = Path(args.project).resolve()
     free = shutil.disk_usage(project).free
+    cap = caps(project)  # a flag that is not passed takes the project's own number
+    for key in ("max_workers", "max_engine_runs", "engine_process"):
+        if getattr(args, key, None) is None:
+            setattr(args, key, cap[key])
+    if getattr(args, "active_workers", None) is None:
+        args.active_workers = running_workers(project)
     if args.min_free_gib < 0 or args.max_workers < 1 or args.active_workers < 0 or args.max_engine_runs < 0:
         raise ValueError("Invalid resource cap")
     problems = []
@@ -256,12 +506,7 @@ def preflight(args):
         problems.append("Worker cap reached")
     count = None
     if args.engine_process and args.max_engine_runs:
-        if sys.platform == "win32":
-            output = subprocess.check_output(["tasklist", "/FO", "CSV", "/NH"], text=True)
-            names = [row[0] for row in csv.reader(io.StringIO(output)) if row]
-        else:
-            names = subprocess.check_output(["ps", "-A", "-o", "comm="], text=True).splitlines()
-        count = sum(args.engine_process.casefold() in n.casefold() for n in names)
+        count = engine_runs(args.engine_process)
         if count >= args.max_engine_runs:
             problems.append("Engine process cap reached")
     return {"ok": not problems, "free_bytes": free, "engine_processes": count, "problems": problems}
@@ -307,11 +552,17 @@ def main():
     p.add_argument("--task-file", required=True)
     p = commands.add_parser("preflight")
     p.add_argument("--project", required=True)
-    p.add_argument("--min-free-gib", type=float, required=True)
-    p.add_argument("--max-workers", type=int, required=True)
-    p.add_argument("--active-workers", type=int, required=True)
-    p.add_argument("--engine-process", default="")
-    p.add_argument("--max-engine-runs", type=int, default=0)
+    p.add_argument("--min-free-gib", type=float, default=5)
+    p.add_argument("--max-workers", type=int)
+    p.add_argument("--active-workers", type=int)
+    p.add_argument("--engine-process")
+    p.add_argument("--max-engine-runs", type=int)
+    p = commands.add_parser("hook")
+    p.add_argument("--project", required=True)
+    p = commands.add_parser("runs")
+    p.add_argument("--project", required=True)
+    p.add_argument("--brain", required=True)
+    p.add_argument("--root", required=True)
     p = commands.add_parser("lease")
     p.add_argument("action", choices=["claim", "release"])
     p.add_argument("--project", required=True)
@@ -320,10 +571,11 @@ def main():
     args = parser.parse_args()
     try:
         result = {"install": lambda: install(args.project, args.runtime), "brief": lambda: brief(args),
-                  "preflight": lambda: preflight(args), "lease": lambda: lease(args)}[args.command]()
+                  "preflight": lambda: preflight(args), "lease": lambda: lease(args),
+                  "hook": lambda: hook(args), "runs": lambda: agy_runs(args)}[args.command]()
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 1 if result.get("ok") is False else 0
-    except (ValueError, OSError, subprocess.SubprocessError) as error:
+    except (ValueError, OSError, subprocess.SubprocessError, sqlite3.Error) as error:
         print(str(error), file=sys.stderr)
         return 1
 

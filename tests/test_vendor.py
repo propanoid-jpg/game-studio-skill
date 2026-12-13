@@ -21,6 +21,8 @@ class VendorTests(unittest.TestCase):
             for target in src["files"]:
                 self.assertTrue((ROOT / "vendor" / name / target).stat().st_size, name)
             self.assertIn(src["commit"], notices)
+            for folder in skills("vendor/" + name + "/skills") if "preface" in src else []:
+                self.assertIn(src["preface"], (folder / "SKILL.md").read_text(encoding="utf-8"), folder)
             self.assertIn(src["repo"], notices)
 
     def test_skill_names_are_valid_and_unique(self):
@@ -33,7 +35,7 @@ class VendorTests(unittest.TestCase):
                 self.assertRegex(front, r"(?m)^description:")
                 self.assertNotIn(name, seen, "defined twice")
                 seen[name] = folder
-        self.assertEqual(len(seen), 7 + 122)
+        self.assertEqual(len(seen), 7 + 143)
 
     def test_no_reference_to_an_unbundled_skill_or_plugin(self):
         names = {f.name for base in ["skills"] + PLUGIN["skills"] for f in skills(base)}

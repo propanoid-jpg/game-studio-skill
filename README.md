@@ -106,7 +106,7 @@ skills/studio-setup-wiki/         /game-studio:studio-setup-wiki — gated, resu
 agents/                           the coordinator and one agent per studio role
 settings.json                     runs the main session as game-studio:coordinator
 hooks/hooks.json, scripts/        hooks
-vendor/                           122 bundled third-party domain skills, one folder per source
+vendor/                           143 bundled third-party domain skills, one folder per source
 vendor/sources.json               the pinned source commits; scripts/vendor_skills.py rebuilds vendor/ from it
 THIRD_PARTY_NOTICES.md            sources, commits, licences and the changes made
 ```
@@ -121,6 +121,7 @@ The plugin ships the domain skills its workers need, so nothing else has to be i
 | [blender-skills](https://github.com/EL4CTEO/blender-skills) 1.4.2 | 28 | Blender modeling, materials, rigging, animation, QA, optimization and engine export | MIT |
 | [awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) | 35 | engine-neutral design and technique (game feel, level design, AI, RPG, roguelike), plus a second Godot set | Apache-2.0 |
 | [blender-production](https://github.com/Randroids-Dojo/skills) | 1 | building and visually verifying production game assets in Blender | MIT |
+| [triz-skills](https://github.com/truinorva/triz-skills) (technical-triz) 1.2.0 | 21 | engine-neutral problem solving: contradictions and trade-offs, root causes, function analysis, trimming, resources | MIT |
 
 They are named `game-studio:<name>` (for example `game-studio:godot-ui`). The coordinator picks one
 or two per brief from `skills/game-studio/references/skill-catalogue.md`, which indexes them by
@@ -373,6 +374,30 @@ recently opened and closed items, what the ledger would launch next, and flow me
   not observable, so it is shown as "end not observed"; ledger times are to the minute.
 
 ## Changelog
+
+- **1.21.1** (Antigravity: snapshots, silent workers, run records)
+  - On a coordinator's launch the Antigravity hook refuses once when the last local commit is over
+    60 minutes old with changes in the tree, and once when a running task's worker has been silent for
+    30 minutes. Finished workers are recorded in `ledger.db.runs`. A night run on agy 1.5.30 made 3
+    commits in 10 hours, counted a hung worker as a live slot for 2 hours and recorded no runs.
+  - A studio launch is an `invoke_subagent` call with a `game-studio-` `TypeName`; a brief that names
+    the clone path no longer counts. A brief line `LEDGER: tasks #A and #B` gives task A.
+  - Re-run `codex_adapter.py install --runtime antigravity` in the project: the rule gained one line.
+- **1.21.0** (TRIZ problem-solving skills are bundled)
+  - 21 skills of the `technical-triz` plugin of
+    [truinorva/triz-skills](https://github.com/truinorva/triz-skills) (MIT) ship under
+    `vendor/triz/`, as `game-studio:<name>`: contradictions and trade-offs, root causes, function
+    analysis, trimming, ideality, resources, feature transfer, the system and problem operators.
+    `patent-analyzer`, `innovation-checklist` and `sustainability-assessment` are left out.
+  - The skills are dialogues upstream. Each bundled `SKILL.md` opens with an added note: a worker
+    runs the method in one pass, answers the skill's questions from the brief and the project's
+    docs, and lists those assumptions in the handoff.
+  - `references/skill-catalogue.md` has a "Problem solving" section that maps stuck chunks (a
+    trade-off, a recurring bug, a design that is too heavy) to these skills and says what the
+    brief must carry.
+  - `vendor/sources.json` accepts `preface`: a paragraph `vendor_skills.py` adds after the
+    frontmatter of every skill of a source.
+  - Codex and Antigravity projects get the new skill pointers on the next `codex_adapter.py install`.
 
 - **1.20.0** (Google Antigravity)
   - `codex_adapter.py install --runtime antigravity` writes an always-on rule, 15 custom subagents and

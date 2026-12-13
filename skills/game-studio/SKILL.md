@@ -55,7 +55,7 @@ clone (`~/.claude/plugins/marketplaces/game-studio/skills/game-studio/`), which
 |---|---|
 | `project.md` | start of every session: the project's paths, tools, caps and policies |
 | `references/roles.md` | choosing a role, writing a brief, routing a finding |
-| `references/skill-catalogue.md` | filling a brief's SKILLS line: the bundled Godot, Blender and engine-neutral domain skills by chunk type |
+| `references/skill-catalogue.md` | filling a brief's SKILLS line: the bundled Godot, Blender, engine-neutral and problem-solving domain skills by chunk type |
 | `references/worker-rules.md` | CANONICAL worker rules; role agents carry the hard limits, so a brief pastes only `project.md` "Worker hard limits" (both blocks for Codex or general-purpose launches) |
 | `references/workflow.md` | planning or implementing a feature, UI/graphics or art change |
 | `references/qa.md` | testing, corpora, bots, balance tables, triage |

@@ -147,10 +147,96 @@ class AdapterTests(unittest.TestCase):
         args.min_free_gib = 10**9
         self.assertFalse(a.preflight(args)["ok"])
 
+    def test_caps_come_from_the_project_file_and_the_hook_denies_at_the_cap(self):
+        a.install(self.project, "antigravity")
+        hooks = json.loads((self.project / ".agents/hooks.json").read_text(encoding="utf-8"))
+        self.assertIn(" hook --project ", hooks["game-studio-caps"]["PreToolUse"][0]["hooks"][0]["command"])
+        (self.project / ".claude/game-studio/project.md").write_text(
+            "- Plugin options: `engine_process` Godot, `max_engine_runs` 24, `engine_launchers` `run_tests|e2e`.\n"
+            "- Workers (`<max_workers>`, user 2026-12-12): at most 4 at once.\n", encoding="utf-8")
+        self.assertEqual(a.caps(self.project), {"max_workers": 4, "max_engine_runs": 24,
+                                                "engine_process": "Godot", "engine_launchers": "run_tests|e2e"})
+        args = SimpleNamespace(project=self.project)
+        call = lambda name, **kw: {"toolCall": {"name": name, "args": kw}}
+        runs, workers = a.engine_runs, a.running_workers
+        try:
+            a.engine_runs, a.running_workers = lambda name: 24, lambda project: 4
+            self.assertEqual(a.hook(args, call("run_command", CommandLine="tools/run_tests.sh x"))["decision"], "deny")
+            for launch in ("godot --headless -s x.gd", '"C:\\e\\Godot_v4.7.1_console.exe" --path mm', "x && Godot -e"):
+                self.assertEqual(a.hook(args, call("run_command", CommandLine=launch))["decision"], "deny", launch)
+            for harmless in ("git status", "tools/godot_runs.sh", "cat mm/project.godot", "tasklist | grep -i godot"):
+                self.assertEqual(a.hook(args, call("run_command", CommandLine=harmless)), {}, harmless)
+            self.assertEqual(a.hook(args, call("invoke_subagent", TypeName='"game-studio-qa"', Prompt="x"))["decision"], "deny")
+            a.engine_runs, a.running_workers = lambda name: 23, lambda project: 3
+            self.assertEqual(a.hook(args, call("run_command", CommandLine="godot --headless")), {})
+            self.assertEqual(a.hook(args, call("invoke_subagent", TypeName='"game-studio-qa"', Prompt="x")), {})
+            # a brief names the clone path (game-studio-skill): only TypeName makes a studio launch
+            self.assertEqual(a.hook(args, call("invoke_subagent", TypeName='"helper"', Prompt="game-studio-skill")), {})
+            a.running_workers = lambda project: 4
+            self.assertEqual(a.hook(args, call("invoke_subagent", TypeName='"helper"', Prompt="game-studio-skill")), {})
+            a.running_workers = lambda project: 3
+            flags = SimpleNamespace(project=self.project, min_free_gib=0, max_workers=None, active_workers=None,
+                                    engine_process=None, max_engine_runs=None)
+            self.assertTrue(a.preflight(flags)["ok"])
+            self.assertEqual((flags.max_workers, flags.max_engine_runs, flags.active_workers), (4, 24, 3))
+        finally:
+            a.engine_runs, a.running_workers = runs, workers
+
+    def test_antigravity_reminders_and_run_records(self):
+        """A coordinator launch is refused once for a silent worker, then passes; finished workers are recorded."""
+        import json, os, time
+        d = self.project / ".claude/game-studio"
+        d.mkdir(parents=True)
+        con = a.studio()[0].connect(d)
+        con.execute("INSERT INTO rows(key,title) VALUES('R','row')")
+        try:
+            con.executemany("INSERT INTO tasks(id,row,title,kind,status,created,updated) VALUES(?,'R','t','task',?,'x','x')",
+                            [(7, "running"), (8, "done")])
+        finally:
+            con.close()
+        brain, root = self.project / "brain", "11111111-1111-1111-1111-111111111111"
+        step = lambda **kw: json.dumps({"created_at": "2026-12-13T08:00:00Z", **kw}) + "\n"
+
+        def worker(name, task, age_min):
+            log = brain / name / ".system_generated/logs/transcript.jsonl"
+            log.parent.mkdir(parents=True)
+            log.write_text(step(content=f"sender={root} content=TASK x\nLEDGER: task #{task} (ledger)") +
+                           step(model="gemini-4-neon-high", input_tokens=10, output_tokens=5, tool_calls=[{"name": "read_file"}]) +
+                           json.dumps({"created_at": "2026-12-13T08:04:00Z"}) + "\n", encoding="utf-8")
+            os.utime(log, (time.time() - age_min * 60,) * 2)
+            return log
+        worker("w-old", 7, 90), worker("w-done", 8, 50)
+        own = brain / root / ".system_generated/logs/transcript.jsonl"
+        own.parent.mkdir(parents=True)
+        own.write_text(step(tool_calls=[{"name": "invoke_subagent", "args": {"TypeName": '"game-studio-qa"'}}]) +
+                       step(content='Created the following subagent: {"conversationId": "w-done' + "0" * 30 + '"}'), encoding="utf-8")
+        self.assertEqual(a.silent_workers(self.project, brain, root), {7: 90})
+        worker("w-new", 7, 5)  # a fresh worker on the same task: the old transcript no longer counts
+        self.assertEqual(a.silent_workers(self.project, brain, root), {})
+        (brain / "w-new/.system_generated/logs/transcript.jsonl").unlink()
+        data = {"toolCall": {"name": "invoke_subagent", "args": {"TypeName": '"game-studio-qa"'}},
+                "conversationId": root, "rootConversationId": root, "transcriptPath": str(own)}
+        detach = a.studio()[0].detach
+        try:
+            a.studio()[0].detach = lambda argv: None
+            args = SimpleNamespace(project=self.project)
+            first = a.hook(args, data)
+            self.assertEqual(first["decision"], "deny")
+            self.assertIn("task 7 is running", first["reason"])
+            self.assertEqual(a.hook(args, data), {})  # told once: the repeat launch passes
+            self.assertEqual(a.hook(args, {**data, "conversationId": "a-worker"}), {})
+        finally:
+            a.studio()[0].detach = detach
+        runs = SimpleNamespace(project=self.project, brain=brain, root=root)
+        self.assertEqual(a.agy_runs(runs), {"recorded": 1})  # task 8 is done; task 7 is still running
+        row = json.loads((d / "ledger.db.runs").read_text(encoding="utf-8"))
+        self.assertEqual((row["task"], row["tier"], row["tools"], row["tokens"], round(row["minutes"])), (8, "neon", 1, 15, 4))
+        self.assertEqual(a.agy_runs(runs), {"recorded": 0})
+
     def test_release_versions_match(self):
         plugin = json.loads(a.read(a.ROOT / ".claude-plugin/plugin.json"))
         market = json.loads(a.read(a.ROOT / ".claude-plugin/marketplace.json"))
-        self.assertEqual(plugin["version"], "1.20.0")
+        self.assertEqual(plugin["version"], "1.21.1")
         self.assertEqual(market["plugins"][0]["version"], plugin["version"])
 
 
