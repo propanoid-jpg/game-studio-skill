@@ -375,6 +375,7 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.22.1**: an external Claude Code review no longer loads the user's own `CLAUDE.md`.
 - **1.22.0** (external review by another tool and model, off by default)
   - A project file line `` `external_review` `<command with {prompt}>` `` turns it on; `codex_adapter.py
     review` then runs a `visual-review` or `qa` review through that command (`agy -p` on Claude Opus,

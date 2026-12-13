@@ -5,6 +5,7 @@ import csv
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import re
 import shlex
@@ -290,8 +291,10 @@ def review(args):
                 "whole task. Use file-reading tools only: a shell command is refused here and ends the review with "
                 "no reply. Reply with the review only.", "{project}": str(project), "{plugin}": str(ROOT)}
         argv = [tool] + [re.sub(r"\{(?:prompt|project|plugin)\}", lambda m: fill[m.group(0)], part) for part in command[1:]]
+        # Claude Code would load the user's own CLAUDE.md (a persona, a reply language) into the review
         run = subprocess.run(argv, stdin=subprocess.DEVNULL, cwd=empty, capture_output=True, text=True,
-                             encoding="utf-8", errors="replace", timeout=args.timeout)
+                             encoding="utf-8", errors="replace", timeout=args.timeout,
+                             env={**os.environ, "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"})
     verdict = re.findall(r"^\W*VERDICT:\W*(PASS|FAIL)\b", run.stdout, re.M)
     if run.returncode or not verdict:
         raise ValueError("External review gave no verdict (exit " + str(run.returncode) + "): " +

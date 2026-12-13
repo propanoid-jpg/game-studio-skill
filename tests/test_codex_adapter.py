@@ -170,11 +170,13 @@ class AdapterTests(unittest.TestCase):
         which, run = a.shutil.which, a.subprocess.run
         try:
             a.shutil.which = lambda name: name
-            a.subprocess.run = lambda cmd, **kw: seen.append((cmd, (Path(kw["cwd"]) / "review_brief.md").read_text(encoding="utf-8"))) or SimpleNamespace(
+            a.subprocess.run = lambda cmd, **kw: seen.append((cmd, (Path(kw["cwd"]) / "review_brief.md").read_text(encoding="utf-8"),
+                                                                   kw["env"].get("CLAUDE_CODE_DISABLE_CLAUDE_MDS"))) or SimpleNamespace(
                 returncode=0, stderr="", stdout="No defects.\nVERDICT: PASS\n")
             self.assertEqual(a.review(off)["verdict"], "PASS")
             self.assertEqual((seen[0][0][:2], seen[0][0][3:]), (["agy", "-p"], ["--model", "m", "--add-dir", str(self.project.resolve())]))
             self.assertIn("review_brief.md", seen[0][0][2])
+            self.assertEqual(seen[0][2], "1")  # the user's CLAUDE.md stays out of a Claude Code review
             self.assertIn("TASK BRIEF\nReview x", seen[0][1])
             self.assertIn("VERDICT: PASS", (self.project / "r.md").read_text(encoding="utf-8"))
             a.subprocess.run = lambda cmd, **kw: SimpleNamespace(returncode=0, stderr="", stdout="I could not open the files.")
@@ -267,7 +269,7 @@ class AdapterTests(unittest.TestCase):
     def test_release_versions_match(self):
         plugin = json.loads(a.read(a.ROOT / ".claude-plugin/plugin.json"))
         market = json.loads(a.read(a.ROOT / ".claude-plugin/marketplace.json"))
-        self.assertEqual(plugin["version"], "1.22.0")
+        self.assertEqual(plugin["version"], "1.22.1")
         self.assertEqual(market["plugins"][0]["version"], plugin["version"])
 
 

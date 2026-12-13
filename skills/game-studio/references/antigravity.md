@@ -144,7 +144,9 @@ check and files the findings itself. Any CLI tool fits: `{prompt}` marks where i
 
 Checked on agy 1.5.30 and Claude Code (Windows): both commands read the brief and the PNG boards of a
 real task and returned a verdict; the agy reviewer ran on `claude-opus-5-5-high`. In agy's print mode a
-shell command is refused and ends the run with no reply, so the reviewer only reads. Not recorded in
+shell command is refused and ends the run with no reply, so the reviewer only reads. The command sets
+`CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` for the tool, so a Claude Code reviewer does not load the user's own
+`CLAUDE.md` (checked: with it a persona set there is not seen; a separate `CLAUDE_CONFIG_DIR` loses the sign-in). Not recorded in
 `ledger.db.runs`, and not counted by the worker cap.
 
 The coordinator runs on the model the session was started with: `agy --model <id>` (`agy models` lists
