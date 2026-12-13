@@ -205,11 +205,15 @@ class AdapterTests(unittest.TestCase):
                            json.dumps({"created_at": "2026-12-13T08:04:00Z"}) + "\n", encoding="utf-8")
             os.utime(log, (time.time() - age_min * 60,) * 2)
             return log
-        worker("w-old", 7, 90), worker("w-done", 8, 50)
+        done = "22222222-2222-2222-2222-222222222222"
+        worker("w-old", 7, 90), worker(done, 8, 50)
         own = brain / root / ".system_generated/logs/transcript.jsonl"
         own.parent.mkdir(parents=True)
-        own.write_text(step(tool_calls=[{"name": "invoke_subagent", "args": {"TypeName": '"game-studio-qa"'}}]) +
-                       step(content='Created the following subagent: {"conversationId": "w-done' + "0" * 30 + '"}'), encoding="utf-8")
+        launch = lambda role: step(tool_calls=[{"name": "invoke_subagent", "args": {"TypeName": f'"game-studio-{role}"'}}])
+        own.write_text(launch("designer") + step(type="GENERIC", content="tool call denied by pre-tool hook: x") +
+                       launch("qa") +
+                       step(type="GENERIC", content='Created the following subagent: {"conversationId": "' + done + '"}'),
+                       encoding="utf-8")
         self.assertEqual(a.silent_workers(self.project, brain, root), {7: 90})
         worker("w-new", 7, 5)  # a fresh worker on the same task: the old transcript no longer counts
         self.assertEqual(a.silent_workers(self.project, brain, root), {})
@@ -230,7 +234,8 @@ class AdapterTests(unittest.TestCase):
         runs = SimpleNamespace(project=self.project, brain=brain, root=root)
         self.assertEqual(a.agy_runs(runs), {"recorded": 1})  # task 8 is done; task 7 is still running
         row = json.loads((d / "ledger.db.runs").read_text(encoding="utf-8"))
-        self.assertEqual((row["task"], row["tier"], row["tools"], row["tokens"], round(row["minutes"])), (8, "neon", 1, 15, 4))
+        self.assertEqual((row["task"], row["role"], row["tier"], row["tools"], row["tokens"], round(row["minutes"])),
+                         (8, "qa", "neon", 1, 15, 4))  # the refused designer launch made no worker
         self.assertEqual(a.agy_runs(runs), {"recorded": 0})
 
     def test_release_versions_match(self):

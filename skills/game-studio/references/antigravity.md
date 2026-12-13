@@ -117,7 +117,7 @@ The coordinator does the rest itself:
 - the dashboard is not started; run `python scripts/dashboard.py start --open` from the project if wanted.
 
 The coordinator runs on the model the session was started with: `agy --model <id>` (`agy models` lists
-the ids, Claude and GPT models among them). Roles whose file says `model: inherit` run on that model too;
+the ids, Claude models among them; checked with `claude-sonnet-5-5-medium`). Roles whose file says `model: inherit` run on that model too;
 `flash` and `pro` roles stay on Gemini.
 
 ## Limits

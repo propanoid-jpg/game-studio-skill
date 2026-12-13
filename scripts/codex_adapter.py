@@ -324,8 +324,10 @@ def agy_briefs(brain, root):
 
 
 def running_tasks(project):
-    ledger, _ = studio()
-    con = ledger.connect(project / ".claude/game-studio")
+    ledger, d = studio()[0], project / ".claude/game-studio"
+    if not (d / "ledger.db").exists() and not (d / "ledger.sql").exists():
+        return set()  # connect would create an empty ledger
+    con = ledger.connect(d)
     try:
         return {r[0] for r in con.execute("SELECT id FROM tasks WHERE status='running'")}
     finally:
@@ -350,8 +352,9 @@ def reminders(project, data):
     notes, now = {}, time.time()
     age = snapshot_age(project)
     if age:
-        notes["snapshot"] = (f"uncommitted work and the last local commit is {age} minutes old: run the ledger "
-                             "snapshot command now (local commit, never a push)")
+        notes["snapshot"] = (f"uncommitted work and the last local commit is {age} minutes old: run " +
+                             'python "' + str(ROOT / "scripts/ledger.py") + '" snapshot (no other arguments; a local '
+                             "commit, never a push)")
     brain, root = Path(str(data.get("transcriptPath") or "")).parents[3], str(data.get("rootConversationId") or "")
     for task, minutes in sorted(silent_workers(project, brain, root, now).items()) if root else ():
         notes[f"silent {task}"] = (f"task {task} is running but its worker has written nothing for {minutes} minutes: "
@@ -417,12 +420,13 @@ def record_agy_runs(d, project, brain, root):
     runs, running, roles, asked = estimate.read_runs(d), running_tasks(project), {}, []
     with open(brain / root / ".system_generated/logs/transcript.jsonl", encoding="utf-8", errors="ignore") as f:
         for line in f:  # the role is only in the coordinator's launch call; each result names the worker it made
-            if '"invoke_subagent"' in line:
-                asked += [str((c.get("args") or {}).get("TypeName") or "").strip('"').removeprefix("game-studio-")
-                          for c in json.loads(line).get("tool_calls") or [] if c.get("name") == "invoke_subagent"]
-            elif asked and "Created the following subagent" in line:
-                made = re.search(r'conversationId\W+([0-9a-f-]{36})', line)
-                roles[made.group(1) if made else ""] = asked.pop(0)
+            if '"tool_calls"' in line:  # one result step follows per call, in order; a refused launch makes no worker
+                asked = [str((c.get("args") or {}).get("TypeName") or "").strip('"').removeprefix("game-studio-")
+                         if c.get("name") == "invoke_subagent" else "" for c in json.loads(line).get("tool_calls") or []]
+            elif asked and '"GENERIC"' in line:
+                role, made = asked.pop(0), re.search(r'Created the following subagent.*?conversationId\W+([0-9a-f-]{36})', line)
+                if role and made:
+                    roles[made.group(1)] = role
     have, rows = {r["agent"] for r in runs}, []
     for path, head in agy_briefs(brain, root):
         agent, features = path.parents[2].name, estimate.brief_features(head)
