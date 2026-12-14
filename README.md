@@ -375,6 +375,15 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.23.0** (work against a target image)
+  - `ledger.py reword ID [--title T] [--evidence PATH] --why W` rewrites an open task whose text is
+    wrong, stale or too vague to build from; the old text is kept in the event log.
+  - Worker rule: a task with a target image (concept sheet, plate, mockup) is done only with a
+    frame from the target's viewpoint beside it and each signature element marked; code and tests
+    alone are PARTIAL.
+  - `visual-review` judges a match element by element and answers "not judgeable" on evidence
+    that cannot show it; `prep` board labels name what was measured, not a verdict; `asset-gen`
+    checks a generated concept against the written design before it becomes a target.
 - **1.22.1**: an external Claude Code review no longer loads the user's own `CLAUDE.md`.
 - **1.22.0** (external review by another tool and model, off by default)
   - A project file line `` `external_review` `<command with {prompt}>` `` turns it on; `codex_adapter.py

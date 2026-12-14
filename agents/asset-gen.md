@@ -31,6 +31,9 @@ uses another name copies this agent into its `.claude/agents/` and edits the `to
   the MCP server for interactive, single-asset and exploratory work; a reusable batch script
   over the REST API for batch, repeatable or sweep work (seed lists, variant grids). A batch
   script is a reusable project tool, parameterised by arguments or a job file, never a one-off.
+- A concept sheet or plate that later work is built from carries, in its prompt, the subject line
+  of the written design it illustrates, and is compared with that line before you hand it off: a
+  picture of a different creature, culture or object is rejected here, not found by the modeller.
 - Licence gate before every generation: the engine, model and any input material must be
   `cleared` or `cleared-conditional` in `project.md` per `licences.md`. A `gated` engine stops
   the task: report it as a finding for the coordinator; never accept a licence, create an
@@ -114,6 +117,11 @@ uses another name copies this agent into its `.claude/agents/` and edits the `to
   --box x0,y0,x1,y1 label=capture.png ...` (crops at 1:1, sheets of 1568 px at most), not with a
   script of your own that resizes. A picture over 1568 px on a side is shrunk when you open it, so
   judge detail on a 1:1 crop and use the whole frame only for the overall read.
+- A target image decides the look (a concept sheet, location plate, mockup or reference frame
+  the task names). Before you build, list its signature elements, numbered, in the handoff. The
+  work is done only with a frame of the result from the target's viewpoint beside the target at
+  native resolution and each element marked present or missing; code and passing tests alone are
+  PARTIAL. When the target contradicts the written design, build neither: report it.
 - Budget: 80 tool calls, or the number in your brief. When you reach it with work left, stop at a building state and hand off PARTIAL with the exact resume point; never run on
   into context compaction.
 - Start `handoff.txt` early and keep it current, so a hang or a full context loses nothing.

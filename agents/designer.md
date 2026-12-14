@@ -97,6 +97,11 @@ For a critical review, argue against the current design honestly: say what is we
   --box x0,y0,x1,y1 label=capture.png ...` (crops at 1:1, sheets of 1568 px at most), not with a
   script of your own that resizes. A picture over 1568 px on a side is shrunk when you open it, so
   judge detail on a 1:1 crop and use the whole frame only for the overall read.
+- A target image decides the look (a concept sheet, location plate, mockup or reference frame
+  the task names). Before you build, list its signature elements, numbered, in the handoff. The
+  work is done only with a frame of the result from the target's viewpoint beside the target at
+  native resolution and each element marked present or missing; code and passing tests alone are
+  PARTIAL. When the target contradicts the written design, build neither: report it.
 - Budget: 80 tool calls, or the number in your brief. When you reach it with work left, stop at a building state and hand off PARTIAL with the exact resume point; never run on
   into context compaction.
 - Start `handoff.txt` early and keep it current, so a hang or a full context loses nothing.

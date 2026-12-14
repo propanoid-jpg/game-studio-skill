@@ -111,6 +111,23 @@ class LedgerTests(unittest.TestCase):
         ids = [line.split(" | ")[0] for line in self.run_ledger("next").splitlines()]
         self.assertEqual(ids, ["2", "1", "3"])  # the blocker, then real work, then nice-to-have that frees nothing
 
+    def test_reword_rewrites_an_open_task_and_keeps_the_old_text_in_the_events(self):
+        self.run_ledger("row", "add", "1", "Row")
+        self.run_ledger("add", "rebuild the guard: kettle hat", "--row", "1")
+        self.assertIn("--why", self.run_ledger("reword", "1", "--title", "x", "--why", "no", ok=False))
+        self.assertIn("needs a new", self.run_ledger("reword", "1", "--why", "the text was stale", ok=False))
+        self.run_ledger("reword", "1", "--title", "trim the guard: lamellar, axe", "--evidence", "ev/brief.md",
+                        "--why", "the helm is already right")
+        line = self.run_ledger("list", "--row", "1")
+        self.assertIn("trim the guard: lamellar, axe", line)
+        self.assertIn("ev/brief.md", line)
+        self.assertNotIn("kettle hat", line)
+        events = (self.studio / "ledger.db.events").read_text(encoding="utf-8")
+        self.assertIn('"kind": "reword"', events)
+        self.assertIn("kettle hat", events)
+        self.run_ledger("done", "1")
+        self.assertIn("is closed", self.run_ledger("reword", "1", "--title", "again", "--why", "after the fact", ok=False))
+
     def test_next_follows_dependencies_then_priority(self):
         self.run_ledger("row", "add", "1", "Row")
         self.run_ledger("add", "wire it in", "--row", "1")                          # 1, P2

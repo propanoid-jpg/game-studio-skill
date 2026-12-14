@@ -649,6 +649,13 @@ def main(argv=None):
     s.add_argument("id", type=int)
     s.add_argument("value", type=int, choices=[0, 1, 2, 3])
 
+    s = sub.add_parser("reword", help="rewrite what an OPEN task asks for (its title) or where its direction is "
+                       "(its evidence path), when the text was wrong, stale or too vague to build from")
+    s.add_argument("id", type=int)
+    s.add_argument("--title", default="")
+    s.add_argument("--evidence", default="", help="the direction file or folder the worker reads first")
+    s.add_argument("--why", required=True, help="what was wrong with the old text")
+
     s = sub.add_parser("dep", help="make a task wait for others (--after), or stop waiting (--drop)")
     s.add_argument("id", type=int)
     s.add_argument("--after", default="")
@@ -749,6 +756,22 @@ def main(argv=None):
         need_task(con, a.id)
         write(con, "UPDATE tasks SET pri=?, updated=? WHERE id=?", (a.value, now(), a.id))
         print(f"task {a.id} priority {a.value}")
+    elif a.cmd == "reword":
+        need_task(con, a.id)
+        was_title, was_evidence, closed = con.execute(
+            f"SELECT title, evidence, status IN {CLOSED} FROM tasks WHERE id=?", (a.id,)).fetchone()
+        if closed:
+            sys.exit(f"ledger: task {a.id} is closed, its text is a record. New work on it is a finding "
+                     f"(finding --from {a.id}).")
+        title, evidence = a.title.strip() or was_title, a.evidence.strip() or was_evidence
+        if (title, evidence) == (was_title, was_evidence):
+            sys.exit("ledger: reword needs a new --title or --evidence.")
+        if len(a.why.strip()) < 8:
+            sys.exit("ledger: --why says what was wrong with the old text.")
+        write(con, "UPDATE tasks SET title=?, evidence=?, updated=? WHERE id=?", (title, evidence, now(), a.id))
+        # the ledger keeps no history: the old text survives only here
+        emit(con, "reword", id=a.id, was=was_title, was_evidence=was_evidence, why=a.why.strip())
+        print(f"task {a.id} reworded")
     elif a.cmd == "dep":
         need_task(con, a.id)
         after = parse_ids(con, a.after)

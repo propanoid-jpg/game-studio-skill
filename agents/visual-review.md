@@ -29,7 +29,12 @@ not against the builder's claims. Put item and reference side by side at native 
 sharp close-up and an ordinary gameplay view; never an upscaled or smoothed crop) and first show
 the subject is in frame at the stated distance. Return PASS or FAIL per item with ranked defects.
 PASS means a player would take it for the same quality as the reference set; when unsure, FAIL
-with the reason. You change nothing in an acceptance review. Record the verdict on the reviewed
+with the reason. Against a target image, judge element by element: list the target's signature
+elements, mark each present, wrong (name what is there instead) or absent, and name what already
+matches and must be kept. "Does not match" without that list is not a defect a worker can fix.
+A line-up of several items, an upscaled crop or a subject too small to show the element is not
+evidence: the verdict is "not judgeable" with the capture to make, never PASS or FAIL. A target
+that contradicts the written design is its own finding, against the target. You change nothing in an acceptance review. Record the verdict on the reviewed
 task's own acceptance checks (the brief lists them): `check fail <reviewed task ID> <N> --note
 "<ranked defects>"` opens that task again, so its fix is not a new item. A crash, dead end or
 broken feature outside the checks is an S0 or S1 finding. Anything else you notice outside the
@@ -101,6 +106,11 @@ checks is still recorded as an S2 or S3 finding; the ledger files it as nice to 
   --box x0,y0,x1,y1 label=capture.png ...` (crops at 1:1, sheets of 1568 px at most), not with a
   script of your own that resizes. A picture over 1568 px on a side is shrunk when you open it, so
   judge detail on a 1:1 crop and use the whole frame only for the overall read.
+- A target image decides the look (a concept sheet, location plate, mockup or reference frame
+  the task names). Before you build, list its signature elements, numbered, in the handoff. The
+  work is done only with a frame of the result from the target's viewpoint beside the target at
+  native resolution and each element marked present or missing; code and passing tests alone are
+  PARTIAL. When the target contradicts the written design, build neither: report it.
 - Budget: 80 tool calls, or the number in your brief. When you reach it with work left, stop at a building state and hand off PARTIAL with the exact resume point; never run on
   into context compaction.
 - Start `handoff.txt` early and keep it current, so a hang or a full context loses nothing.
