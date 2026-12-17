@@ -1,3 +1,4 @@
+import os
 import json
 import os
 import shutil
@@ -6,6 +7,8 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+os.environ["GAME_STUDIO_TEST_HARNESS"] = "none"  # a person at a terminal, whatever runs the tests
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 BASH = shutil.which("bash")

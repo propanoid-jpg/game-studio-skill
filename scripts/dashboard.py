@@ -44,12 +44,12 @@ SHOWN = 2 * 3600          # returned workers stay listed, and the timeline reach
 TAIL = 2 * 1024 * 1024
 VERSION = json.loads((HERE.parent / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
 COLS = ("id", "row", "title", "kind", "sev", "status", "owner", "note", "created", "updated", "nice", "pri", "parent",
-        "evidence")
+        "evidence", "agent")
 
 
 def tasks(con, where, args=(), tail=""):
     q = ("SELECT id, coalesce(row,''), title, kind, sev, status, owner, substr(note, -300), created, updated, nice,"
-         f" pri, parent, evidence FROM tasks t WHERE {where} {tail}")
+         f" pri, parent, evidence, agent FROM tasks t WHERE {where} {tail}")
     return [dict(zip(COLS, r)) for r in con.execute(q, args)]
 
 
@@ -141,15 +141,15 @@ def read_ledger(d, want=()):
             "blocked": tasks(con, "status='blocked' AND nice=0", tail="ORDER BY updated, id"),
             "waiting": waiting, "running": running,
             "dep_problems": ledger.dep_problems(con), "stuck": stuck, "rewritten": rewritten, "ruled": ruled,
-            "next": [dict(zip(("id", "row", "tag", "kind", "title"), r)) for r in ledger.launchable(con, 8)],
+            "next": [dict(zip(("id", "row", "tag", "kind", "title"), r)) for r in ledger.launchable(con, 8, "")],
             "opened": tasks(con, "title<>'imported as done'", tail="ORDER BY created DESC, id DESC LIMIT 12"),
             "closed": tasks(con, f"status IN {closed} AND title<>'imported as done'",
                             tail="ORDER BY updated DESC, id DESC LIMIT 12"),
             "severity": dict(con.execute(f"SELECT sev, count(*) FROM tasks WHERE kind='finding' AND {holds} GROUP BY sev")),
-            "open": [dict(zip(("id", "row", "title", "kind", "sev", "status", "since", "nice", "waits"), r))
+            "open": [dict(zip(("id", "row", "title", "kind", "sev", "status", "since", "nice", "waits", "agent"), r))
                      for r in con.execute(
                          "SELECT id, coalesce(row,''), title, kind, sev, status, updated, nice,"
-                         f" {ledger.WAITS} IS NOT NULL FROM tasks t WHERE status NOT IN {closed}"
+                         f" {ledger.WAITS} IS NOT NULL, agent FROM tasks t WHERE status NOT IN {closed}"
                          " ORDER BY updated, id LIMIT 400")],
             "duplicates": con.execute("SELECT count(*) FROM tasks WHERE status='done' AND note LIKE '%duplicate of %'"
                                       ).fetchone()[0],
@@ -511,7 +511,7 @@ def task_detail(d, tid):
             "needs": rows("id IN (SELECT needs FROM deps WHERE task=?)"),
             "frees": rows("id IN (SELECT task FROM deps WHERE needs=?)"),
             "children": rows("parent=? ORDER BY id"),
-            "events": [{k: e[k] for k in ("ts", "kind", "was", "to", "owner", "note", "n", "action", "role", "model")
+            "events": [{k: e[k] for k in ("ts", "kind", "was", "to", "owner", "note", "n", "action", "role", "model", "by")
                         if k in e} for e in read_events(d) if tid in (e.get("id"), e.get("task"))][-40:][::-1],
         }
     finally:
@@ -635,7 +635,7 @@ def state(d, cache=None, engine=None):
                               "goal": "", "skills": [], "mcp": []})
     cap = os.environ.get("CLAUDE_PLUGIN_OPTION_MAX_ENGINE_RUNS", "10").split(".")[0]
     keep = ("ts", "kind", "id", "item", "sev", "row", "title", "was", "to", "owner", "role", "task", "n", "action",
-            "background", "waiting", "model")
+            "background", "waiting", "model", "by")
     return {
         "now": now, "project": str(project), "name": project.name, "version": VERSION, "stale": stale,
         "ledger": led, "has_sql": (d / "ledger.sql").is_file(), "saved": mtime(d / "ledger.sql") or None,

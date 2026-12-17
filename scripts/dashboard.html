@@ -459,7 +459,7 @@ function nextUp(S) {
 // Both lists hold the same number of rows, so the pair keeps one height and nothing below it moves.
 function recent(title, sub, list, when, none) {
   return card("w6", title, sub, list.length ? h("table", {}, h("tbody", {}, list.slice(0, 8).map(t => h("tr", { cls: "fr", ...K("r:" + t.id, t.status) },
-    h("td", { cls: "id", style: { whiteSpace: "nowrap" } }, ledgerTime(t[when])), h("td", {}, idEl(t.id), " ", t.title, h("div", { cls: "sec" }, [t.row && "row " + t.row, t.owner, t.status !== "done" && t.status !== "queued" && t.status].filter(Boolean).join(" · "))),
+    h("td", { cls: "id", style: { whiteSpace: "nowrap" } }, ledgerTime(t[when])), h("td", {}, idEl(t.id), " ", t.title, h("div", { cls: "sec" }, [t.row && "row " + t.row, t.agent && "@" + t.agent, t.owner, t.status !== "done" && t.status !== "queued" && t.status].filter(Boolean).join(" · "))),
     h("td", { style: { textAlign: "right", paddingRight: 0 } }, kindBadge(t)))))) : empty(none));
 }
 
@@ -598,18 +598,20 @@ function eventLine(e) {
     case "opened": return ["＋", "blue", [(e.item === "finding" ? "Finding " + (e.sev || "") : "Task") + " ", id, " opened: ", e.title]];
     case "folded": return ["↩", "warning", ["Follow-up folded back into ", id, ", which is open again: ", e.title]];
     case "status": return [e.to === "done" ? "✓" : e.to === "blocked" ? "✋" : e.to === "running" ? "▶" : "→", e.to === "done" ? "good" : e.to === "blocked" ? "critical" : "muted",
-      [id, " " + e.was + " → " + e.to, e.owner ? " (" + e.owner + ")" : "", e.note ? ": " + e.note : ""]];
+      [id, " " + e.was + " → " + e.to, e.owner ? " (" + e.owner + ")" : "", e.by ? " by @" + e.by : "", e.note ? ": " + e.note : ""]];
     case "check": return [e.action === "pass" ? "✓" : e.action === "fail" ? "✕" : "✎", e.action === "pass" ? "good" : e.action === "fail" ? "critical" : "warning", ["Check " + e.n + " of ", id, " " + ({ pass: "passed", fail: "failed", replace: "replaced" }[e.action] || e.action), e.note ? ": " + e.note : ""]];
     case "worker_start": return ["▶", "good", [who + " launched", e.task ? [" on ", idEl(e.task)] : "", e.model ? " (" + e.model + ")" : ""]];
     case "worker_stop": return [e.waiting ? "⏸" : "■", "muted", [who + (e.waiting ? " went idle, waiting on a background run" : " returned")]];
     case "engine_start": return ["⚙", "serious", [who + " started the engine" + (e.background ? " in the background" : "") + ": ", h("span", { cls: "mono" }, e.command)]];
     case "milestone": return ["⚑", "muted", [e.rows + " scope rows set to milestone " + e.name]];
+    case "assign": return ["@", "muted", [id, e.to ? " given to @" + e.to : " opened to any agent", e.by ? " by @" + e.by : ""]];
     default: return ["·", "muted", [e.kind]];
   }
 }
 // The same events inside one task's panel, where the task need not be named again.
 const historyText = e => e.kind === "opened" ? "Opened" : e.kind === "folded" ? "A follow-up was folded back in; open again"
-  : e.kind === "status" ? e.was + " → " + e.to + (e.owner ? " (" + e.owner + ")" : "") + (e.note ? ": " + e.note : "")
+  : e.kind === "assign" ? (e.to ? "Given to @" + e.to : "Opened to any agent") + (e.by ? " by @" + e.by : "")
+  : e.kind === "status" ? e.was + " → " + e.to + (e.owner ? " (" + e.owner + ")" : "") + (e.by ? " by @" + e.by : "") + (e.note ? ": " + e.note : "")
   : e.kind === "check" ? "Check " + e.n + " " + ({ pass: "passed", fail: "failed", replace: "replaced" }[e.action] || e.action) + (e.note ? ": " + e.note : "")
   : e.kind === "worker_start" ? (e.role || "worker") + " launched" + (e.model ? " (" + e.model + ")" : "") : e.kind;
 const eventRow = e => { const [icon, tone, text] = eventLine(e); return h("div", { cls: "item fr", ...K("a:" + e.ts + e.kind + (e.id || e.agent || ""), 1) }, h("span", { cls: "id" }, clockS(e.ts)), h("span", { cls: "ic " + tone, "aria-hidden": "true" }, icon), h("div", {}, text)); };
@@ -693,7 +695,7 @@ async function drawDrawer(focus) {
     else {
       const mark = { passed: ["✓", "good"], open: ["○", "muted"], replaced: ["✎", "warning"] };
       drawerBody(h("h2", {}, "#" + t.id + " " + t.title),
-        h("div", {}, [t.status, kindText(t), t.row && "row " + t.row, "P" + t.pri, t.owner, t.nice && "nice to have"].filter(Boolean).map(x => [h("span", { cls: "badge" }, x), " "])),
+        h("div", {}, [t.status, kindText(t), t.row && "row " + t.row, "P" + t.pri, t.agent && "@" + t.agent, t.owner, t.nice && "nice to have"].filter(Boolean).map(x => [h("span", { cls: "badge" }, x), " "])),
         h("div", { cls: "sec", style: { marginTop: "6px" } }, "Opened " + ledgerTime(t.created) + " · last change " + ledgerTime(t.updated) + ", ", since(ledgerTs(t.updated)), " ago"),
         proofSections(t),
         section("Acceptance checks", t.checks.map(c => h("div", { cls: "item" }, h("span", { cls: "ic " + mark[c.state][1], "aria-hidden": "true" }, mark[c.state][0]), " ", c.n + ". " + c.text,

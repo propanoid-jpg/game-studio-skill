@@ -7,6 +7,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+os.environ["GAME_STUDIO_TEST_HARNESS"] = "none"  # a person at a terminal, whatever runs the tests
+
 LEDGER = str(Path(__file__).resolve().parents[1] / "scripts" / "ledger.py")
 GIT = shutil.which("git")
 
@@ -389,6 +391,85 @@ class LedgerTests(unittest.TestCase):
         lines = self.run_ledger("next").splitlines()
         self.assertIn("2 | 1 | P2 frees 2 |", lines[0])
         self.assertTrue(lines[1].startswith("1 | 1 | P2 |"))
+
+    def test_a_task_given_to_one_agent_is_hidden_from_and_closed_to_the_others(self):
+        self.run_ledger("row", "add", "1", "Row")
+        self.run_ledger("add", "fit the boss", "--row", "1")      # 1
+        self.run_ledger("add", "place the model", "--row", "1")   # 2
+        self.assertIn("assigned to codex", self.run_ledger("assign", "1", "--to", "Codex"))
+        self.assertIn("1 | 1 | P2 @codex |", self.run_ledger("next"))  # unnamed: everything, with the owner shown
+        self.assertNotIn("fit the boss", self.run_ledger("--as", "claude", "next"))
+        self.assertIn("fit the boss", self.run_ledger("--as", "codex", "next"))
+        self.assertIn("belongs to agent codex, and you are claude", self.run_ledger("--as", "claude", "start", "1", ok=False))
+        self.assertIn("did not say who you are", self.run_ledger("start", "1", ok=False))
+        self.run_ledger("--as", "codex", "start", "1")
+        self.assertIn("already running", self.run_ledger("--as", "codex", "start", "1", ok=False))
+        # Starting an unassigned task claims it, so another coordinator cannot close it.
+        self.run_ledger("--as", "claude", "start", "2")
+        self.assertIn("2 | 1 | running | P2 @claude |", self.run_ledger("list"))
+        self.assertIn("belongs to agent claude", self.run_ledger("--as", "codex", "requeue", "2", ok=False))
+        self.assertIn("is running under agent claude", self.run_ledger("assign", "2", "--to", "codex", ok=False))
+        self.assertIn("not a name", self.run_ledger("--as", "two words", "next", ok=False))
+        self.run_ledger("--as", "claude", "requeue", "2")
+        self.assertIn("open to any agent", self.run_ledger("assign", "2", "--off"))
+        self.assertIn("place the model", self.run_ledger("--as", "codex", "next"))
+
+    def as_agent(self, who, *args):
+        """One ledger command run from inside the harness `who`."""
+        r = subprocess.run([sys.executable, LEDGER, *args], cwd=self.project, capture_output=True, text=True,
+                           env={**os.environ, "GAME_STUDIO_TEST_HARNESS": who})
+        return r.stdout + r.stderr
+
+    def test_a_task_given_to_one_agent_is_hidden_from_and_closed_to_the_others(self):
+        self.run_ledger("row", "add", "1", "Row")
+        self.run_ledger("add", "fit the boss", "--row", "1")      # 1
+        self.run_ledger("add", "place the model", "--row", "1")   # 2
+        self.assertIn("assigned to codex", self.run_ledger("assign", "1", "--to", "Codex"))
+        self.assertIn("1 | 1 | P2 @codex |", self.run_ledger("next"))  # a person sees everything, owner shown
+        self.assertNotIn("fit the boss", self.as_agent("claude", "next"))
+        self.assertIn("fit the boss", self.as_agent("codex", "next"))
+        self.assertIn("belongs to agent codex, and you are claude", self.as_agent("claude", "start", "1"))
+        self.assertIn("who is taking this task", self.as_agent("unknown", "start", "2"))  # no harness, none stated
+        self.assertIn("task 1 running", self.as_agent("codex", "start", "1"))
+        self.assertIn("already running", self.as_agent("codex", "start", "1"))
+        # Starting an unassigned task claims it for the harness that started it.
+        self.as_agent("claude", "start", "2")
+        self.assertIn("2 | 1 | running | P2 @claude |", self.run_ledger("list"))
+        self.assertIn("belongs to agent claude", self.as_agent("codex", "requeue", "2"))
+        self.assertIn("is running under agent claude", self.as_agent("codex", "assign", "2", "--to", "codex"))
+        self.assertIn("no agent 'codx'", self.run_ledger("assign", "2", "--to", "codx", ok=False))  # a typo hides a task
+        # The text copy keeps the agent, and the user frees a task whose coordinator died.
+        self.run_ledger("dump")
+        (self.studio / "ledger.db").unlink()
+        self.assertIn("2 | 1 | running | P2 @claude |", self.run_ledger("list"))
+        self.run_ledger("requeue", "2", "--note", "its coordinator is gone")
+        self.assertIn("open to any agent", self.run_ledger("assign", "2", "--off"))
+        self.assertIn("place the model", self.as_agent("codex", "next"))
+
+    def test_the_harness_names_the_agent_and_its_own_word_does_not(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("ledger_under_test", LEDGER)
+        led = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(led)
+        self.assertIsInstance(led.ancestors(), list)  # the real process table reads without error
+        keep = {k: os.environ.pop(k, None) for k in ("GAME_STUDIO_TEST_HARNESS", "GAME_STUDIO_HARNESS")}
+        try:
+            os.environ["GAME_STUDIO_HARNESS"] = "claude"
+            led.ancestors = lambda: ["bash.exe", "codex.exe", "claude.exe"]  # nearest first
+            self.assertEqual(led.me(), "codex")  # the harness above wins over the stated name
+            led._me.clear()
+            led.ancestors = lambda: ["bash", "zsh"]
+            self.assertEqual(led.me(), "claude")  # no known harness above: the configured name counts
+            del os.environ["GAME_STUDIO_HARNESS"]
+            led._me.clear()
+            self.assertEqual(led.me(), "")
+            with self.assertRaises(SystemExit):
+                led.need_known()
+        finally:
+            for k, v in keep.items():
+                os.environ.pop(k, None)
+                if v is not None:
+                    os.environ[k] = v
 
 if __name__ == "__main__":
     unittest.main()

@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   owner TEXT NOT NULL DEFAULT '', evidence TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
   created TEXT NOT NULL, updated TEXT NOT NULL,
   pri INTEGER NOT NULL DEFAULT 2 CHECK (pri BETWEEN 0 AND 3),
-  parent INTEGER REFERENCES tasks(id), nice INTEGER NOT NULL DEFAULT 0);
+  parent INTEGER REFERENCES tasks(id), nice INTEGER NOT NULL DEFAULT 0, agent TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS deps (
   task INTEGER NOT NULL REFERENCES tasks(id), needs INTEGER NOT NULL REFERENCES tasks(id),
   PRIMARY KEY (task, needs), CHECK (task <> needs));
@@ -64,7 +64,8 @@ HOLD = "ledger.db.hold"  # present while launches are on hold (a pause): the fre
 NEXT = ("WITH RECURSIVE dn(root,id) AS (SELECT needs, task FROM deps UNION SELECT dn.root, d.task FROM deps d"
         f" JOIN dn ON d.needs=dn.id), frees(root,n) AS (SELECT dn.root, count(*) FROM dn JOIN tasks o ON o.id=dn.id"
         f" WHERE o.status NOT IN {CLOSED} GROUP BY dn.root)"
-        " SELECT t.id, coalesce(t.row,'NO ROW'), 'P' || t.pri || coalesce(' frees ' || f.n, ''),"
+        " SELECT t.id, coalesce(t.row,'NO ROW'), 'P' || t.pri || coalesce(' frees ' || f.n, '')"
+        " || CASE t.agent WHEN '' THEN '' ELSE ' @' || t.agent END,"
         " t.kind || ' ' || t.sev || CASE t.nice WHEN 1 THEN ' nice-to-have' ELSE '' END, t.title, t.note FROM tasks t"
         f" LEFT JOIN frees f ON f.root=t.id WHERE t.status='queued' AND {WAITS} IS NULL"
         " ORDER BY t.id LIMIT ?")
@@ -82,6 +83,114 @@ def studio_dir(start=None):
     sys.exit("ledger: no .claude/game-studio folder here or above; run from the project.")
 
 
+HARNESSES = (("claude", "claude"), ("codex", "codex"), ("agy", "antigravity"), ("antigravity", "antigravity"))
+
+
+def ancestors():
+    """Names of the processes above this one, nearest first."""
+    table = {}  # pid -> (parent pid, executable name)
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+
+        class Entry(ctypes.Structure):
+            _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("pid", wintypes.DWORD),
+                        ("heap", ctypes.c_size_t), ("module", wintypes.DWORD), ("threads", wintypes.DWORD),
+                        ("ppid", wintypes.DWORD), ("pri", wintypes.LONG), ("flags", wintypes.DWORD),
+                        ("exe", wintypes.WCHAR * 260)]
+        k32 = ctypes.WinDLL("kernel32")
+        k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+        for f in (k32.Process32FirstW, k32.Process32NextW):
+            f.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        snap, e = k32.CreateToolhelp32Snapshot(2, 0), Entry()
+        e.dwSize = ctypes.sizeof(Entry)
+        more = k32.Process32FirstW(snap, ctypes.byref(e))
+        while more:
+            table[e.pid] = (e.ppid, e.exe)
+            more = k32.Process32NextW(snap, ctypes.byref(e))
+        k32.CloseHandle(snap)
+    else:
+        out = subprocess.run(["ps", "-e", "-o", "pid=,ppid=,comm="], capture_output=True, text=True).stdout
+        for line in out.splitlines():
+            f = line.split(None, 2)
+            if len(f) == 3 and f[0].isdigit() and f[1].isdigit():
+                table[int(f[0])] = (int(f[1]), f[2])
+    names, pid, seen = [], os.getpid(), set()
+    while pid in table and pid not in seen:  # a reused pid can close a loop
+        seen.add(pid)
+        pid, name = table[pid]
+        names.append(os.path.basename(name).lower())
+    return names[1:]
+
+
+def agent_name(raw):
+    who = raw.strip().lower()
+    if who and not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", who):
+        sys.exit(f"ledger: agent name {who!r} is not a name: letters, digits, - and _ only (e.g. claude, codex).")
+    return who
+
+
+_me = []
+_studio = []  # the studio folder of the ledger this process opened
+
+
+def in_temp():
+    """The ledger in use is a throwaway one under the system temp folder: only there do the tests name the harness."""
+    import tempfile
+    return bool(_studio) and Path(tempfile.gettempdir()).resolve() in _studio[0].resolve().parents
+
+
+def me():
+    """The coordinator running this command, named by the harness it runs in and never by its own word: the
+    nearest process above this one that is Claude Code, Codex or Antigravity. '' for a person at a terminal.
+    Only when none is found does GAME_STUDIO_HARNESS count (a harness under another process name, or `none`
+    for a person), so an agent inside a known harness cannot take another's name."""
+    if not _me and "GAME_STUDIO_TEST_HARNESS" in os.environ and in_temp():  # the tests' process tree is not the subject
+        who = agent_name(os.environ["GAME_STUDIO_TEST_HARNESS"])
+        _me.append((who, who != "unknown"))
+    if not _me:
+        # shortcut: matches the executable name only, so a harness run as plain `node` is not seen; read the
+        # command line too if one ships that way.
+        try:
+            found = [h for n in ancestors() for key, h in HARNESSES if key in n]
+        except Exception:
+            found = []
+        stated = os.environ.get("GAME_STUDIO_HARNESS")
+        _me.append((found[0], True) if found else (agent_name(stated or ""), stated is not None))
+    return "" if _me[0][0] in ("none", "unknown") else _me[0][0]
+
+
+def need_known():
+    """Whoever takes a task is known: a harness was found, or one was stated."""
+    me()
+    if not _me[0][1]:
+        sys.exit("ledger: who is taking this task? No harness (claude, codex, agy) runs above this command. Set "
+                 "GAME_STUDIO_HARNESS=<name> in the harness configuration, or =none for a person at a terminal.")
+
+
+def foreign(con, tid):
+    """The other coordinator a task belongs to, '' when it is this one's or anyone's. A person at a terminal is
+    no coordinator and is never refused: the user can always free a task a dead coordinator held."""
+    own = (con.execute("SELECT agent FROM tasks WHERE id=?", (tid,)).fetchone() or [""])[0]
+    return own if me() and own != me() else ""
+
+
+def claim(con, tid):
+    """Starting an unassigned task claims it: its close is this coordinator's. False when another coordinator
+    claimed it in the same moment (one guarded write, so two cannot both win)."""
+    return not me() or con.execute("UPDATE tasks SET agent=? WHERE id=? AND agent IN ('', ?)",
+                                   (me(), tid, me())).rowcount == 1
+
+
+def need_mine(con, tid, what):
+    """Refuse to touch a task that belongs to another coordinator, or to touch an owned one without a name."""
+    own = foreign(con, tid)
+    if own:
+        sys.exit(f"ledger: task {tid} belongs to agent {own}" + f", and you are {me() or 'no agent'}" + f". Not {what}: take "
+                 f"another task from next, or have it handed over (assign {tid} --to NAME).")
+
+
 def write_atomic(path, text):
     """Write beside the target and rename: a failed write never leaves a truncated file."""
     tmp = path.with_name(path.name + ".tmp")
@@ -90,6 +199,7 @@ def write_atomic(path, text):
 
 
 def connect(d):
+    _studio[:] = [Path(d)]
     db, sql = d / "ledger.db", d / "ledger.sql"
     restore = sql.exists() and (not db.exists() or db.stat().st_size == 0)
     con = sqlite3.connect(db, timeout=60, isolation_level=None)
@@ -105,7 +215,8 @@ def connect(d):
     have = [c[1] for c in con.execute("PRAGMA table_info(tasks)")]
     for col, ddl in (("pri", "INTEGER NOT NULL DEFAULT 2 CHECK (pri BETWEEN 0 AND 3)"),  # ledger made by 1.9.0
                      ("parent", "INTEGER REFERENCES tasks(id)"),                         # ledger made before 1.9.4
-                     ("nice", "INTEGER NOT NULL DEFAULT 0")):                            # ledger made before 1.10.0
+                     ("nice", "INTEGER NOT NULL DEFAULT 0"),                             # ledger made before 1.10.0
+                     ("agent", "TEXT NOT NULL DEFAULT ''")):                             # ledger made before 1.24.0
         if col not in have:
             con.execute(f"ALTER TABLE tasks ADD COLUMN {col} {ddl}")
     ignore = d / ".gitignore"
@@ -415,7 +526,7 @@ def set_status(con, tid, status, note="", owner=None, evidence=None):
         sets.append("note=trim(note || ' | ' || ?, ' |')")
         args.append(note)
     write(con, f"UPDATE tasks SET {', '.join(sets)} WHERE id=?", (*args, tid))
-    emit(con, "status", id=tid, was=was, to=status, owner=owner or "", note=note)
+    emit(con, "status", id=tid, was=was, to=status, owner=owner or "", note=note, by=me())
 
 
 def tally(con):
@@ -485,8 +596,10 @@ def rank(con, rows, cost=None):
     return [r for _, r in sorted(out, key=lambda x: x[0])]
 
 
-def launchable(con, n):
-    return rank(con, con.execute(NEXT, (-1,)).fetchall())[:n]
+def launchable(con, n, who=None):
+    who = me() if who is None else who  # a named coordinator sees its own tasks and the unassigned ones, never another agent's
+    rows = [r for r in con.execute(NEXT, (-1,)) if not who or (re.search(r" @(\S+)", r[2]) or [0, who])[1] == who]
+    return rank(con, rows)[:n]
 
 
 def show(rows):
@@ -645,6 +758,12 @@ def main(argv=None):
     s.add_argument("id", type=int)
     s.add_argument("--user", required=True, help="the user's words, quoted, with the date")
 
+    s = sub.add_parser("assign", help="give open tasks to one coordinator: only it sees them in next and may start "
+                       "or close them")
+    s.add_argument("ids", type=int, nargs="+")
+    s.add_argument("--to", default="", help="agent name, e.g. codex")
+    s.add_argument("--off", action="store_true", help="back to anyone")
+
     s = sub.add_parser("pri", help="set a task's priority: 0 first ... 3 last")
     s.add_argument("id", type=int)
     s.add_argument("value", type=int, choices=[0, 1, 2, 3])
@@ -681,6 +800,8 @@ def main(argv=None):
     s = sub.add_parser("move", help="attach a task or finding to a scope row")
     s.add_argument("id", type=int)
     s.add_argument("--row", required=True)
+
+    sub.add_parser("whoami", help="the agent this command runs as, as the harness shows it")
 
     s = sub.add_parser("list", help="tasks, open ones by default")
     s.add_argument("--row")
@@ -839,8 +960,37 @@ def main(argv=None):
     elif a.cmd == "finding":
         print(add_task(con, a.title, a.row, kind="finding", sev=a.sev, evidence=a.evidence, pri=a.pri, after=a.after,
                        parent=a.parent, checks=a.check))
+    elif a.cmd == "whoami":
+        me()
+        print(me() or ("a person at a terminal" if _me[0][1] else "unknown: no harness found, none stated"))
+    elif a.cmd == "assign":
+        if bool(a.to) == a.off:
+            sys.exit("ledger: assign ID ... --to NAME, or assign ID ... --off.")
+        to, who = dict(HARNESSES).get(a.to.strip().lower(), ""), me()
+        if a.to and not to:
+            sys.exit(f"ledger: no agent {a.to!r}. Agents are the harnesses: " + ", ".join(sorted({h for _, h in HARNESSES}))
+                     + ". A task given to any other name would be hidden from every coordinator.")
+        for tid in a.ids:
+            need_task(con, tid)
+            st, own = con.execute("SELECT status, agent FROM tasks WHERE id=?", (tid,)).fetchone()
+            if st in ("done", "deferred"):
+                sys.exit(f"ledger: task {tid} is closed; nothing assigned.")
+            if st == "running" and own != to and who:
+                sys.exit(f"ledger: task {tid} is running" + (f" under agent {own}" if own else "") + ". Requeue it "
+                         "first: a worker in flight is not handed to another coordinator.")
+        for tid in a.ids:
+            write(con, "UPDATE tasks SET agent=?, updated=? WHERE id=?", (to, now(), tid))
+            emit(con, "assign", id=tid, to=to, by=who)
+        print(f"task(s) {', '.join(map(str, a.ids))} " + (f"assigned to {to}" if to else "open to any agent"))
     elif a.cmd in ("start", "done", "requeue", "block"):
         st = {"start": "running", "done": "done", "requeue": "queued", "block": "blocked"}[a.cmd]
+        need_task(con, a.id)
+        if a.cmd == "start":
+            need_known()
+        need_mine(con, a.id, {"start": "started", "done": "accepted", "requeue": "requeued", "block": "blocked"}[a.cmd])
+        if st == "running" and con.execute("SELECT status FROM tasks WHERE id=?", (a.id,)).fetchone()[0] == "running":
+            sys.exit(f"ledger: task {a.id} is already running. Another coordinator may have launched it: take the "
+                     "next one.")
         left = [str(r[0]) for r in con.execute(  # follow-ups and S0-S2 findings that do not simply wait for this one
             f"SELECT id FROM tasks c WHERE parent=? AND sev<>'S3' AND {HOLDS} AND NOT EXISTS"
             " (SELECT 1 FROM deps d WHERE d.task=c.id AND d.needs=c.parent)", (a.id,))] if st == "done" else []
@@ -861,6 +1011,9 @@ def main(argv=None):
                      "detail, a design or quality call never goes to the user: requeue it and brief a top-tier "
                      "designer for a final ruling that names what stands if the next pass fails.")
         set_status(con, a.id, st, f"blocked for {a.why}: {a.note}" if st == "blocked" else a.note, a.owner, a.evidence)
+        if st == "running" and not claim(con, a.id):
+            sys.exit(f"ledger: task {a.id} was started by another coordinator in the same moment; it is theirs. "
+                     "Take the next one.")
         up = a.id if st == "done" else None
         while up:  # a queued parent with every check passed and nothing left under it is finished too
             up = con.execute("SELECT p.id FROM tasks c JOIN tasks p ON p.id=c.parent WHERE c.id=? AND p.status='queued'"
@@ -931,7 +1084,7 @@ def main(argv=None):
             args.append(a.status)
         elif not a.all:
             where.append(f"status NOT IN {CLOSED}")
-        q = ("SELECT id, coalesce(row,'NO ROW'), status, 'P' || pri,"
+        q = ("SELECT id, coalesce(row,'NO ROW'), status, 'P' || pri || CASE agent WHEN '' THEN '' ELSE ' @' || agent END,"
              " kind || ' ' || sev || CASE nice WHEN 1 THEN ' nice-to-have' ELSE '' END, title,"
              f" trim(coalesce('waits for ' || {WAITS}, '') || coalesce(' follow-up of ' || parent, '')),"
              " owner, evidence, note FROM tasks t")

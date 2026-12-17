@@ -197,7 +197,8 @@ def question_dialog(event, root):
     con = open_ledger(root)
     if not con:
         return
-    running = con.execute("SELECT count(*) FROM tasks WHERE status='running'").fetchone()[0]
+    running = con.execute("SELECT count(*) FROM tasks WHERE status='running' AND agent IN ('', ?)",
+                          (ledger.me(),)).fetchone()[0]  # another coordinator's workers are not this one's to wait for
     if running or ledger.launchable(con, 1):
         say(event, "game-studio: question dialog refused. It freezes the studio until the user answers "
             f"({running} task(s) running, more can launch), and the user may be away for hours. Never stop work "
@@ -283,9 +284,13 @@ def launch(event, data, root):
         if row and row[0] == "queued":
             ev = re.search(r"Evidence folder:\s*(\S+)", prompt)
             ledger.set_status(con, tid, "running", owner=role, evidence=ev.group(1) if ev else None)
+            ledger.claim(con, tid)
         return
     if not row:
         say(event, f"game-studio: launch refused. Ledger task {tid} does not exist.", True)
+    if ledger.foreign(con, tid):
+        say(event, f"game-studio: launch refused. Ledger task {tid} belongs to agent {ledger.foreign(con, tid)}, and "
+            f"you are {ledger.me() or 'no agent'}. Take a task from next.", True)
     if row[0] in ("done", "deferred", "blocked"):
         say(event, f"game-studio: launch refused. Ledger task {tid} is {row[0]}. New work on it is a new "
             "finding on its scope row; a blocked task is requeued first.", True)

@@ -1,8 +1,11 @@
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+os.environ["GAME_STUDIO_TEST_HARNESS"] = "none"  # a person at a terminal, whatever runs the tests
 
 ROOT = Path(__file__).resolve().parents[1]
 try:

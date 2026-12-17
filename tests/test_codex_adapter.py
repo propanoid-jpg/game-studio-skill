@@ -1,3 +1,4 @@
+import os
 import importlib.util
 import json
 from pathlib import Path
@@ -5,6 +6,8 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 import tomllib
+
+os.environ["GAME_STUDIO_TEST_HARNESS"] = "none"  # a person at a terminal, whatever runs the tests
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("adapter", ROOT / "scripts/codex_adapter.py")
@@ -269,7 +272,7 @@ class AdapterTests(unittest.TestCase):
     def test_release_versions_match(self):
         plugin = json.loads(a.read(a.ROOT / ".claude-plugin/plugin.json"))
         market = json.loads(a.read(a.ROOT / ".claude-plugin/marketplace.json"))
-        self.assertEqual(plugin["version"], "1.23.0")
+        self.assertEqual(plugin["version"], "1.24.0")
         self.assertEqual(market["plugins"][0]["version"], plugin["version"])
 
 

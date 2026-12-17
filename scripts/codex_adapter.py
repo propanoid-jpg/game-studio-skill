@@ -162,6 +162,8 @@ def coordinator_block():
         "scripts/codex_adapter.py brief from the plugin clone to compose a self-contained spawn message. "
         "Choose Luna/Terra/Sol by current chunk complexity (Astra for the designer role and the hardest chunks only) and pass the model explicitly. "
         "Use fork_turns=none for a fresh collaboration worker; only none/all are supported.\n"
+        "Other coordinators may share this ledger: ledger.py whoami names you (codex) by the harness; take "
+        "only tasks that next lists for you and leave any task marked @another-agent alone.\n"
         "Before launches, check load, disk, active-worker/engine caps and ownership. "
         "Acquire adapter leases for every shared source or exclusive tool slot before assigning it. "
         "Review handoff evidence and the review checklist before accepting and refilling worker slots. "

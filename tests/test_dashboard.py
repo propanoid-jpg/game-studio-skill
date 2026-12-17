@@ -16,6 +16,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import dashboard  # noqa: E402
 import ledger  # noqa: E402
 
+os.environ["GAME_STUDIO_TEST_HARNESS"] = "none"  # a person at a terminal, whatever runs the tests
+
 os.environ["GAME_STUDIO_ESTIMATES"] = "off"  # no estimate lines and no background fits in these tests
 
 

@@ -109,7 +109,9 @@ reads the reason as `tool call denied by pre-tool hook: <reason>`.
 The coordinator does the rest itself:
 
 - launch only a ledger task that has an acceptance check, and name it in the brief's `LEDGER` line;
-- `ledger.py start <id> --owner <role> --evidence <folder>` right after the launch;
+- `ledger.py start <id> --owner <role> --evidence <folder>` right after the launch; the ledger
+  records the task as yours by the harness (`ledger.py whoami` must print `antigravity`), and
+  tasks marked `@claude` or `@codex` are not yours;
 - review the handoff evidence before `ledger.py done <id>`, then refill the slot from `ledger.py next`;
 - `codex_adapter.py preflight --project .` before launches (caps and running workers come from the
   project file and the ledger; a flag overrides one) and `codex_adapter.py lease claim|release` for shared

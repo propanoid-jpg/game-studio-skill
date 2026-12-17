@@ -375,6 +375,16 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.24.0** (several coordinators on one ledger)
+  - A task has an agent: the coordinator it belongs to. `ledger.py assign <id> ... --to codex` gives
+    tasks to one coordinator, `--off` opens them to anyone.
+  - The agent is named by the harness the command runs in (Claude Code, Codex, Antigravity), read
+    from the process above it, never from what the agent says. `ledger.py whoami` shows it.
+  - `next` shows a coordinator its own tasks and the unassigned ones. Starting a task claims it;
+    another coordinator cannot start, requeue, block or accept it, and the launch hook refuses it.
+  - A task already running cannot be started twice.
+  - The dashboard shows `@agent` on tasks and who made each change.
+
 - **1.23.0** (work against a target image)
   - `ledger.py reword ID [--title T] [--evidence PATH] --why W` rewrites an open task whose text is
     wrong, stale or too vague to build from; the old text is kept in the event log.
