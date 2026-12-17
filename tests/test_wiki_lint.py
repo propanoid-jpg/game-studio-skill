@@ -49,6 +49,11 @@ class WikiLintTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("Pages: 3", out)
 
+    def test_table_escaped_pipe_links_resolve(self):
+        pat = wiki_lint.WIKILINK_RE
+        for text in (r"[[beta\|Label]]", r"[[beta#h\|Label]]", "[[beta|Label]]", "[[beta#h]]", "[[beta]]"):
+            self.assertEqual(pat.findall(text), ["beta"], text)
+
     def test_dead_link_fails_and_fix_creates_stub(self):
         write(self.wiki / "alpha.md", page("Alpha", "See [[missing-page]]."))
         code, _ = self.run_lint()

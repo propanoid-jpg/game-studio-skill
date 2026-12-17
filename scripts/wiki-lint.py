@@ -37,8 +37,9 @@ import sys
 from datetime import date
 from pathlib import Path
 
-WIKILINK_RE = re.compile(r"\[\[([^\]|#]+)(?:\|[^\]]*)?\]\]")
-INDEX_ENTRY_RE = re.compile(r"^\s*-\s*\[\[([^\]|#]+)", re.MULTILINE)
+# `\|` is the escaped alias pipe used inside Markdown tables; `#heading` is dropped.
+WIKILINK_RE = re.compile(r"\[\[([^\]|#\\]+)(?:#[^\]|\\]*)?\\?(?:\|[^\]]*)?\]\]")
+INDEX_ENTRY_RE = re.compile(r"^\s*-\s*\[\[([^\]|#\\]+)", re.MULTILINE)
 FENCED_RE = re.compile(r"```.*?```", re.DOTALL)
 COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 GAPS_HEADING = "## Counter-Arguments and Gaps"
