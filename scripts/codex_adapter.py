@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Install studio roles or compose fresh-worker briefs. Python 3.11+, standard library only."""
 import argparse
+from contextlib import closing
 import csv
 import hashlib
 import io
@@ -571,7 +572,19 @@ def preflight(args):
 def lease(args):
     if not args.resource.strip() or not args.owner.strip():
         raise ValueError("Resource and owner must be nonempty")
-    base = Path(args.project).resolve() / ".codex/game-studio/locks"
+    project = Path(args.project).resolve()
+    db = project / ".claude/game-studio/ledger.db"
+    # A whole-tree snapshot holds this writer reservation from its lease check through git commit.
+    # Keep projects without a ledger usable. Closing releases the reservation without writing data.
+    if args.action == "claim" and db.exists():
+        with closing(sqlite3.connect(db, timeout=60, isolation_level=None)) as con:
+            con.execute("BEGIN IMMEDIATE")
+            return update_lease(args, project)
+    return update_lease(args, project)
+
+
+def update_lease(args, project):
+    base = project / ".codex/game-studio/locks"
     key = hashlib.sha256(args.resource.encode()).hexdigest()
     path = base / key
     if args.action == "claim":

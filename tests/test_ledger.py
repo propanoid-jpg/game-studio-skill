@@ -353,6 +353,85 @@ class LedgerTests(unittest.TestCase):
         self.assertNotIn(".claude/game-studio/ledger.db", tracked)
         self.assertIn("nothing to commit", self.run_ledger("snapshot"))
 
+    @unittest.skipUnless(GIT, "git not available")
+    def test_snapshot_guards_the_dump_index_and_tree_before_git_add(self):
+        root = Path(self.project)
+        studio = root / ".claude/game-studio"
+
+        def git(*args):
+            return subprocess.check_output([GIT, *args], cwd=root)
+
+        def state():
+            return (git("rev-parse", "HEAD"), (root / ".git/index").read_bytes(),
+                    (studio / "ledger.sql").read_bytes(), (studio / ".gitignore").exists(),
+                    *(p.read_bytes() for p in (tracked, new, staged)))
+
+        git("init", "-q")
+        git("config", "user.email", "t@example.invalid")
+        git("config", "user.name", "t")
+        tracked, new, staged = (root / name for name in ("worker.txt", "new.txt", "reviewed.txt"))
+        tracked.write_text("original\n", encoding="utf-8")
+        self.run_ledger("row", "add", "101", "Hub")
+        self.run_ledger("add", "own work", "--row", "101")
+        self.run_ledger("add", "other work", "--row", "101")
+        self.assertIn("committed", self.as_agent("claude", "snapshot"))
+        staged.write_text("already staged\n", encoding="utf-8")
+        git("add", staged.name)
+        staged.write_text("unstaged revision\n", encoding="utf-8")
+        tracked.write_text("worker change\n", encoding="utf-8")
+        new.write_text("worker draft\n", encoding="utf-8")
+        self.assertIn("running", self.as_agent("claude", "start", "1"))
+        self.assertIn("running", self.as_agent("codex", "start", "2", "--owner", "claude"))
+        (studio / ".gitignore").unlink()  # connect() normally recreates this file
+        before = state()
+        for caller, task in (("claude", "2 belongs to codex"), ("codex", "1 belongs to claude"),
+                             ("unknown", "1 belongs to claude"), ("none", "1 belongs to claude")):
+            with self.subTest(caller=caller):
+                out = self.as_agent(caller, "snapshot", ok=False)
+                self.assertIn("snapshot refused", out)
+                self.assertIn(task, out)
+                self.assertIn("path-scoped commit", out)
+                self.assertEqual(before, state())
+
+        self.assertIn("queued", self.as_agent("codex", "requeue", "2"))
+        self.assertIn("committed", self.as_agent("claude", "snapshot", ok=True))
+        self.assertEqual(before[0], git("rev-parse", "HEAD^"))
+        self.assertEqual(b"worker change", git("show", "HEAD:worker.txt").strip())
+        self.assertEqual(b"worker draft", git("show", "HEAD:new.txt").strip())
+        self.assertNotEqual(before[2], (studio / "ledger.sql").read_bytes())
+
+    @unittest.skipUnless(GIT, "git not available")
+    def test_snapshot_refuses_unassigned_running_work_and_active_adapter_sources(self):
+        root = Path(self.project)
+        subprocess.run([GIT, "init", "-q"], cwd=root, check=True)
+        self.run_ledger("row", "add", "101", "Hub")
+        self.run_ledger("add", "work", "--row", "101")
+        self.run_ledger("start", "1")
+        self.assertIn("unknown coordinator", self.as_agent("claude", "snapshot", ok=False))
+        self.run_ledger("requeue", "1")
+        adapter = Path(LEDGER).with_name("codex_adapter.py")
+        subprocess.run([sys.executable, adapter, "lease", "claim", "--project", root,
+                        "--resource", root / "draft.txt", "--owner", "artist"], check=True, capture_output=True)
+        out = self.as_agent("codex", "snapshot", ok=False)
+        self.assertIn("active adapter lease", out)
+        self.assertIn("draft.txt held by artist", out)
+        owner = next(root.glob(".codex/game-studio/locks/*/owner.json"))
+        owner.unlink()
+        self.assertIn("cannot verify adapter lease", self.as_agent("codex", "snapshot", ok=False))
+        self.assertFalse((root / ".git/index").exists())
+        self.assertFalse((root / ".claude/game-studio/ledger.sql").exists())
+
+    @unittest.skipUnless(GIT, "git not available")
+    def test_snapshot_treats_an_opaque_lease_as_a_possible_source_group(self):
+        root = Path(self.project)
+        subprocess.run([GIT, "init", "-q"], cwd=root, check=True)
+        adapter = Path(LEDGER).with_name("codex_adapter.py")
+        subprocess.run([sys.executable, adapter, "lease", "claim", "--project", root,
+                        "--resource", "npc_blends", "--owner", "worker"], check=True, capture_output=True)
+        out = self.as_agent("claude", "snapshot", ok=False)
+        self.assertIn("active adapter lease on npc_blends held by worker", out)
+        self.assertFalse((root / ".git/index").exists())
+        self.assertFalse((root / ".claude/game-studio/ledger.sql").exists())
 
     def test_a_finding_names_its_check_and_a_duplicate_closes_into_the_item_that_stays(self):
         self.run_ledger("row", "add", "1", "Row")
@@ -414,10 +493,12 @@ class LedgerTests(unittest.TestCase):
         self.assertIn("open to any agent", self.run_ledger("assign", "2", "--off"))
         self.assertIn("place the model", self.run_ledger("--as", "codex", "next"))
 
-    def as_agent(self, who, *args):
+    def as_agent(self, who, *args, ok=None):
         """One ledger command run from inside the harness `who`."""
         r = subprocess.run([sys.executable, LEDGER, *args], cwd=self.project, capture_output=True, text=True,
                            env={**os.environ, "GAME_STUDIO_TEST_HARNESS": who})
+        if ok is not None:
+            self.assertEqual(ok, r.returncode == 0, r.stdout + r.stderr)
         return r.stdout + r.stderr
 
     def test_a_task_given_to_one_agent_is_hidden_from_and_closed_to_the_others(self):

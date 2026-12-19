@@ -1,10 +1,14 @@
 import os
 import importlib.util
 import json
+import shutil
+import sqlite3
+import subprocess
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 import tomllib
 
 os.environ["GAME_STUDIO_TEST_HARNESS"] = "none"  # a person at a terminal, whatever runs the tests
@@ -139,6 +143,31 @@ class AdapterTests(unittest.TestCase):
         args.owner = "art1"
         a.lease(args)
         args.action = "claim"
+        a.lease(args)
+        self.assertFalse((self.project / ".claude/game-studio/ledger.db").exists())
+
+    @unittest.skipUnless(shutil.which("git"), "git not available")
+    def test_lease_claim_cannot_enter_a_snapshot_after_the_dump(self):
+        subprocess.run(["git", "init", "-q"], cwd=self.project, check=True)
+        ledger, _ = a.studio()
+        studio = self.project / ".claude/game-studio"
+        studio.mkdir(parents=True)
+        con = ledger.connect(studio)
+        self.addCleanup(con.close)
+        args = SimpleNamespace(project=self.project, action="claim", resource=str(self.project / "source"), owner="art")
+        connect = sqlite3.connect
+
+        def try_claim(*_):
+            self.assertTrue((studio / "ledger.sql").exists())
+            # Make the competing writer fail immediately instead of waiting for this snapshot to finish.
+            with patch.object(sqlite3, "connect", lambda db, **kw: connect(db, timeout=0)):
+                with self.assertRaisesRegex(sqlite3.OperationalError, "locked"):
+                    a.lease(args)
+            self.assertFalse((self.project / ".codex/game-studio/locks").exists())
+
+        with patch.object(ledger, "commit_tree", side_effect=try_claim) as commit:
+            ledger.snapshot(con, studio, "")
+            commit.assert_called_once()
         a.lease(args)
 
     def test_preflight_refuses_full_worker_capacity_and_low_disk(self):

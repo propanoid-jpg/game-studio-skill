@@ -198,7 +198,7 @@ def write_atomic(path, text):
     os.replace(tmp, path)
 
 
-def connect(d):
+def connect(d, *, create_ignore=True):
     _studio[:] = [Path(d)]
     db, sql = d / "ledger.db", d / "ledger.sql"
     restore = sql.exists() and (not db.exists() or db.stat().st_size == 0)
@@ -219,10 +219,15 @@ def connect(d):
                      ("agent", "TEXT NOT NULL DEFAULT ''")):                             # ledger made before 1.24.0
         if col not in have:
             con.execute(f"ALTER TABLE tasks ADD COLUMN {col} {ddl}")
+    if create_ignore:
+        ignore_database(d)
+    return con
+
+
+def ignore_database(d):
     ignore = d / ".gitignore"
     if not ignore.exists():
         ignore.write_text("ledger.db*\n*.tmp\n", encoding="utf-8")
-    return con
 
 
 def now():
@@ -608,11 +613,14 @@ def show(rows):
 
 
 def dump(con, d):
-    con.execute("BEGIN")  # one consistent read, even while workers write
+    standalone = not con.in_transaction
+    if standalone:
+        con.execute("BEGIN")  # one consistent read, even while workers write
     try:
         text = "\n".join(con.iterdump()) + "\n"
     finally:
-        con.execute("ROLLBACK")
+        if standalone:
+            con.execute("ROLLBACK")
     write_atomic(d / "ledger.sql", text)
 
 
@@ -661,6 +669,39 @@ def git(root, *args, stdin=None, check=False):
     return r
 
 
+def check_snapshot_ownership(con, root):
+    """Only a known coordinator can vouch for its own running tasks. Leases name workers, not coordinators."""
+    def refuse(reason):
+        sys.exit(f"ledger: whole-tree snapshot refused: {reason}. It could commit unreviewed work. "
+                 "Wait for handoff or use a path-scoped commit of reviewed files only.")
+
+    for tid, agent in con.execute("SELECT id, agent FROM tasks WHERE status='running' ORDER BY id"):
+        if not agent or agent != me():
+            refuse(f"running task {tid} belongs to {agent or 'an unknown coordinator'} "
+                   f"(snapshot caller: {me() or 'no identified coordinator'})")
+
+    locks = root / ".codex/game-studio/locks"
+    try:
+        entries = list(locks.iterdir())
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        refuse(f"cannot inspect adapter leases: {exc}")
+    for entry in entries:
+        if not entry.is_dir():
+            continue
+        try:
+            info = json.loads((entry / "owner.json").read_text(encoding="utf-8"))
+            resource, owner = info["resource"], info["owner"]
+            if not all(isinstance(s, str) and s.strip() for s in (resource, owner)):
+                raise ValueError("missing resource or owner")
+            # A bare name can represent a whole source group. The adapter records no resource type.
+            if Path(os.path.abspath(root / resource)).is_relative_to(root):
+                refuse(f"active adapter lease on {resource} held by {owner}")
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            refuse(f"cannot verify adapter lease {entry.name}: {exc}")
+
+
 def snapshot(con, d, message):
     """Local commit of the whole tree. Never pushes, never checks out, resets or stashes."""
     top = git(d, "rev-parse", "--show-toplevel")
@@ -669,7 +710,16 @@ def snapshot(con, d, message):
               "have a worker run git init.")
         return
     root = Path(top.stdout.decode().strip())
-    dump(con, d)
+    # Keep starts and claims behind the ownership check until Git finishes, even during the dump.
+    with con:
+        con.execute("BEGIN IMMEDIATE")
+        check_snapshot_ownership(con, root)
+        ignore_database(d)
+        dump(con, d)
+        commit_tree(con, root, message)
+
+
+def commit_tree(con, root, message):
     git(root, "add", "-u", check=True)
     skipped, keep = [], []
     for name in git(root, "ls-files", "-o", "--exclude-standard", "-z").stdout.split(b"\0"):
@@ -814,7 +864,7 @@ def main(argv=None):
 
     a = p.parse_args(argv)
     d = studio_dir()
-    con = connect(d)
+    con = connect(d, create_ignore=a.cmd != "snapshot")
 
     if a.cmd == "init":
         print(f"ledger: ready at {d / 'ledger.db'}")
