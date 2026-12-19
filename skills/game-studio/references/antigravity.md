@@ -45,19 +45,21 @@ Invoke the custom subagent `game-studio-<role>` with a brief filled from
 `templates/worker-brief.md`. A subagent starts with a clean context, so the brief must be
 self-contained. Workers have no `invoke_subagent` tool; `surveyor` has no edit or write tool.
 
-The model is fixed in the role file. Measured on agy 1.5.30: the field accepts only `inherit`, `flash`
-and `pro` (an exact model ID makes the agent undiscoverable), and the `Model` parameter of
-`invoke_subagent` does not override it.
+The model is fixed in the role file. Measured on agy 1.6.1: the field accepts only `inherit`,
+`flash_lite`, `flash` and `pro` (an exact model ID or a display name such as `Gemini Helium (High)`
+makes the agent undiscoverable), and the `Model` parameter of `invoke_subagent` does not override it.
+`flash_lite` runs the older `gemini-3.5-flash-lite`; no role uses it.
 
 | Claude model of the role | Role file | Runs on | Roles |
 |---|---|---|---|
-| haiku | `flash` | Gemini 4 Hydrogen (high) | surveyor, knowledge-keeper |
-| sonnet | `pro` | Gemini 4 Hydrogen (xhigh) | feature-dev, ui-dev, integration, prep, qa, visual-review, release-manager, coordinator-helper |
-| opus, fable | `inherit` | the session model | designer, art-owner, balance, asset-gen, audio-gen |
+| haiku | `flash` | Gemini Hydrogen (high) | surveyor, knowledge-keeper |
+| sonnet | `pro` | Gemini Helium (xhigh) | feature-dev, ui-dev, integration, prep, qa, visual-review, release-manager, coordinator-helper |
+| opus, fable | `inherit` | the session model, one for all five (Neon is opus level, Carbon is fable level) | designer, art-owner, balance, asset-gen, audio-gen |
 
-Neon and Carbon reach a worker only through `inherit`, so run the session on Gemini 4 Neon or Carbon
-(`agy --model gemini-4-neon-high`, or `/model`). In an Orchestrator session `inherit` workers run on
-the executor (Hydrogen, high). The per-chunk tiers of the Claude and Codex table do not apply.
+Neon and Carbon reach a worker only through `inherit`, and all `inherit` roles share the one session
+model, so run the session on Gemini Neon or Carbon (`agy --model gemini-4-neon-high`, or `/model`).
+In an Orchestrator session (Neon or Carbon) `inherit` workers run on Neon (high). The per-chunk tiers
+of the Claude and Codex table do not apply.
 
 ## Images
 
@@ -97,7 +99,7 @@ On a coordinator's launch the same hook does the work of the Claude Code worker-
   for 30 minutes; the reason names the task and says to look at the worker and requeue the task;
 - it records the finished workers in `ledger.db.runs` (role, model, minutes at work, tool calls, tokens),
   so the estimates learn from Antigravity runs. The tier of a Gemini or GPT worker is the model family
-  (`neon`, `hydrogen`), not opus or sonnet.
+  (`neon`, `helium`, `hydrogen`), not opus or sonnet.
 
 The same reminder comes back after 30 minutes at the earliest, so the repeated launch passes. A fault
 in this part lets the launch through.
@@ -120,7 +122,7 @@ The coordinator does the rest itself:
 
 ## External review (off unless the project file turns it on)
 
-A custom subagent cannot be pinned to a model id: its file takes `inherit`, `flash` or `pro` only, and a
+A custom subagent cannot be pinned to a model id: its file takes `inherit`, `flash_lite`, `flash` or `pro` only, and a
 role file with a Claude id is not loaded. To have another tool and model do the independent reviews, add
 one line to the studio project file:
 

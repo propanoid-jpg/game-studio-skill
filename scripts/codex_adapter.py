@@ -85,8 +85,9 @@ def markdown_role(name):
     # Only tool names the Antigravity subagent docs list. No invoke_subagent: workers never spawn workers.
     tools = ["read_file", "run_command", "send_message"] if name == "surveyor" else [
         "read_file", "edit_file", "write_file", "run_command", "send_message"]
-    # Measured on agy 1.5.30: only inherit, flash and pro are accepted (an exact model ID drops the agent),
-    # flash runs Gemini 4 Hydrogen (high), pro runs Hydrogen (xhigh), inherit runs the session model
+    # Measured on agy 1.6.1: only inherit, flash_lite, flash and pro are accepted (an exact model ID or a
+    # display name drops the agent), flash runs Gemini Hydrogen (high), pro runs Gemini Helium (xhigh),
+    # flash_lite runs the older gemini-3.5-flash-lite (not used), inherit runs the session model
     # (Neon or Carbon), and invoke_subagent's Model parameter does not override the role file.
     tier = {"haiku": "flash", "sonnet": "pro"}.get(metadata.get("model"), "inherit")
     return ("---\n" + MARK + "\nname: game-studio-" + name + "\ndescription: " +
@@ -127,9 +128,9 @@ def antigravity_rule():
         "from LEDGER next. Other coordinators may share this ledger: LEDGER whoami names you (antigravity) by "
         "the harness; take only tasks that next lists for you and leave any task marked @another-agent alone.\n"
         "The model is fixed in each role file and the Model parameter of invoke_subagent does not change "
-        "it: flash (Gemini 4 Hydrogen, high) for surveyor and knowledge-keeper; pro (Hydrogen, xhigh) for "
+        "it: flash (Gemini Hydrogen, high) for surveyor and knowledge-keeper; pro (Gemini Helium, xhigh) for "
         "the build and check roles; inherit (the session model) for designer, art-owner, balance, asset-gen "
-        "and audio-gen. Run the session on Gemini 4 Neon or Carbon so those roles and the coordinator get it.\n"
+        "and audio-gen. Run the session on Gemini Neon or Carbon so those roles and the coordinator get it.\n"
         "Images: generate 2D images (sprites, icons, concept art, UI art) with the built-in subagent "
         "image-generator instead of the local ComfyUI pipeline. Only the main session can invoke it. It "
         "saves a PNG in the session's artifact folder, not in the project, and replies with the path: put "

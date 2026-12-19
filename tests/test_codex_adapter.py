@@ -261,7 +261,7 @@ class AdapterTests(unittest.TestCase):
             log = brain / name / ".system_generated/logs/transcript.jsonl"
             log.parent.mkdir(parents=True)
             log.write_text(step(content=f"sender={root} content=TASK x\nLEDGER: task #{task} (ledger)") +
-                           step(model="gemini-4-neon-high", input_tokens=10, output_tokens=5, tool_calls=[{"name": "read_file"}]) +
+                           step(model="gemini-helium-tiered-xhigh", input_tokens=10, output_tokens=5, tool_calls=[{"name": "read_file"}]) +
                            json.dumps({"created_at": "2026-12-13T08:04:00Z"}) + "\n", encoding="utf-8")
             os.utime(log, (time.time() - age_min * 60,) * 2)
             return log
@@ -295,13 +295,13 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(a.agy_runs(runs), {"recorded": 1})  # task 8 is done; task 7 is still running
         row = json.loads((d / "ledger.db.runs").read_text(encoding="utf-8"))
         self.assertEqual((row["task"], row["role"], row["tier"], row["tools"], row["tokens"], round(row["minutes"])),
-                         (8, "qa", "neon", 1, 15, 4))  # the refused designer launch made no worker
+                         (8, "qa", "helium", 1, 15, 4))  # the refused designer launch made no worker
         self.assertEqual(a.agy_runs(runs), {"recorded": 0})
 
     def test_release_versions_match(self):
         plugin = json.loads(a.read(a.ROOT / ".claude-plugin/plugin.json"))
         market = json.loads(a.read(a.ROOT / ".claude-plugin/marketplace.json"))
-        self.assertEqual(plugin["version"], "1.24.0")
+        self.assertEqual(plugin["version"], "1.24.1")
         self.assertEqual(market["plugins"][0]["version"], plugin["version"])
 
 

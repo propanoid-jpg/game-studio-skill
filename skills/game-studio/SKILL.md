@@ -137,7 +137,7 @@ Read the relevant role instructions into the brief; a Claude plugin installation
 role agents in Codex. Never pass `haiku`, `sonnet`, `opus` or `fable` as a Codex model.
 
 In Antigravity, invoke the custom subagent `game-studio-<role>` with the brief. The tier is fixed in
-the role file (`flash` and `pro` run Gemini 4 Hydrogen, `inherit` runs the session model), so this
+the role file (`flash` runs Gemini Hydrogen, `pro` runs Gemini Helium, `inherit` runs the session model), so this
 table does not apply there; see [references/antigravity.md](references/antigravity.md).
 
 ### Model choice

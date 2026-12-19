@@ -89,7 +89,7 @@ This writes an always-on rule (`.agents/rules/game-studio.md`), 15 custom subage
 Then run `agy` from the project: the session acts as the coordinator and continues from the
 ledger and the queue doc that Claude Code or Codex sessions left. `AGENTS.md` is not changed, and a
 Codex install can share the project. No studio hook runs in Antigravity and the model is fixed
-per role (run the session on Gemini 4 Neon or Carbon); see [the Antigravity adapter reference](skills/game-studio/references/antigravity.md).
+per role (run the session on Gemini Neon or Carbon); see [the Antigravity adapter reference](skills/game-studio/references/antigravity.md).
 
 ## What's inside
 
@@ -205,7 +205,7 @@ Read the relevant role instructions into the brief; a Claude plugin installation
 role agents in Codex. Never pass `haiku`, `sonnet` or `opus` as a Codex model.
 
 In Antigravity, invoke the custom subagent `game-studio-<role>` with the brief. The tier is fixed in
-the role file (`flash` and `pro` run Gemini 4 Hydrogen, `inherit` runs the session model), so this
+the role file (`flash` runs Gemini Hydrogen, `pro` runs Gemini Helium, `inherit` runs the session model), so this
 table does not apply there; see [references/antigravity.md](skills/game-studio/references/antigravity.md).
 
 | Agent | Role | Model |
@@ -375,6 +375,11 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.24.1** (Antigravity: Gemini Helium)
+  - Measured on agy 1.6.1: a `pro` role now runs Gemini Helium (xhigh), so the sonnet roles get a
+    Sonnet-level model; `flash` stays on Hydrogen (high) and `inherit` on the session model. The role
+    files do not change. The reference and the coordinator rule name the new models.
+  - Re-run `codex_adapter.py install --runtime antigravity` in the project: the rule text changed.
 - **1.24.0** (several coordinators on one ledger)
   - A task has an agent: the coordinator it belongs to. `ledger.py assign <id> ... --to codex` gives
     tasks to one coordinator, `--off` opens them to anyone.
