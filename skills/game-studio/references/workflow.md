@@ -70,17 +70,19 @@ obsolete compatibility paths in the system you change (not unrelated ones).
    technical pass only.
 4. **Promote and wire in:** move the export and its import metadata into the runtime tree in one
    step (the project's promotion tool, if any) and import immediately, then wire in at the
-   consumer named in the brief; one in-game capture.
+   consumer named in the brief and take one in-game capture. Moving models require the independent
+   staged review in step 6 before this runtime promotion.
 5. **Integration worker:** captures and comparisons at several resolutions, acceptance checks, seed
    sweeps and campaigns for affected content on the final check of the finished build, near-miss fixes.
 6. **Acceptance review:** a fresh visual polish worker judges the item against the project's
    reference set and its concept (SKILL.md "Quality without the user"); the builder's verdict
-   does not count and the user is not asked.
+   does not count and the user is not asked. For moving models, perform this review on the
+   exact export after step 3, before step 4.
 7. **Coordinator promotion:** only after a PASS; run the project's acceptance checklist; record
    accepted, needs-iteration with the reviewer's defects, or, after the pass cap, sent to a designer's final ruling (SKILL.md section 4, step 2); never blocked on the user.
 
-**Generation branch** (local pipelines; replaces steps 2–3 for generated batches, then joins
-at step 4): the prep worker's locked criteria gate generated output exactly like sketches —
+**Generation branch** (local pipelines, static models and nonmodel batches replace steps 2–3,
+then join at step 4): the prep worker's locked criteria gate generated output exactly like sketches —
 output that has not been compared against them is a draft.
 
 1. **Prep worker:** as step 1, plus the generation inputs (prompts or line lists, references,
@@ -88,7 +90,14 @@ output that has not been compared against them is a draft.
 2. **Asset-gen / audio-gen (the single ComfyUI/GPU slot):** licence gate (`licences.md`), then
    generate via the MCP route or the reusable REST batch script; run the pipeline post contract
    and verification; deliver into `<generated_dir>` with the manifest.
-3. **Promote and wire in:** as step 4 — asset and manifest together, imported at once.
+3. **Moving models:** generation hands off a DRAFT with `needs_manual_retopo: true` to
+   the named art owner, returning to art steps 2–3 for completion.
+   Fill the existing model playbook/acceptance records with the handoff in
+   [models-3d.md section 5.1](models-3d.md#51-moving-model-handoff).
+   Select this chunk's skills from the [catalogue stage map](skill-catalogue.md#moving-model-stages).
+   The exact staged moving model needs independent visual/motion review before promotion.
+4. **Promote and wire in:** as step 4 — asset and manifest together, imported at once.
+   Static models retain their post/review route. Nonmodel generation follows its existing contract.
 
 ## 5. Procedural generation work
 

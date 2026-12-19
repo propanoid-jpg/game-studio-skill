@@ -14,10 +14,10 @@ pipeline in [asset-pipeline.md](asset-pipeline.md). Licence rules in
   section 5 exists because of this.
 - Static props, items, architecture and vegetation: this pipeline can take them to
   game-ready automatically through post.
-- Characters and anything that must deform (rigging, facial animation, cloth): the
-  generated topology is not suitable. Deliver as static posed meshes flagged
-  `needs_manual_retopo: true`, or as blockout for a modeller. Never promise a
-  rig-ready character from this pipeline.
+- Characters and anything that must deform (rigging, facial animation, cloth):
+  generation delivers a DRAFT flagged `needs_manual_retopo: true`. The coordinator
+  hands it to an art owner under section 5.1 before promotion. The flag requests
+  topology/rig work and review under the project's approved source/reduction route.
 - One input image means the generator invents the unseen sides. Back and occluded
   views are approximations; the render check in section 6 must include them, and
   inventions are flagged, never hidden by showing only the input-side view.
@@ -79,8 +79,9 @@ Input quality is the largest quality lever — larger than any sampler setting.
 
 ## 5. Post contract — game-ready means post output
 
-Raw output goes to the generated tier and is labelled DRAFT. Only post output may
-be called game-ready. Post is one reusable scripted tool in the project
+Raw output goes to the generated tier and is labelled DRAFT. Static output may be
+called game-ready after post and verification. Moving output also needs section
+5.1. Static post is one reusable scripted tool in the project
 (`<mesh_prep_tool>`, headless DCC scripting — for example a Blender Python script),
 parameterised by input file, output folder and asset class. Write it once, reuse it
 for every asset; a per-asset hand cleanup in a GUI session is not the contract.
@@ -95,11 +96,23 @@ The tool performs, in order, and logs each step:
 3. **Budget pass:** decimate (planar for hard-surface, collapse for organic) or
    voxel-remesh plus decimate to the class budget (table below). Never remesh a
    non-manifold mesh — fix first; if still non-manifold, decimate only.
-4. **UV:** keep generated UVs if they pass checks (no overlaps beyond tolerance,
-   reasonable texel density); otherwise smart-project and pack. A second UV channel
-   for lightmaps is the engine's import job, not post's — do not bake it here.
-5. **Textures:** keep embedded PBR maps; downscale to the class texture size; name
-   maps `<slug>_basecolor / _normal / _roughness / _metallic` alongside the GLB.
+4. **UV and correspondence:** retain the original mesh, corner UVs, materials and
+   images. Keep usable native UVs through reduction, including intended mirrored
+   or stacked islands. If replacement UVs are necessary, unwrap and pack
+   only with an explicit source-to-destination transfer/rebake for every used
+   channel (base colour, alpha, roughness, metallic, emission, normals, etc.).
+   Rebuild tangent-space normals for the destination UVs/tangent basis. Check
+   correspondence at touching/layered parts, seams and cavities. Proximity alone
+   can sample the wrong surface. If any used channel cannot be transferred, stop.
+   Nontextured meshes may simply unwrap. Native-UV meshes need no rebake when
+   appearance remains correct. Leave
+   lightmap UV generation to the engine unless the project requires authored UV2.
+5. **Textures:** retain maps only with their valid mapping, or use the transferred
+   maps from step 4. Downscale to the class texture size and name maps
+   `<slug>_basecolor / _normal / _roughness / _metallic` alongside the GLB. Compare
+   source and result unlit for pigment placement and lit for normals/materials,
+   using the target sampler/resolution. See the bundled
+   `game-studio:blender-texture-baking` and `game-studio:blender-workflow-recipes`.
 6. **LOD chain:** LOD0 is the budgeted mesh; LOD1 at 50% of LOD0 triangles, LOD2 at
    25%, each a decimate of LOD0, exported as separate named objects in the same
    file (engine-specific LOD grouping is the engine's import job).
@@ -110,7 +123,10 @@ The tool performs, in order, and logs each step:
    convention from `project.md`, one self-contained `.glb` (textures embedded) per
    LOD set plus the collision file. Report final triangle counts per LOD.
 
-### Budgets by asset class
+### Example budgets by asset class
+
+Use the project's measured class/component and LOD limits first. The following
+examples are planning placeholders, not universal production targets.
 
 | Class | LOD0 budget | Texture | Examples |
 |---|---|---|---|
@@ -120,9 +136,50 @@ The tool performs, in order, and logs each step:
 | `background` | 1,500 tris | 512 | Rocks, distant architecture filler, vegetation |
 | `character_static` | 40,000 tris | 2048 | Statues, posed blockout — always `needs_manual_retopo: true` if it will ever be rigged |
 
-An asset that cannot reach its budget without visible silhouette damage: stop,
-report the lowest acceptable count found, and let the user reclass it. Never ship
-over-budget silently.
+If reduction damages the silhouette, report the lowest acceptable count and
+resolve allocation within the project's approved class/component limits. When
+that needs a change of authority, route the decision to the coordinator before
+shipping. Do not silently exceed the export budget.
+
+### 5.1. Moving model handoff
+
+Generation → art owner → independent review → coordinator promotion.
+Fill the project's character/model playbook and its existing acceptance records.
+The brief names the art owner and the next independent visual reviewer.
+Generation can complete its draft delivery
+while the moving asset remains unaccepted. Include the following in the art owner's brief.
+
+- Supply approved views, pose and visible anatomical
+  landmarks on reference, dense source, reduced mesh and exported rest. Compare
+  aligned silhouettes and neutral surfaces before textured views. Bone height,
+  a mesh label's bounds or headgear cannot establish anatomical proportions.
+  Separate rigid pieces, skin, cloth and facial surfaces by their required motion.
+- Name the existing skeleton/rest/sockets/clips to preserve, or an
+  explicitly authorized new rig. Choose protected/local reduction, deliberately
+  placed edges or an allowed template/correspondence route per component. An
+  automatic remesh can supply a base that still requires motion review. Template
+  fitting must preserve required vertex order/morph correspondence, handle disconnected parts
+  and excluded inner sockets, and verify skin and appearance transfer separately.
+- Supply the UV/atlas plan and every channel's mapping/transfer,
+  material boundaries, skin ownership and contacts at fingers, lips, arm/torso and
+  layered gear. Finish the atlas before review. Define each eye's intended state,
+  gaze and representation, including asymmetry, coverage or creature anatomy.
+  Static paint is valid when it meets the design. Moving eyes/lids need an explicit
+  bone, morph or engine material-state contract verified after export.
+- Name supported bends, twists, grips, facial states and
+  representative clips, under the target engine's skinning/morph behavior. Compare
+  source/low/exported rest and motion, including contacts, seams and volume.
+  Inspect the exact staged export close and at gameplay distance/pixel scale,
+  from legitimate front/quarter/profile views with intended camera, lighting and
+  worn gear. An occluded eye need not become visible through a nose or helmet.
+  Verify skeleton/rest/binds, weights, triangulation, materials, morph values and
+  playback. Blender constraints, correctives and material animation need supported
+  export or explicit engine implementation. Only independent visual/motion PASS
+  plus the project's technical gates permits coordinator promotion. Match runtime
+  files to that reviewed stage and check the integrated actor in play.
+
+Choose this chunk's skills from the [moving-model stage map in the catalogue](skill-catalogue.md#moving-model-stages).
+The project's source, rig and art-route authority governs each technique.
 
 ## 6. Verification — the render check
 

@@ -15,18 +15,26 @@ The execution model is in `blender-core`. The body rig is in `blender-character-
 | Approach | Use | Notes |
 |---|---|---|
 | **Blendshapes (ARKit 52)** | games, VTubers, mocap (iPhone/Live Link Face), web/VRM | the industry interchange set; each shape is sculpted |
-| **Bones** (jaw, eyes, lids, brows, lips) | stylized, low memory, mobile | jaw + eyes as bones are almost always right |
-| **Hybrid** | most production game heads | jaw/eye/tongue bones + blendshapes for everything soft |
+| **Static paint / surface** | fixed gaze/expression, small pixel footprint | no eye rig needed when the design is static |
+| **Texture states / isolated UV or shader movement** | graphic blinks or gaze | reserve atlas space, isolate the eye sample and per-character state, implement and verify in engine |
+| **Bones** (jaw, eyes, lids, brows, lips) | independently moving rigid eyes/jaw or skinned lids | add only controls and geometry supported by the design and rig contract |
+| **Hybrid** | heads needing rigid motion plus soft expressions | bones plus selected morphs, preserving an existing rig when available |
 | **Rigify face** (`human` metarig) | film-style keyframe animation inside Blender | 100+ face bones, heavy for engines |
 
 ## Procedure (blendshapes)
-1. The head mesh needs clean loops around the eyes and mouth (`blender-retopology-uv`), with eyes, teeth and tongue as separate objects parented or weighted to bones.
+1. Plan the required expressions and each eye's representation/state first. Place topology for supported lid/mouth motion (`blender-retopology-uv`). Separate eyes, teeth or tongue only when their geometry/movement needs it. Static painted eyes are valid. Preserve the project's existing skeleton and morph correspondence.
 2. `scripts/shapekeys.py -- --mesh Head --create arkit` (or `--create visemes` for the 15 Oculus visemes) creates empty, correctly named keys.
 3. Sculpt each key (live: sculpt mode on the active key, `use_shape_key_edit_mode`). Symmetric expressions can be sculpted once, then `--split eyeBlink` gives `eyeBlinkLeft/Right` with a soft blend across X=0 (`--falloff` m).
 4. `--mirror browDownLeft` builds `browDownRight` (topology-independent mirror).
-5. `--report` lists unsculpted keys, the max offset per key, and missing ARKit names. A shape is done only when every key moves and nothing is left over.
+5. `--report` lists unsculpted keys, max offsets and missing ARKit names. Keep only the set the brief requires. Review each required shape and supported combination.
 6. Optional: `--drivers FaceCtrl` adds a controller with 0–1 custom properties driving each key, for keyframing in Blender.
 7. Check the extremes and **combinations** (jawOpen + mouthSmile, eyeBlink + eyeSquint) with `look`. Fix them with corrective combination keys driven by the product of two keys.
+
+## Eye and expression review
+- Define the intended open/closed/damaged/covered state, gaze, pupil placement and anatomy of each eye separately. Support asymmetry, creatures and legitimate nose/gear occlusion.
+- Compare approved reference, neutral surface and finished texture from close front, both quarters and relevant profile, then gameplay distance under intended camera/light/gear. Check socket/lid contact, both sides and expression against visible anatomy.
+- Inspect actual allocated eye texels and on-screen pixel footprint with target filtering/mips. Density, atlas size or added polygons do not guarantee a readable pupil. Ordinary non-emissive human eyes and static paint remain valid.
+- For moving layers, check head attachment, intersections, depth/sorting and blink/gaze extremes. Isolate animated eye sampling from skin/clothing and per-character state from other actors sharing a material.
 
 ## Shape key rules
 - Shapes are **deltas from Basis**. Never change the Basis topology after creating keys (adding or removing verts destroys every key).
@@ -40,6 +48,9 @@ The execution model is in `blender-core`. The body rig is in `blender-character-
 ## Correctives and combination shapes
 - Corrective for a bone pose: sculpt in the posed state, then drive with a `TRANSFORMS` variable (`ROT_X`, `LOCAL_SPACE`, mapped to 0–1).
 - Combination: key `jawOpen_mouthSmile` with driver `SCRIPTED` expression `a*b`, from the two key values (`SINGLE_PROP` `key_blocks["jawOpen"].value`). Simple expressions don't need Python auto-run.
+
+## Export contract
+Verify the actual exported bones, morph names/values, supported combinations and playback in the target engine. Blender constraints and corrective drivers require baked supported animation or explicit engine logic. Blender's ordinary glTF animation route supports object/bone transforms and shape-key values. Its material/UV-driver animation needs explicit engine implementation or a proven supported extension. Static `KHR_texture_transform` alone does not animate gaze. Inspect playback after export.
 
 ## Engine notes
 - **Unity**: FBX blendshapes. In the Model importer, set Blend Shape Normals = Calculate (or Import if smoothing was exported). ARKit names map to the AR Foundation face-tracking samples.

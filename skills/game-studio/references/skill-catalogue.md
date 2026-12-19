@@ -114,6 +114,27 @@ the analysis and ranked solution directions in its handoff; who decides does not
 
 ## Art in Blender (art-owner, prep, asset-gen)
 
+### Moving model stages
+
+Generated moving models pass from asset-gen to an art owner before independent staged
+review and promotion under [models-3d.md section 5.1](models-3d.md#51-moving-model-handoff).
+Choose one or two skills for the current stage.
+
+| Stage | Skill |
+| --- | --- |
+| Topology and UVs | `blender-retopology-uv` |
+| Skin and rig | `blender-character-rigging` |
+| Eyes, lids and expressions | `blender-facial-shapekeys` |
+| Appearance transfer | `blender-texture-baking` |
+| Technical review | `blender-asset-qa` |
+| Engine export | `blender-export-pipelines` |
+
+A static painted eye needs no facial rig.
+In native runtimes without Skill, read the named skill's installed wrapper and canonical file.
+Claude workers load it with Skill. Project-specific source, rig and review rules win.
+
+### Other Blender chunks
+
 | Chunk | Skills |
 | --- | --- |
 | Any Blender task: start here | `blender-core`, `blender-production`, `blender-workflow-recipes` |

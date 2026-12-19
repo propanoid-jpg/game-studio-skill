@@ -25,6 +25,51 @@ class AdapterTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.project = Path(self.tmp.name)
 
+    def test_codex_skill_first_action_uses_pointers_or_canonical_sources(self):
+        required = [name for name in a.roles() if "Skill" in [tool.strip() for tool in a.role(name)[0].get("tools", "").split(",")]]
+        for name in required:
+            with self.subTest(role=name):
+                rendered = tomllib.loads(a.toml_role(name))["developer_instructions"]
+                self.assertIn(".agents/skills/<bare-name>/SKILL.md", rendered)
+                self.assertIn("then its canonical source", rendered)
+                self.assertIn("If the pointer is absent", rendered)
+                self.assertIn("`SKILLS: none` means load none", rendered)
+                self.assertIn(str(a.ROOT / "skills"), rendered)
+                self.assertIn(str(a.ROOT / ".claude-plugin/plugin.json"), rendered)
+                self.assertNotIn("call the\nSkill tool once", rendered)
+                self.assertIn("call the\nSkill tool once", a.role(name)[1])
+                agy = a.markdown_role(name)
+                self.assertIn(".agents/skills/<bare-name>/SKILL.md", agy)
+                self.assertNotIn("call the\nSkill tool once", agy)
+                self.assertIn(str(a.ROOT / ".claude-plugin/plugin.json"), agy)
+        for name in set(a.roles()) - set(required):
+            self.assertNotIn(".agents/skills/<bare-name>/SKILL.md", a.instructions(name))
+
+        config = self.project / ".codex/game-studio/project.md"
+        config.parent.mkdir(parents=True)
+        config.write_text("Worker hard limits", encoding="utf-8")
+        task = self.project / "brief.txt"
+        task.write_text("SKILLS: game-studio:godot-ui", encoding="utf-8")
+        args = SimpleNamespace(project=self.project, task_file=task, role="feature-dev", tier="medium", task_name="test")
+        message = a.brief(args)["message"]
+        self.assertIn(".agents/skills/<bare-name>/SKILL.md", message)
+        self.assertIn(str(a.ROOT / ".claude-plugin/plugin.json"), message)
+        self.assertNotIn("call the\nSkill tool once", message)
+        args.runtime = "Antigravity"
+        self.assertIn(".agents/skills/<bare-name>/SKILL.md", a.brief(args)["message"])
+
+    def test_skill_first_action_handles_wording_and_rejects_missing_block(self):
+        metadata, body = a.role("feature-dev")
+        changed = body.replace("call the\nSkill tool once", "use the\nSkill tool for each skill")
+        with patch.object(a, "role", return_value=(metadata, changed)), patch.object(a, "skill_folders", side_effect=AssertionError("unexpected traversal")):
+            for runtime in ("Codex", "Antigravity"):
+                rendered = a.instructions("feature-dev", runtime)
+                self.assertIn(".agents/skills/<bare-name>/SKILL.md", rendered)
+                self.assertNotIn("use the\nSkill tool for each skill", rendered)
+        with patch.object(a, "role", return_value=(metadata, body.replace("**First action", "**Initial action"))):
+            with self.assertRaises(ValueError):
+                a.instructions("feature-dev")
+
     def test_install_preserves_instructions_and_is_idempotent(self):
         agents = self.project / "AGENTS.md"
         agents.write_text("User's durable instructions.\n", encoding="utf-8")
@@ -301,7 +346,7 @@ class AdapterTests(unittest.TestCase):
     def test_release_versions_match(self):
         plugin = json.loads(a.read(a.ROOT / ".claude-plugin/plugin.json"))
         market = json.loads(a.read(a.ROOT / ".claude-plugin/marketplace.json"))
-        self.assertEqual(plugin["version"], "1.24.1")
+        self.assertEqual(plugin["version"], "1.25.0")
         self.assertEqual(market["plugins"][0]["version"], plugin["version"])
 
 

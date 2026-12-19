@@ -19,32 +19,33 @@ The execution model is in `blender-core`.
 | `decimate` | background props, LODs, AI-generated meshes | keeps UVs/shape, gives triangles. Fast |
 | `planar` | hard-surface CAD/boolean results | dissolves flat areas; keeps seams/sharp/material/UV borders |
 
-**Manual** (hero characters, anything that deforms). Set up a new mesh object with a Shrinkwrap modifier (`PROJECT`, target = sculpt), snapping to `FACE_PROJECT` + `use_snap_project`, and the source in a different viewport color/x-ray. Clean loops with `mesh.relax_edge_loops` / `space_edge_loops_evenly` (LoopTools, built in since 5.3). Auto retopo isn't good enough for deforming hero meshes, because the edge flow below matters.
+**Choose per component and supported motion.** Keep the dense form/material/UV source. Rigid gear, skin, fingers, cloth and facial surfaces can need different routes. Follow the project's protected source/reduction and existing-rig rules first.
 
-### Edge flow rules for deforming meshes
-- Concentric loops around the eyes and mouth (≥3 rings). The nasolabial loop flows from the nose wing to the mouth corner.
-- **3 loops** at every bending joint (elbow, knee, finger knuckles), plus a loop on each side to keep volume. The shoulder needs extra loops for raising the arm.
-- Keep poles (3/5-edge verts) out of bending areas. Put them on flat, stiff regions (chest, back of skull).
-- Distribute quads evenly, with density where deformation and silhouette need it. Use triangles only in hidden, non-deforming spots.
-- Character tri budgets in 2026: mobile 5–15k, Roblox body ≤ 10.7k total, console/PC third-person 30–80k, hero/cinematic 100k+. Check the target in `blender-game-optimization`.
+- Use protected/local reduction to preserve useful source shape, corner UVs, seams and material boundaries. Protect facial silhouettes, digits and bend regions, and add local edges where the project's route permits. Verify deformation and appearance transfer separately.
+- An automatic remesh can provide an editable base. Inspect shape loss, inner cavities and intersections. Final edge placement still needs the required movement tests.
+- Deliberate retopology places edges for outline and motion. A new mesh with Shrinkwrap (`PROJECT`, target = sculpt), face snapping and a contrasting source can help. Use only tools available in the installed Blender version.
+- When the project allows template/correspondence fitting, use an anatomically compatible reusable topology and corresponding landmarks. Preserve required vertex order for morphs. Handle disconnected eyes/teeth separately and exclude inappropriate inner sockets/cavities from fitting. Transfer skin and appearance through verified part/side correspondence. Recheck likeness, weights and morphs after fitting.
+
+### Shape and deformation evidence
+- Allocate edges to viewed silhouette, anatomy, expressive features and supported folds. Eye/mouth loops are useful when those surfaces move. A static painted face has different needs. Assess ring placement through the required poses.
+- Check outside stretch and inside compression at actual elbow/knee/knuckle pivots, thumb opposition and grip. Test wrist/forearm twist and shoulder/clavicle motion together. Inspect straight, intermediate and maximum supported poses for volume loss, inversion, creases and contact.
+- Avoid poles or skinny elements where they visibly harm interpolation. Inspect the resulting triangulation. Quads help authoring/subdivision, while triangles can be valid in visible moving regions. Judge the viewed result and deformation.
+- Compare reference, dense source, low and exported rest in aligned neutral and textured views. Mark anatomical landmarks independently of hats or mesh names. Test actual engine skinning, weights, normals, morphs and representative motion on the exact export. Verify correctives in engine.
+- Use the project's component/LOD budgets and camera/pixel scale. Spend geometry where it changes the viewed shape or movement, and establish readiness from the required evidence.
+
+### Preserve appearance when UVs change
+Keep valid native UVs where possible. Any replacement unwrap requires explicit source-to-destination transfer/rebake of every used channel, including alpha/emission and tangent-space normals for the new tangent basis, or stop. Keeping old images on newly packed UVs changes their placement. Restrict transfer at touching/layered parts, lips, fingers and cavities. Inspect unlit colour, a correspondence diagnostic and lit shading with the target filtering/resolution. Verify pigment placement alongside packing/coverage.
 
 ## UVs
-1. **Seams**: hide them (under arms, inner legs, back of the head, under parts), follow hard edges, cut cylinders on the back side. Rule for game meshes: every hard edge (>~60°, `sharp_edge`) **must** be a UV seam, or the normal map shows artifacts. `scripts/uv_pack.py --seams-from-sharp 60` does this.
+1. **Seams**: place them with the design and bake in mind, such as under arms, inside legs and on the less visible side of cylinders. Split UVs at hard-normal boundaries when the tangent-normal bake needs independent padding. Smooth regions may also have UV seams. `scripts/uv_pack.py --seams-from-sharp 60` offers one starting option. Verify the actual bake/export shading.
 2. **Unwrap**: `--method seams` (Angle Based with marked seams), `--method min_stretch` (SLIM, 4.3+, least distortion on organics), `--method smart` (hard-surface/auto, `--angle 66`).
 3. **Straighten** rectangular islands (Follow Active Quads, live only) so trims and pixel grids line up.
 4. **Average island scale + pack** with margin in pixels: 2k → 8 px, 4k → 16 px, mobile 1k → 4 px. `--shape CONCAVE` gives the tightest pack (slow headless). The default `AABB` is instant.
-5. **Texel density** (`scripts/texel_density.py --res 2048`): keep `spread` ≤ 1.3 within an asset. Set it with `--set <px/m>`; if `fits_0_1` is false, change res or density.
+5. **Texel density** (`scripts/texel_density.py --res 2048`): measure local stretch and feature footprints at the intended camera, resolution and sampler. Set with `--set <px/m>` if useful. Resolve packing against the project's atlas/texture contract and inspect small pupils, fingers and material borders locally.
 6. QA: `blender-asset-qa` reports zero-area UV faces and overlap %.
 
-### Texel density targets (px/m; studio baselines, not laws)
-| Context | px/m |
-|---|---|
-| First-person hero / weapons | 1024–2048 |
-| First-person environment | 512–1024 |
-| Third-person games | 512 (console/PC), 256 (mobile) |
-| Top-down / strategy | 128–256 |
-| Roblox | ~256–512 per texture: 5×5 studs → 256², 10×10 → 512², 20×20 → 1024² |
-Everything in the same scene should share one density. The exception is hero assets, kept within 2x.
+### Density evidence
+Choose density from the approved style, camera, render resolution and smallest visible feature. Faces, eyes, hands and broad hidden surfaces can need different allocations. Measure local anisotropy/stretch and the actual sampled feature footprint with padding/filtering, then inspect the engine result. A universal px/m target or ratio between assets cannot establish quality.
 
 ## Special cases
 - **Mirrored/stacked UVs** save space but break unique bakes. Move the duplicate islands exactly +1 U (outside 0–1) during baking, then move them back. Their normal maps must be mirror-safe (tangent space handles it in engines with MikkTSpace).

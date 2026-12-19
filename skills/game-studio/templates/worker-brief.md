@@ -6,9 +6,15 @@ fresh worker pays an orientation cost) and split larger work by file ownership. 
 role's default needs its reason on the CHUNK MODEL line. The brief must be self-contained: the worker cannot see the
 coordinator's conversation or memory.
 
+When `scripts/codex_adapter.py brief` composes the launch, omit the WORKER RULES
+section and both pasted rule blocks from its filled task file. The adapter appends
+the canonical worker rules and project settings itself. Their example placeholders
+would otherwise fail its filled-task validation. Direct named-role launches keep
+the runtime-specific rule instructions below.
+
 ```text
 You are a fresh worker on <project> (workspace root <workspace_root>; engine project <engine_root>).
-SKILLS: <one or two domain skills that match this chunk, by exact name, e.g. game-studio:godot-ui, game-studio:hud-system (index: <skill_dir>/references/skill-catalogue.md) | none (<reason>) when none fits; the launch is refused without this line | delete the line only for surveyor, knowledge-keeper, coordinator-helper>  <- FIRST ACTION: load each with the Skill tool, before any other call (keep this line here, in the first lines: the launch is refused when it sits lower)
+SKILLS: <one or two domain skills that match this chunk, by exact name, e.g. game-studio:godot-ui, game-studio:hud-system (index: <skill_dir>/references/skill-catalogue.md) | none (<reason>) when none fits; the launch is refused without this line | delete the line only for surveyor, knowledge-keeper, coordinator-helper>  <- FIRST ACTION: Claude workers load each registered skill with the Skill tool before any other call. Native runtimes without Skill (Codex/Antigravity) read the named wrapper's SKILL.md under .agents/skills/ and its canonical path (or the installed domain skill path supplied in this brief). Keep this line in the first lines.
 CHUNK MODEL: <runtime-valid model>; complexity: <light | medium | complex | hardest>; reason: <current work or concrete failure>
 VALIDATION HANDOFF: <focused checks retained; exact routine checks and next fresh cheaper-tier owner after design settles>
 LONG RUNS: none  <- or the runs, on exactly two kinds of task: the final check of a finished build, a sweep the user asked for (<date>)
@@ -60,6 +66,7 @@ RESOURCES
 - Image generation: <budget N, log prompts | none>
 
 WORKER RULES (canonical: <skill_dir>/references/worker-rules.md)
+<Only for direct launches. Omit this section and both blocks from an adapter task file.>
 <Claude role agent: nothing here, it carries the hard limits already. Codex or general-purpose
  launch: paste the "Hard limits" block from worker-rules.md>
 <paste the "Worker hard limits" section from project.md>
@@ -79,6 +86,12 @@ HANDOFF
 - **Art owner:** asset list in queue order, prep packet paths (concepts, sketches, locked criteria,
   spec, capture cases), export manifests, wiring target; "one in-game capture only; name the
   integration worker's outstanding sweeps in your handoff".
+- **Moving model generation/art:** name the draft's next art owner and independent reviewer,
+  supply the project's model playbook and the handoff fields from `references/models-3d.md`
+  section 5.1 (reference/anatomy, component topology/rig, appearance/contact, exact export/review).
+  Mark generated output DRAFT with `needs_manual_retopo: true` until those gates pass.
+  Pick skills for the current stage using the catalogue map linked in that section.
+  Generation is followed by art and independent motion/appearance approval.
 - **Prep worker:** assets, capture environment, resolutions, stability probes, proof the current
   state fails, spec discrepancies to report.
 - **Acceptance review (visual polish worker):** the reviewed task's ID and its acceptance checks

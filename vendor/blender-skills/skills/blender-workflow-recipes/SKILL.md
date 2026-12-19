@@ -30,15 +30,15 @@ metadata:
 7. Gate: `look` in material shading (no seams/waviness), then steps 6–7 of recipe 1.
 
 ## 3. Game character (sculpt or AI mesh → animated export)
-1. Source mesh (sculpt / `generate_3d` / scan) at real height, facing -Y, feet on Z=0. Run `qa_check.py --profile render`.
-2. `auto_retopo.py --method quadriflow --tris 20000` (or manual retopo for heroes, keeping the edge flow rules). `uv_pack.py --method min_stretch`.
-3. `bake_maps.py --low Body --high Body_src --maps normal ao basecolor` (basecolor via emission override if the source has colors/materials).
-4. `rigify_build.py --add basic_human --fit Body` → place joints (look xray) → `--metarig META_Body --generate`
+1. Retain the dense source, materials and native UVs. Lock reference pose, visible anatomical landmarks, per-eye state/gaze and component motion. Use project scale/orientation. Generated moving models remain drafts until art-owner work and independent staged review. Static props retain recipes 1–2/5.
+2. Choose topology per component (`blender-retopology-uv`): protected/local reduction, deliberately placed edges or an authorized template/correspondence route. Automatic remesh is a possible base, not a fixed-count deformation guarantee. Compare source/low/exported-rest shape, neutral and textured, independently of gear or bone height.
+3. Keep valid native mapping or transfer/rebake every used appearance channel to the new UVs, including alpha/emission and tangent normals. Stop if any required channel cannot transfer. Inspect seams, cavities and touching/layered parts for wrong-source hits. `bake_maps.py --low Body --high Body_src --maps normal ao basecolor` gives an example subset. Use the actual channel contract.
+4. Preserve the existing rig/rest/sockets/clips when available. With authorization for a new rig, use `rigify_build.py --add basic_human --fit Body` → place joints (look xray) → `--metarig META_Body --generate`. Steps 5–7 illustrate that new-Rigify branch. Adapt to the existing rig otherwise.
 5. `bind_mesh.py --armature RIG_Body --meshes Body` → `stress_poses.py --armature RIG_Body` → `look(mode="frames")`. Gate: no collapse at the elbows/knees/shoulders. Fix weights.
 6. `rigify_build.py --rig RIG_Body --game-skeleton` → `rig_check.py --armature GAME_RIG_Body --profile unity|unreal`
 6b. Clothes and hair: `garment.py --body Body --group Torso --name Shirt --hide-body --morphs` (`blender-clothing`), `groom.py --surface Head --mask Scalp` → `--cards Hair` for engines (`blender-hair-grooming`). Gate: `garment.py --check` in every stress pose.
 7. Animate on RIG_Body, or retarget mocap: `retarget.py --source Mocap --target RIG_Body --show-map` → run (`blender-animation`). Then `bake_action.py --source RIG_Body --target GAME_RIG_Body [--root-motion xy --hips spine]` and `loop_check.py --fix` on cycles.
-8. `export_asset.py --preset unity_skeletal|unreal_skeletal --objects GAME_RIG_Body` (meshes are included as children). Gate: GLB/FBX summary shows skins + all clips. Engine scale check.
+8. Export through the project's engine route. Inspect the exact stage in engine, matching rest and sampled supported motion, skinning, binds, weights, morphs and contacts. Verify each eye/lid representation and material state (`blender-facial-shapekeys`). Blender drivers/material animation need explicit export/runtime support. Independent review compares reference and exact export close and at game pixel scale under intended camera/light/gear before promotion.
 
 ## 4. Roblox
 - **MeshPart prop**: recipe 1 with `--profile roblox` in QA (≤20k tris, watertight, no n-gons, single UV 0–1), separate grayscale maps (no ORM), `export_asset.py --preset roblox` (FBX) or `roblox_gltf`. Textures 1024² (PBR).

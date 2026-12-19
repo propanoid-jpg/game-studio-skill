@@ -20,6 +20,12 @@ files and its block. The installer does not edit global Codex configuration or p
 Generated pointers use the clone's absolute path: keep the clone available and rerun installation
 after moving it or updating the plugin. Install only in projects where studio coordination is wanted.
 
+For roles that require skills first, a runtime without the Skill tool reads each named
+`.agents/skills/<bare-name>/SKILL.md` pointer and its canonical source before other work;
+`SKILLS: none` loads none. Without an installed pointer, use the clone's `skills/` directory
+and the skill paths in `.claude-plugin/plugin.json` to find the source. Claude's original
+registered Skill calls remain unchanged.
+
 Fill .codex/game-studio/project.md if the installer created it. An existing Claude studio project
 file is reused instead. Read paths in this order: .codex/game-studio/project.md,
 .claude/game-studio/project.md, .claude/skills/game-studio/project.md. Keep the queue, evidence

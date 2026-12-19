@@ -375,6 +375,16 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.25.0** (native skills and moving-model handoffs)
+  - Codex and Antigravity workers resolve named skills through installed pointers and canonical
+    sources, with a manifest fallback. Claude keeps its registered Skill calls.
+  - Generated moving models go from draft to art owner to independent review before promotion.
+    Guidance covers native UV preservation, all-channel transfer for replacement UVs, existing
+    rigs, deformation checks and each eye's intended state and gameplay appearance. Project rules
+    and budgets govern the route.
+  - Claude: refresh the marketplace, update the plugin and restart or `/reload-plugins` (see Update).
+    Codex and Antigravity: update the persistent clone, re-run the respective installation command
+    above and start fresh sessions so generated roles and skill pointers use the new instructions.
 - **1.24.1** (Antigravity: Gemini Helium)
   - Measured on agy 1.6.1: a `pro` role now runs Gemini Helium (xhigh), so the sonnet roles get a
     Sonnet-level model; `flash` stays on Hydrogen (high) and `inherit` on the session model. The role

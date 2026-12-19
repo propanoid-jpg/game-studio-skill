@@ -48,7 +48,23 @@ def roles():
 
 
 def instructions(name, runtime="Codex"):
-    _, body = role(name)
+    metadata, body = role(name)
+    if runtime.lower() in ("codex", "antigravity") and "Skill" in [tool.strip() for tool in metadata.get("tools", "").split(",")]:
+        action = re.compile(r"(?m)^\*\*First action[^\n]*\*\*[^\n]*(?:\n[^\n]+)*")
+        matches = list(action.finditer(body))
+        if len(matches) != 1 or "SKILLS:" not in matches[0].group():
+            raise ValueError("Expected one skill first-action paragraph in role: " + name)
+        first_action = (
+            "**First action, before other work:** find the `SKILLS:` line in your brief. "
+            "For each named skill use the Skill tool if available. Otherwise read "
+            ".agents/skills/<bare-name>/SKILL.md and then its canonical source. "
+            "Drop any plugin namespace to obtain the bare name. If the pointer is absent, "
+            "find <bare-name>/SKILL.md under " + str(ROOT / "skills") + " or the skill paths in " +
+            str(ROOT / ".claude-plugin/plugin.json") + " relative to " + str(ROOT) + ". "
+            "Read the source directly. If it cannot be found, report the blocker. "
+            "`SKILLS: none` means load none. The coordinator checks the transcript."
+        )
+        body = body[:matches[0].start()] + first_action + body[matches[0].end():]
     skill = ROOT / "skills" / "game-studio"
     prefix = (
         runtime.upper() + " RUNTIME: You are a fresh " + name + " worker, never the coordinator.\n"

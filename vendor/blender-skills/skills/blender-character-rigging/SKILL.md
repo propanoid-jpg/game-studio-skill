@@ -11,7 +11,10 @@ metadata:
 
 The execution model is in `blender-core`. Faces and shape keys are in `blender-facial-shapekeys`, animation in `blender-animation`.
 
-## Pipeline (scripts chain; each returns JSON)
+## Choose the rig contract first
+Preserve an existing skeleton, rest/binds, sockets and animation contract when available. Fit/skin the approved mesh to it and diagnose proportion/weighting problems within that contract. Inspect visible anatomical landmarks on reference, dense source, low and exported rest independently of bone height or mesh names. Use the new-Rigify example below only when the brief authorizes a new rig. Symmetry, orientation and bone limits come from that contract. At touching skin/gear, restrict weight transfer by component/side and inspect wrong-surface hits.
+
+## Pipeline (new Rigify example, scripts return JSON)
 1. **Prepare the mesh**: scale applied, facing **-Y**, feet at Z=0, centered on X=0, symmetric, in T- or A-pose (A-pose 30–45° deforms shoulders better). Run `blender-asset-qa` first.
 2. **Metarig**: `scripts/rigify_build.py -- --add basic_human --fit Body` (`human` adds a full face rig; for games use `--no-face` + shape keys).
 3. **Place the joints** (the fit only scales). Edit bones in X-ray against the mesh: joints sit at the **pivot of rotation** (inside the volume, not on the surface). The elbow and knee need a slight bend toward their natural direction (elbow back, knee forward) so the IK solves the right way. Symmetrize: `bpy.ops.armature.symmetrize()`. Check with `look` (`shading="xray"`).
@@ -40,7 +43,7 @@ The execution model is in `blender-core`. Faces and shape keys are in `blender-f
 - **Tools** (live): Weight Paint mode with auto-normalize on (5.3 default, with Multi-Paint and Mirror Vertex Groups; brushes `Add Weight`/`Set Weight`, plus automasking), the gradient tool, Smooth (`vertex_group_smooth`), Levels, and `object.data_transfer` from a good mesh (clothing gets its weights from the body).
 
 ## Correctives (beyond weights)
-Corrective shape keys driven by bone rotation fix elbows, knees and shoulders in hero rigs. Sculpt the fix in the posed state (`modifier_apply_as_shapekey` or the Corrective Shape Keys add-on approach), then drive the key value from the bone's local rotation (driver `TRANSFORMS` var `ROT_X` in `LOCAL_SPACE`, mapped from 0 at rest to 1 at full bend). Games: correctives export as blendshapes. Drive them in the engine (UE Pose Driver / Unity script) or bake them into the animation.
+Corrective shape keys can address residual elbow, knee or shoulder problems after checking pivots, weights and topology. Sculpt in the posed state, then drive the key from the relevant local bone rotation. Exporting a morph does not export its Blender driver: implement that relationship in engine or bake supported morph-value animation and verify it. Compare the exact engine export at matching pose/time, including actual skinning mode (Blender Preserve Volume may differ), rest/inverse binds, exported weight limits, triangulation, contacts and representative bend/twist/grip motion. No Blender-only fix counts as readiness.
 
 ## Engine skeleton specifics
 - **Unity Humanoid**: Hips → Spine → Chest → Neck → Head, plus limbs. The game skeleton maps automatically (`rig_check --profile unity` shows the mapping). T-pose bind pose recommended.
