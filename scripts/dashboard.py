@@ -32,6 +32,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import codex_adapter  # noqa: E402
+import weekly  # noqa: E402
 import estimate  # noqa: E402
 import ledger  # noqa: E402
 
@@ -508,6 +510,7 @@ def task_detail(d, tid):
             "SELECT n, text, state, evidence, note, updated FROM checks WHERE task=? ORDER BY n", (tid,))]
         detail = {
             **found[0], "note": note[-2000:], "checks": checks,
+            "acceptance": ledger.completion_problem(con, tid) if found[0]["status"] not in ("done", "deferred") else None,
             "needs": rows("id IN (SELECT needs FROM deps WHERE task=?)"),
             "frees": rows("id IN (SELECT task FROM deps WHERE needs=?)"),
             "children": rows("parent=? ORDER BY id"),
@@ -611,6 +614,11 @@ def state(d, cache=None, engine=None):
     cache = {} if cache is None else cache
     now, project = time.time(), d.parent.parent
     events = read_events(d)
+    if now - cache.get("weekly", {}).get("through", 0) >= 60:
+        try:
+            cache["weekly"] = weekly.report(d, now)
+        except (ValueError, TypeError, KeyError, sqlite3.Error, OSError) as exc:
+            cache["weekly"] = {"through": int(now), "error": str(exc)}
     ws = read_workers(events, cache, now)
     stale = False
     try:
@@ -636,7 +644,13 @@ def state(d, cache=None, engine=None):
     cap = os.environ.get("CLAUDE_PLUGIN_OPTION_MAX_ENGINE_RUNS", "10").split(".")[0]
     keep = ("ts", "kind", "id", "item", "sev", "row", "title", "was", "to", "owner", "role", "task", "n", "action",
             "background", "waiting", "model", "by")
+    try:
+        cap_workers = codex_adapter.caps(project)["max_workers"]
+        locks = codex_adapter.inspect_leases(project, True)["leases"]
+    except (OSError, sqlite3.Error, ValueError) as exc:
+        cap_workers, locks = None, [{"error": str(exc), "review": True}]
     return {
+        "capacity": {"cap": cap_workers, "hold": (d / ledger.HOLD).is_file(), "leases": locks},
         "now": now, "project": str(project), "name": project.name, "version": VERSION, "stale": stale,
         "ledger": led, "has_sql": (d / "ledger.sql").is_file(), "saved": mtime(d / "ledger.sql") or None,
         "workers": views, "engine": {"runs": read_engine(events, ws, now), "count": engine,
@@ -645,7 +659,7 @@ def state(d, cache=None, engine=None):
         "activity": [{**{k: e[k] for k in keep if k in e}, "note": str(e.get("note", ""))[:160],
                       "command": str(e.get("command", ""))[:120], "agent": str(e.get("agent", ""))}
                      for e in events[-60:]][::-1],
-        "metrics": read_metrics(events, ws, now), "quiet": QUIET, "shown": SHOWN,
+        "weekly": cache["weekly"], "metrics": read_metrics(events, ws, now), "quiet": QUIET, "shown": SHOWN,
         "history": read_history(events, led and led["tally"], now), "learning": read_learning(d, cache), "effort": read_effort(d, cache, led["forecast"]) if led else None,
         "limits": {k.lower(): getattr(ledger, k) for k in ("ROUNDS", "RULINGS", "REWRITES", "STUCK", "CAP")},
     }
@@ -671,7 +685,9 @@ class Hub:
                 self.cond.notify_all()
 
     def signature(self):
-        paths = [self.d / "ledger.db", self.d / ledger.EVENTS, self.d / "ledger.sql", self.d / estimate.MODEL, self.d / estimate.RUNS, *(p for p in self.cache if p != "ledger")]
+        paths = [self.d / "ledger.db", self.d / ledger.EVENTS, self.d / "ledger.sql", self.d / estimate.MODEL, self.d / estimate.RUNS, self.d / ledger.HOLD,
+                 self.d / "project.md", self.d.parent.parent / ".codex/game-studio/locks",
+                 *(p for p in self.cache if isinstance(p, Path))]
         out = []
         for p in paths:
             try:
@@ -886,17 +902,27 @@ def start(d, show):
 
 
 def main(argv=None):
-    argv = sys.argv[1:] if argv is None else argv
-    cmd = argv[0] if argv else ""
-    if cmd == "serve" and len(argv) == 2:
-        serve(Path(argv[1]).resolve())
-    elif cmd == "start":
-        start(ledger.studio_dir().resolve(), "--open" in argv)
-    elif cmd == "state":
-        print(json.dumps(state(ledger.studio_dir().resolve()), indent=1))
+    import argparse
+    from cli import Parser
+    parser = Parser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="cmd", required=True)
+    commands.add_parser("weekly", help="print seven-day performance and targets as JSON")
+    commands.add_parser("state", help="print full dashboard JSON")
+    commands.add_parser("serve", help="run local server in foreground").add_argument("directory", type=Path)
+    commands.add_parser("start", help="start or reuse local dashboard").add_argument("--open", action="store_true")
+    args = parser.parse_args(argv)
+    if args.cmd == "serve":
+        if not args.directory.is_dir():
+            parser.error("Pass the existing .claude/game-studio directory to serve")
+        serve(args.directory.resolve())
     else:
-        sys.exit(__doc__)
+        d = ledger.studio_dir().resolve()
+        if args.cmd == "start":
+            start(d, args.open)
+        else:
+            print(json.dumps(weekly.report(d) if args.cmd == "weekly" else state(d), indent=1))
 
 
 if __name__ == "__main__":
-    main()
+    from cli import run
+    sys.exit(run(main))

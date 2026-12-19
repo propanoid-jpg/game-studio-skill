@@ -12,6 +12,9 @@ Coordinator only. Follows section 12 of the `game-studio` skill
 1. Read `project.md`, the project instruction file and the PAUSED block at the top of the queue doc
    (named in `project.md`; plugin option `queue_doc`). With arguments, resume only the
    named streams.
+   Run `codex_adapter.py lease audit --project .` from the game root before the snapshot.
+   Check every flagged owner against the worker and its handoff. Leave uncertain locks intact.
+   If the snapshot is refused, audit again and wait for handoff or commit only reviewed paths.
 2. Run the ledger `snapshot` first, so whatever is on disk is in local git before anything is
    relaunched, and read `status`, `next` and `audit <evidence_dir>` (clear every line the audit prints
    before launching). **If the ledger is empty, migrate before any other

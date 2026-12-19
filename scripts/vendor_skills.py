@@ -64,9 +64,16 @@ def vendor(name, src):
 
 def main():
     sources = json.loads((VENDOR / "sources.json").read_text(encoding="utf-8"))
-    for name in sys.argv[1:] or sources:
+    from cli import Parser
+    parser = Parser(description=__doc__)
+    parser.add_argument("sources", nargs="*", help="Pinned sources: " + ", ".join(sources))
+    names = parser.parse_args().sources
+    if set(names) - sources.keys():
+        parser.error("Choose pinned source names from --help")
+    for name in names or sources:
         vendor(name, sources[name])
 
 
 if __name__ == "__main__":
-    main()
+    from cli import run
+    sys.exit(run(main))

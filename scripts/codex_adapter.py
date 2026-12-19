@@ -134,8 +134,10 @@ def antigravity_rule():
         " (run it from the project root; put this line in every brief). Run LEDGER status, then follow the "
         "studio-resume skill: the ledger, the queue doc and the evidence folders are shared with Claude Code "
         "and Codex sessions, so work continues from where the last session stopped. A task that LEDGER "
-        "list --status running shows has no live worker in a new session: read its evidence folder, then "
-        "accept it (done) or requeue it.\n"
+        "list --status running shows may belong to another active session. Verify ownership and worker exit before you "
+        "accept it (done) with verified evidence or requeue it.\n"
+        "Run LEDGER show ID before launch and acceptance. For failures use COMMAND --help. "
+        "Audit leases before resume with codex_adapter.py lease audit --project . and respect all locks. "
         "Launch a worker by invoking the custom subagent game-studio-<role> with a brief filled from "
         "templates/worker-brief.md. The only studio hook here denies a launch at the worker or engine cap of "
         "the project file; do by hand what the other hooks do in Claude Code: launch only a ledger task that has an acceptance check, and name it in the brief's LEDGER "
@@ -177,6 +179,8 @@ def coordinator_block():
         str(ROOT / "skills/game-studio/references/codex.md") + ". "
         "Read .codex/game-studio/project.md (or the existing Claude studio project file), "
         "the queue, and any other project instructions. User instructions and runtime permissions win.\n"
+        "Run ledger.py show ID before launch and acceptance. Name Codex worker tasks task_ID or task_ID_suffix. "
+        "At handoff import runs with estimate.py codex .claude/game-studio CODEX_HOME/sessions. "
         "Use game-studio-<role> when named custom agents are available. Otherwise use "
         "scripts/codex_adapter.py brief from the plugin clone to compose a self-contained spawn message. "
         "Choose Luna/Terra/Sol by current chunk complexity (Astra for the designer role and the hardest chunks only) and pass the model explicitly. "
@@ -463,7 +467,7 @@ def agy_outcome(path):
             model = step.get("model") or model
     if not first or not tools:
         return None
-    return {"start": first, "minutes": max((last - first - idle) / 60, 0.05), "tools": tools, "tokens": tokens, "model": model}
+    return {"start": first, "end": last, "minutes": max((last - first - idle) / 60, 0.05), "tools": tools, "tokens": tokens, "model": model}
 
 
 def agy_runs(args):
@@ -507,7 +511,7 @@ def record_agy_runs(d, project, brain, root):
             model = o.pop("model")
             family = re.search(r"(gemini|gpt)[\d.-]*-([a-z]+)", model)
             tier = estimate.tier(model) if estimate.tier(model) != "?" else family.group(2) if family else "?"
-            rows.append({"agent": agent, "role": roles.get(agent) or "?",
+            rows.append({"agent": agent, "runtime": "agy", "model": model, "role": roles.get(agent) or "?",
                          "tier": tier, **o, **features})
     rows.sort(key=lambda r: r["start"])
     view = estimate.ledger_view(d)
@@ -525,6 +529,8 @@ def record_agy_runs(d, project, brain, root):
 def hook(args, data=None):
     """Antigravity PreToolUse hook: deny an engine launch or a studio worker launch at the project's cap."""
     project, data = Path(args.project).resolve(), json.load(sys.stdin) if data is None else data
+    if not isinstance(data, dict) or not isinstance(data.get("toolCall") or {}, dict):
+        raise ValueError("Supply the Antigravity PreToolUse JSON object on stdin with a toolCall object")
     call, cap = data.get("toolCall") or {}, caps(project)
     text = json.dumps(call.get("args") or {})
     if call.get("name") == "run_command":
@@ -572,7 +578,7 @@ def preflight(args):
     if getattr(args, "active_workers", None) is None:
         args.active_workers = running_workers(project)
     if args.min_free_gib < 0 or args.max_workers < 1 or args.active_workers < 0 or args.max_engine_runs < 0:
-        raise ValueError("Invalid resource cap")
+        raise ValueError("Invalid resource cap. Set --max-workers >= 1 or configure project.md. Other caps must be nonnegative.")
     problems = []
     if free < args.min_free_gib * 1024**3:
         problems.append("Free disk below minimum")
@@ -583,12 +589,65 @@ def preflight(args):
         count = engine_runs(args.engine_process)
         if count >= args.max_engine_runs:
             problems.append("Engine process cap reached")
-    return {"ok": not problems, "free_bytes": free, "engine_processes": count, "problems": problems}
+    actions = {"Free disk below minimum": "Free disk or select another workspace before launching.",
+               "Worker cap reached": "Review returns and wait for a free worker slot.",
+               "Engine process cap reached": "Wait for an engine slot. Never terminate another worker's process."}
+    return {"ok": not problems, "actions": [actions[p] for p in problems],
+            "active_workers": args.active_workers, "free_slots": max(0, args.max_workers - args.active_workers),
+            "free_bytes": free, "engine_processes": count, "problems": problems}
+
+
+def lease_task(owner, task):
+    if task is not None:
+        if type(task) is not int or task < 1:
+            raise ValueError("Supply --task with a positive ledger ID")
+        return task
+    match = re.fullmatch(r"task[_-]([0-9]+)", owner)
+    return int(match[1]) if match else None
+
+
+def inspect_leases(project, audit):
+    """Even a closed task is no proof the worker has stopped."""
+    base = project / ".codex/game-studio/locks"
+    db = project / ".claude/game-studio/ledger.db"
+    states = {}
+    if audit and any(base.glob("*/")) and db.is_file():
+        with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as con:
+            states = dict(con.execute("SELECT id,status FROM tasks"))
+    leases = []
+    for path in sorted(base.iterdir()) if base.exists() else []:
+        if not path.is_dir():
+            continue
+        try:
+            info = json.loads((path / "owner.json").read_text(encoding="utf-8"))
+            owner, resource = info["owner"], info["resource"]
+            if not all(isinstance(v, str) and v.strip() for v in (resource, owner)):
+                raise ValueError("missing owner or resource")
+            task = lease_task(owner, info.get("task"))
+            entry = dict(info, task=task)
+            if audit:
+                state = states.get(task, "unknown")
+                entry.update(status=state, review=state != "running",
+                             action="Wait for handoff." if state == "running" else
+                             "Verify worker exit and review its files. Only the owner may run lease release "
+                             "--project PROJECT --resource RESOURCE --owner OWNER with these exact values. "
+                             "If uncertain, keep locked and use a reviewed path-scoped commit.")
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            entry = dict(path=str(path), review=True, error=str(exc),
+                         action="Keep locked. Verify ownership and restore owner.json before release.")
+        leases.append(entry)
+    return {"leases": leases, "review": sum(bool(x.get("review")) for x in leases)}
 
 
 def lease(args):
-    if not args.resource.strip() or not args.owner.strip():
-        raise ValueError("Resource and owner must be nonempty")
+    if args.action in ("list", "audit"):
+        project = Path(args.project).resolve()
+        result = inspect_leases(project, args.action == "audit")
+        if args.action == "audit":
+            studio()[0].emit(project / ".claude/game-studio", "lease_audit", review=result["review"])
+        return result
+    if not (args.resource or "").strip() or not (args.owner or "").strip():
+        raise ValueError("Supply both --resource NAME and --owner WORKER. Check lease list first")
     project = Path(args.project).resolve()
     db = project / ".claude/game-studio/ledger.db"
     # A whole-tree snapshot holds this writer reservation from its lease check through git commit.
@@ -609,68 +668,76 @@ def update_lease(args, project):
         try:
             path.mkdir()  # Atomic: exactly one claimant wins.
         except FileExistsError:
-            raise ValueError("Resource already leased: " + args.resource)
+            raise ValueError(f"Resource already leased: {args.resource}. Run lease audit --project {project} and wait for handoff")
         try:
-            (path / "owner.json").write_text(json.dumps({"owner": args.owner, "resource": args.resource}), encoding="utf-8")
+            (path / "owner.json").write_text(json.dumps({
+                "owner": args.owner, "resource": args.resource, "acquired": time.time(),
+                "runtime": studio()[0].me() or "unknown", "task": lease_task(args.owner, getattr(args, "task", None))}), encoding="utf-8")
         except Exception:
             path.rmdir()
             raise
     else:
         info = json.loads(read(path / "owner.json"))
-        if info != {"owner": args.owner, "resource": args.resource}:
-            raise ValueError("Only the recorded owner may release this lease")
+        if not isinstance(info, dict) or info.get("owner") != args.owner or info.get("resource") != args.resource:
+            raise ValueError("Only the recorded owner may release this lease. Run lease audit and wait for handoff")
         (path / "owner.json").unlink()
         path.rmdir()
     return {"action": args.action, "resource": args.resource, "owner": args.owner}
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    from cli import ADAPTER, Parser
+    parser = Parser(description=__doc__, epilog="Use COMMAND --help for examples. Review preflight before starting work.")
     commands = parser.add_subparsers(dest="command", required=True)
-    p = commands.add_parser("install")
+    p = commands.add_parser("install", help=ADAPTER["install"][0])
     p.add_argument("--project", required=True)
     p.add_argument("--runtime", choices=["codex", "antigravity"], default="codex")
-    p = commands.add_parser("brief")
+    p = commands.add_parser("brief", help=ADAPTER["brief"][0])
     p.add_argument("--project", required=True)
     p.add_argument("--role", choices=roles(), required=True)
     p.add_argument("--tier", choices=MODELS, required=True)
     p.add_argument("--task-name", required=True)
     p.add_argument("--task-file", required=True)
-    p = commands.add_parser("preflight")
+    p = commands.add_parser("preflight", help=ADAPTER["preflight"][0])
     p.add_argument("--project", required=True)
     p.add_argument("--min-free-gib", type=float, default=5)
     p.add_argument("--max-workers", type=int)
     p.add_argument("--active-workers", type=int)
     p.add_argument("--engine-process")
     p.add_argument("--max-engine-runs", type=int)
-    p = commands.add_parser("hook")
+    p = commands.add_parser("hook", help=ADAPTER["hook"][0])
     p.add_argument("--project", required=True)
-    p = commands.add_parser("review")
+    p = commands.add_parser("review", help=ADAPTER["review"][0])
     p.add_argument("--project", required=True)
     p.add_argument("--role", choices=["visual-review", "qa"], required=True)
     p.add_argument("--task-file", required=True)
     p.add_argument("--out", required=True)
     p.add_argument("--timeout", type=int, default=1800)
-    p = commands.add_parser("runs")
+    p = commands.add_parser("runs", help=ADAPTER["runs"][0])
     p.add_argument("--project", required=True)
     p.add_argument("--brain", required=True)
     p.add_argument("--root", required=True)
-    p = commands.add_parser("lease")
-    p.add_argument("action", choices=["claim", "release"])
+    p = commands.add_parser("lease", help=ADAPTER["lease"][0])
+    p.add_argument("action", choices=["claim", "release", "list", "audit"])
     p.add_argument("--project", required=True)
-    p.add_argument("--resource", required=True)
-    p.add_argument("--owner", required=True)
+    p.add_argument("--resource", help="exclusive path, source group or engine slot for claim/release")
+    p.add_argument("--owner", help="stable worker ID for claim/release")
+    p.add_argument("--task", type=int, help="ledger ID on claim, inferred for task_ID owners")
+    for name, command in commands.choices.items():
+        command.description, example = ADAPTER[name]
+        command.epilog = "Example: codex_adapter.py " + example
     args = parser.parse_args()
-    try:
-        result = {"install": lambda: install(args.project, args.runtime), "brief": lambda: brief(args),
-                  "preflight": lambda: preflight(args), "lease": lambda: lease(args),
-                  "hook": lambda: hook(args), "runs": lambda: agy_runs(args), "review": lambda: review(args)}[args.command]()
-        print(json.dumps(result, ensure_ascii=False, indent=2))
-        return 1 if result.get("ok") is False else 0
-    except (ValueError, OSError, subprocess.SubprocessError, sqlite3.Error) as error:
-        print(str(error), file=sys.stderr)
-        return 1
+    if args.command == "runs" and not Path(args.brain).is_dir():
+        parser.error("Pass the Antigravity brain directory with --brain, and its conversation ID with --root")
+    if args.command == "lease" and args.action in ("audit", "list") and not Path(args.project).is_dir():
+        parser.error("Pass the existing game root with --project before inspecting locks")
+    result = {"install": lambda: install(args.project, args.runtime), "brief": lambda: brief(args),
+              "preflight": lambda: preflight(args), "lease": lambda: lease(args),
+              "hook": lambda: hook(args), "runs": lambda: agy_runs(args), "review": lambda: review(args)}[args.command]()
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 1 if result.get("ok") is False else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    from cli import run
+    sys.exit(run(main))

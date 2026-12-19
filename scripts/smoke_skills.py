@@ -43,11 +43,16 @@ def run(role, model):
 
 
 def main():
-    args = sys.argv[1:]
-    model = args.pop(args.index("--model") + 1) if "--model" in args else None
-    roles = [a for a in args if a != "--model"] or ["feature-dev", "balance", "visual-review"]
-    sys.exit(0 if all([run(role, model) for role in roles]) else 1)
+    from cli import Parser
+    parser = Parser(description=__doc__)
+    parser.add_argument("--model", help="override the installed model")
+    parser.add_argument("roles", nargs="*", help="installed game-studio role names")
+    args = parser.parse_args()
+    roles = args.roles or ["feature-dev", "balance", "visual-review"]
+    if not all([run(role, args.model) for role in roles]):
+        sys.exit("Check Claude authentication, role installation and the first Skill call before retrying.")
 
 
 if __name__ == "__main__":
-    main()
+    import cli
+    sys.exit(cli.run(main))

@@ -35,9 +35,9 @@ the ledger commands.
 ## Continue the work
 
 Run `agy` from the project root. The rule tells the session to read the studio project file, the
-project's `CLAUDE.md` and the top of the queue doc, run `ledger.py status`, and follow the `studio-resume` skill. Tasks that the
-ledger shows as running belong to a session that has ended: read the evidence folder, then accept or
-requeue each one.
+project's `CLAUDE.md` and the top of the queue doc, run `ledger.py status`, and follow the `studio-resume` skill. For running tasks, inspect
+`ledger.py show ID` and `codex_adapter.py lease audit --project .`. Verify ownership and worker exit.
+Review the evidence before accepting or requeueing your own work. Leave other active sessions alone.
 
 ## Launch a worker
 

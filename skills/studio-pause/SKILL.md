@@ -9,6 +9,9 @@ argument-hint: "[now] [reason]"
 Coordinator only. Follows section 12 of the `game-studio` skill
 (`${CLAUDE_PLUGIN_ROOT}/skills/game-studio/SKILL.md`).
 
+Before snapshotting, check `codex_adapter.py lease audit --project .`. Verify worker exit and
+review files before the owner releases a lease. Preserve all uncertain locks.
+
 1. List every running worker, background shell and monitor you launched, and which exclusive-tool
    slot each worker owns.
 2. Launch nothing new, and run the ledger `hold` so the free-slot check stays silent. Unless `$ARGUMENTS` starts with `now` (or the user said to stop at once),

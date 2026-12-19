@@ -32,7 +32,7 @@ class LedgerTests(unittest.TestCase):
         r = subprocess.run([sys.executable, LEDGER, *args], cwd=self.project, capture_output=True, text=True)
         if ok:
             self.assertEqual(r.returncode, 0, r.stderr)
-        return r.stdout + r.stderr
+        return r.stdout if ok and args[0] == "next" else r.stdout + r.stderr
 
     def test_row_is_done_only_when_every_task_and_finding_is_closed(self):
         self.run_ledger("row", "add", "101", "Hub town")

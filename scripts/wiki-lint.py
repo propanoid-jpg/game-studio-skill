@@ -93,7 +93,8 @@ def collect_pages(wiki_dir):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Lint a knowledge vault.")
+    from cli import Parser
+    parser = Parser(description="Lint a knowledge vault.")
     parser.add_argument("wiki_root", type=Path, help="Vault root containing wiki/")
     parser.add_argument("--project-root", type=Path, default=Path.cwd(),
                         help="Root for relative source-path values (default: cwd)")
@@ -105,11 +106,11 @@ def main(argv=None):
 
     wiki_dir = args.wiki_root / "wiki"
     if not wiki_dir.is_dir():
-        print(f"wiki-lint: no wiki/ directory under {args.wiki_root}", file=sys.stderr)
+        print(f"wiki-lint: no wiki/ directory under {args.wiki_root}. Pass the vault root, or run studio-setup-wiki first.", file=sys.stderr)
         return 2
     index_path = wiki_dir / "index.md"
     if not index_path.is_file():
-        print(f"wiki-lint: no wiki/index.md under {args.wiki_root}", file=sys.stderr)
+        print(f"wiki-lint: no wiki/index.md under {args.wiki_root}. Pass the vault root, or run studio-setup-wiki first.", file=sys.stderr)
         return 2
 
     pages = collect_pages(wiki_dir)
@@ -244,8 +245,11 @@ def main(argv=None):
         args.report.write_text(report, encoding="utf-8")
 
     hard = bool(dead or index_missing or index_dead or source_missing or source_drift)
+    if hard:
+        print("Repair the listed links, index and source references, then rerun without --fix to verify.", file=sys.stderr)
     return 1 if hard else 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    from cli import run
+    sys.exit(run(main))

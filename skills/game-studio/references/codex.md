@@ -40,6 +40,10 @@ https://learn.chatgpt.com/docs/agent-configuration/subagents for current discove
 
 ## Launch and review
 
+Use `task_ID` or `task_ID_suffix` as the task name, substituting the ledger ID.
+At handoff run `estimate.py codex .claude/game-studio CODEX_SESSIONS` from the game root
+with the local Codex sessions directory. See [tools](tools.md) for coverage and recovery.
+
 Use a named custom role when the exposed launch API supports it. The generated names are
  game-studio-<role>, with no Claude namespace colon. Keep the coordinator's session model.
 Generated profiles deliberately omit model and effort: explicit current-chunk routing must
@@ -49,7 +53,7 @@ If the launch tool has no agent-type field, fill templates/worker-brief.md and c
 self-contained message with the adapter:
 
 ```text
-python scripts/codex_adapter.py brief --project /absolute/path/to/game --role feature-dev --tier medium --task-name inventory_logic --task-file /absolute/path/to/filled-brief.txt
+python scripts/codex_adapter.py brief --project /absolute/path/to/game --role feature-dev --tier medium --task-name task_42_inventory_logic --task-file /absolute/path/to/filled-brief.txt
 ```
 
 The result is JSON for collaboration.spawn_agent: task_name, fork_turns="none", model and message.
@@ -74,7 +78,7 @@ Before a launch, use project-configured numeric limits, bounded by the runtime's
 
 ```text
 python scripts/codex_adapter.py preflight --project /absolute/path/to/game --min-free-gib 5 --max-workers 3 --active-workers 1 --engine-process godot --max-engine-runs 10
-python scripts/codex_adapter.py lease claim --project /absolute/path/to/game --resource blender-slot-1 --owner art_task_1
+python scripts/codex_adapter.py lease claim --project /absolute/path/to/game --resource blender-slot-1 --owner art_task_1 --task 1
 python scripts/codex_adapter.py lease release --project /absolute/path/to/game --resource blender-slot-1 --owner art_task_1
 ```
 

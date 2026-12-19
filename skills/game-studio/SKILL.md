@@ -17,6 +17,10 @@ next to this file when the skill is copied into a project (start from `project.e
 project's instruction file and the user's latest explicit corrections win over this skill on any
 conflict.
 
+**Coordinator commands.** Run `ledger.py show ID` before launch and before acceptance. On error,
+inspect the state before retrying. Use `COMMAND --help` and [the tool guide](references/tools.md).
+Use the capacity advice from `next` alongside live worker limits and leases.
+
 **One copy.** Keep the skill in one place and update it from its git repository. Project rules go
 in `project.md` (its "Worker hard limits" section is pasted into every brief), never in an edited
 copy of the skill. A runtime without plugin support reads the same files from the marketplace

@@ -375,6 +375,11 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.26.0** (coordinator tools and desktop dashboard)
+  - Use `ledger.py show ID` before accepting work. Check `codex_adapter.py lease audit --project .` before resuming.
+  - Open Weekly in the dashboard or run `dashboard.py weekly` for targets, runtime coverage and role outcomes.
+  - See the [tool index and recovery guide](skills/game-studio/references/tools.md) for command examples and imports.
+
 - **1.25.0** (native skills and moving-model handoffs)
   - Codex and Antigravity workers resolve named skills through installed pointers and canonical
     sources, with a manifest fallback. Claude keeps its registered Skill calls.

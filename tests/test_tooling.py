@@ -1,0 +1,110 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+
+
+class Tooling(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.d = self.root / ".claude/game-studio"
+        self.d.mkdir(parents=True)
+        (self.d / "project.md").write_text("Workers (<max_workers>): 4")
+        self.call("ledger", "row", "add", "MAP", "Town map")
+        self.call("ledger", "add", "Build map", "--row", "MAP", "--check", "Town map opens at both gates")
+
+    def call(self, tool, *args, ok=True):
+        env = dict(os.environ, GAME_STUDIO_DIR=str(self.d), GAME_STUDIO_TEST_HARNESS="codex",
+                   GAME_STUDIO_ESTIMATES="off")
+        r = subprocess.run([sys.executable, SCRIPTS / (tool + ".py"), *args],
+                           cwd=self.root, env=env, capture_output=True, text=True)
+        self.assertEqual(ok, r.returncode == 0, r.stdout + r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        return r.stdout if ok else r.stderr
+
+    def test_agent_workflow(self):
+        self.assertIn("show --help", self.call("ledger", "show", "bad", ok=False))
+        self.assertIn("check(s) 1", self.call("ledger", "show", "1"))
+        self.assertIn("show 1", self.call("ledger", "done", "1", ok=False))
+        self.assertIn("Free slots 4", self.call("ledger", "status"))
+        self.call("ledger", "check", "pass", "1", "1", "--evidence", "map.png")
+        self.assertIn("ledger.py done 1", self.call("ledger", "show", "1"))
+        self.call("ledger", "done", "1")
+        lease = ["--project", ".", "--resource", "blender", "--owner", "task_1"]
+        self.call("codex_adapter", "lease", "claim", *lease)
+        self.call("ledger", "hold")
+        self.call("ledger", "hold", "--off")
+        report = json.loads(self.call("dashboard", "weekly"))
+        self.assertEqual((report["invalid_show"], report["lease_review"], report["idle"]), (1, 1, 100))
+        self.assertEqual(report["acceptance"]["refused"], 1)
+        record = json.loads(self.call("codex_adapter", "lease", "audit", "--project", "."))["leases"][0]
+        self.assertEqual((record["runtime"], record["task"], record["status"]), ("codex", 1, "done"))
+        self.call("codex_adapter", "lease", "release", *lease[:-1], "other", ok=False)
+        self.call("codex_adapter", "lease", "release", *lease)
+        self.assertFalse(json.loads(self.call("codex_adapter", "lease", "list", "--project", "."))["leases"])
+
+    def test_codex_and_dashboard(self):
+        from datetime import datetime, timezone
+        stamp = datetime.now(timezone.utc).isoformat()
+        rows = [{"type":"session_meta","payload":{"id":"worker","cwd":str(self.root),"agent_path":"/root/task_1",
+                "agent_role":"game-studio-feature-dev","timestamp":stamp}},
+                {"type":"turn_context","payload":{"model":"gpt-6"}},
+                {"type":"response_item","payload":{"type":"function_call"}},
+                {"type":"event_msg","timestamp":stamp,"payload":{"type":"task_complete"}}]
+        (self.root / "rollout-a.jsonl").write_text("\n".join(map(json.dumps, rows)))
+        self.assertIn("1 runs", self.call("estimate", "codex", self.d, self.root))
+        self.assertIn("0 runs", self.call("estimate", "codex", self.d, self.root))
+        self.call("estimate", "fit", self.d)
+        week = json.loads(self.call("dashboard", "state"))["weekly"]
+        self.assertEqual(week["groups"][0]["role"], "feature-dev")
+        self.assertEqual(week["groups"][0]["linked"], 1)
+        self.assertEqual(week["attribution"], 100)
+        self.assertIsNone(week["idle"])
+
+    def test_invalid_usage(self):
+        self.assertIn("Did you mean show", self.call("ledger", "shwo", ok=False))
+        self.assertIn("--help", self.call("codex_adapter", "lease", "claim", "--project", ".", ok=False))
+        self.assertIn("--help", self.call("estimate", "backfill", ok=False))
+        self.assertIn("--help", self.call("board", "out.png", "--box", "bad", "a=x", ok=False))
+
+    def test_help_is_safe_and_discoverable(self):
+        for script in SCRIPTS.glob("*.py"):
+            if script.stem in ("cli", "weekly"):
+                continue
+            with self.subTest(tool=script.stem):
+                self.assertTrue(self.call(script.stem, "--help").strip())
+        for tool, commands in [("ledger", ("check", "row", "show", "done")),
+                               ("codex_adapter", ("lease", "preflight", "runs"))]:
+            for command in commands:
+                self.assertIn("Example:", self.call(tool, command, "--help"))
+
+    def test_legacy_and_broken_leases_fail_closed(self):
+        base = self.root / ".codex/game-studio/locks"
+        for name in ("old", "broken"):
+            (base / name).mkdir(parents=True)
+        (base / "old/owner.json").write_text('{"owner":"task_1","resource":"slot"}')
+        leases = json.loads(self.call("codex_adapter", "lease", "audit", "--project", "."))
+        self.assertEqual(leases["review"], 2)
+        self.assertEqual(leases["leases"][1]["status"], "queued")
+        self.assertTrue((base / "broken").exists())
+
+    def test_weekly_comparison_and_hold(self):
+        import time
+        now = time.time() - 1
+        events = [{"kind":"acceptance_refused", "id":1, "ts":now-8*86400},
+                  {"kind":"accepted", "id":1, "ts":now},
+                  {"kind":"status", "id":1, "to":"done", "ts":now},
+                  {"kind":"status", "id":1, "to":"running", "by":"antigravity", "ts":now},
+                  {"kind":"capacity", "hold":True, "running":0, "ready":2, "cap":5, "ts":now}]
+        (self.d / "ledger.db.events").write_text("\n".join(map(json.dumps, events)))
+        week = json.loads(self.call("dashboard", "weekly"))
+        self.assertEqual(week["reduction"], 100)
+        self.assertEqual(week["starts"], {"agy":1})
+        self.assertIsNone(week["idle"])

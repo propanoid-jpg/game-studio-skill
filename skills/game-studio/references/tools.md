@@ -1,0 +1,39 @@
+# Studio commands and recovery
+
+Run from the game root. Prefix each command below with Python and the absolute path to the plugin's scripts folder. Substitute real IDs, paths and evidence. Use --help at either command level. Examples separated by | are alternatives. Never paste an example as a batch. A coordinator changes task state. Workers report findings under their own brief.
+
+## Coordinator loop
+
+1. Run ledger.py whoami, status and next 3. The task rows go to stdout and capacity advice goes to stderr. Inspect the runtime's actual capacity and resource leases before launching. Running tasks approximate occupied slots. If the harness restricts parallelism, report the limit. If the problem is a conflicting lease, pick independent work.
+2. Run ledger.py show ID. Inspect the row, checks, prerequisites, follow-ups, last owner and evidence. Respect assignment and hold. Follow the runtime's launch order. Run start ID --owner ROLE only for a successful launch.
+3. On return, run show ID again. Verify each check against the handoff. Use check pass ID N --evidence PATH or check fail ID N --note "observed defect". Add missing checks with check add. If its children must finish first, requeue with a note after handoff. Inspect the parent again after the last child.
+4. Accept with done ID --evidence PATH only when the proof meets the checks. If ownership changed, stop editing that task and use next. For invalid IDs, list --all. To resume previously blocked work after receiving the required input, use requeue. Use dep --after for task dependencies.
+5. Run audit EVIDENCE_DIR for uncovered work. Before a snapshot or resume run codex_adapter.py lease audit --project . and read each action. If another coordinator is writing, wait for handoff or commit only reviewed paths. A closed task, a missing transcript or an old timestamp cannot establish safe release.
+
+## Tool index
+
+| Tool | How to use it | Recovery |
+| --- | --- | --- |
+| ledger.py | Use --help for every subcommand and COMMAND --help for examples. init creates the local ledger. dump writes its tracked SQL copy. | Preserve the database and SQL on failure. Check whoami and status. Inspect failed changes with show before retrying. |
+| codex_adapter.py | install generates project roles. brief reads a filled brief. preflight checks limits. review requests an external verdict. runs imports AGY workers. hook is called by AGY. lease list and audit inspect locks. | Read preflight actions. For missing permissions, return to the owner. Confirm worker exit before owner release. Never override a refused snapshot or review. |
+| dashboard.py | start --open launches the local page. state prints JSON. weekly prints the same seven-day report as the page. serve STUDIO runs the server in foreground. | Verify the project root and ledger. If the browser disconnects, retry start and use the printed loopback URL. |
+| estimate.py | show explains model quality. fit recalculates estimates. prior prints model data. See imports below. | Verify the studio directory and transcript source. If estimates are unavailable, follow normal priority order. |
+| board.py | board.py board.png target=target.png actual=frame.png builds a review sheet. | Install Pillow in the active environment. Check files, labels and crop bounds. Inspect every numbered sheet. |
+| wiki-lint.py | Pass the directory containing wiki/ and optionally --project-root PATH and --report FILE. | Repair listed paths and rerun. Use --fix only for intended stub and section edits. |
+| smoke_skills.py | Run with role names and optional --model NAME to launch real Claude smoke tests. | Check Claude login, plugin installation and the worker's first Skill call. This uses model quota. |
+| vendor_skills.py | Maintainers only. Pass one pinned source name from --help. Omitting names refreshes all vendored sources. | Preserve local changes first. Verify the pinned revision and Git access. Review the resulting diff. |
+| gate.py, skills_loaded.py and scripts/*.sh | Hook entry points consume host event JSON on stdin. See hooks/hooks.json for each event. gate, session-start, delegate-check, engine-cap, git-due, worker-return and worker-review run automatically. | Inspect the hook event, runtime and project configuration. Reproduce in a test project with the corresponding test in tests/. Never replay a production launch or edit to diagnose a hook. |
+
+## Worker records
+
+- Claude hooks record launches and returns. For a new ledger without history, estimate.py backfill .claude/game-studio CLAUDE_PROJECT_TRANSCRIPTS reads the matching Claude project.
+- Codex coordinators name studio workers task_42 or task_42_suffix for task 42. At handoff run estimate.py codex .claude/game-studio CODEX_SESSIONS with the actual sessions directory, normally ~/.codex/sessions. It reads completed named studio workers whose cwd matches the current project, and skips known IDs. No brief text is copied.
+- AGY uses codex_adapter.py runs --project . --brain BRAIN_DIR --root CONVERSATION_ID. Use the owning conversation and its brain directory. The hook normally handles this.
+
+## Reading Weekly
+
+Weekly uses a rolling seven days of local events and runs. It refreshes during live updates, with up to a minute of caching. Missing samples show a dash. The previous seven days provide the baseline for the reduction in rejected done calls per 100 distinct tasks started, completed or refused. Collection starts at upgrade. Interpret the first two weeks as partial coverage.
+
+Runtime coverage counts distinct observed worker IDs from launches and imported runs. Ledger starts show task ownership separately. A worker may run several times and several workers may touch one task. Task done reflects the linked task's current status. Repeat briefs and later attempts count as rework. Failed checks can concern multiple roles. Follow the task links to inspect evidence before drawing conclusions.
+
+Slot utilisation samples running tasks against the configured cap at status and next. Idle share is unused slots divided by available capacity across samples with eligible work. Holds and unknown caps are excluded. This is sampled demand, not elapsed idle time. Time share divides recorded worker minutes among roles. Runtime clocks differ. Codex reports elapsed duration, while Claude and AGY can subtract idle gaps. Unknown models and missing task links remain visible.

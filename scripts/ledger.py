@@ -7,6 +7,7 @@ A scope row is DONE only when it has tasks and every one is done or deferred by 
 so the percentage is counted here and never typed by hand.
 """
 import argparse
+from contextlib import redirect_stdout
 import json
 import os
 import re
@@ -331,6 +332,54 @@ def checks_left(con, tid):
     return len(rows), [str(n) for n, state in rows if state == "open"]
 
 
+def completion_problem(con, tid):
+    left = [str(r[0]) for r in con.execute(  # follow-ups and S0-S2 findings that do not simply wait for this one
+        f"SELECT id FROM tasks c WHERE parent=? AND sev<>'S3' AND {HOLDS} AND NOT EXISTS"
+        " (SELECT 1 FROM deps d WHERE d.task=c.id AND d.needs=c.parent)", (tid,))]
+    if left:
+        return (f"ledger: task {tid} is not done: item(s) {', '.join(left)} came out of it (follow-up tasks, "
+                 f"S0-S2 findings) and are still open. Finish them first, or requeue {tid} --note "
+                 "\"<what remains>\" and fix them in this task.")
+    total, open_ = checks_left(con, tid)
+    if not total or open_:
+        return (f"ledger: task {tid} is not done: " + (f"check(s) {', '.join(open_)} have not passed (check list "
+                 f"{tid}; check pass {tid} N --evidence PATH)." if total else "it has no acceptance check. Add "
+                 f"what must be shown (check add {tid} \"<command or result>\"), then pass it with evidence."))
+
+
+def detail(con, tid):
+    need_task(con, tid)
+    title, row, st, pri, agent, owner, note, evidence, parent, waits = con.execute(
+        f"SELECT title,row,status,pri,agent,owner,note,evidence,parent,{WAITS} FROM tasks t WHERE id=?", (tid,)).fetchone()
+    print(f"#{tid} {st} P{pri} | {row or 'NO ROW'} | @{agent or 'unassigned'} | {owner or 'no owner'} | {title}")
+    for label, value in (("Parent", parent), ("Waits for", waits), ("Note", note), ("Evidence", evidence)):
+        if value:
+            print(f"{label}: {value}")
+    show(con.execute("SELECT 'check',n,state,text,evidence,note FROM checks WHERE task=? ORDER BY n", (tid,)))
+    show(con.execute(f"SELECT 'follow-up',id,status,sev,title FROM tasks WHERE parent=? AND {HOLDS}", (tid,)))
+    if st in ("done", "deferred"):
+        print("Closed. Record new work with finding --from", tid)
+        return
+    problem = completion_problem(con, tid)
+    print(problem or "Acceptance requirements met. Verify the evidence before accepting.")
+    total, pending = checks_left(con, tid)
+    if foreign(con, tid):
+        print(f"Leave this with {agent}. Run ledger.py next for your own work.")
+    elif waits:
+        print("Resolve prerequisites first. Run ledger.py show", str(waits).split(",")[0])
+    elif st == "blocked":
+        print(f"After the user supplies the missing input, run ledger.py requeue {tid}.")
+    elif not problem:
+        print(f"After review run ledger.py done {tid} --evidence PATH.")
+    elif not total:
+        print(f'Run ledger.py check add {tid} "Observable acceptance criterion with a concrete test".')
+    elif pending:
+        print(f"Verify check {pending[0]}. Run ledger.py check pass {tid} {pending[0]} --evidence PATH "
+              f"or ledger.py check fail {tid} {pending[0]} --note DEFECT.")
+    elif st == "queued":
+        print("Check for automatic closure after the last follow-up with ledger.py show", tid)
+
+
 def chain(con, tid):
     """tid, the task it came from, and so on back to the first task of the chain."""
     ids = [tid]
@@ -607,6 +656,34 @@ def launchable(con, n, who=None):
     return rank(con, rows)[:n]
 
 
+def capacity(con, d, rows):
+    import codex_adapter
+    project = d.parent.parent
+    cap = codex_adapter.caps(project)["max_workers"]
+    n = tally(con)
+    free = max(0, cap - n["running"]) if cap else None
+    hold = (d / HOLD).exists()
+    emit(d, "capacity", by=me(), running=n["running"], cap=cap, ready=len(rows), hold=hold)
+    print(f"Workers {n['running']}/{cap or '?'} (running tasks) | Ready {len(rows)} | "
+          f"Waiting {n['waiting']} | Blocked {n['blocked']} | Free slots {free if cap else '?'}")
+    if any((project / ".codex/game-studio/locks").glob("*/")):
+        print(f'Check resource conflicts before launch: codex_adapter.py lease list --project "{project}"')
+    if hold:
+        print("Launches on hold. Only after resume is authorised: ledger.py hold --off")
+    elif free == 0:
+        print("At worker cap. Review a return before launching.")
+    elif not rows:
+        print("No eligible queue entries. Check ledger.py list for dependencies, assignments and blockers.")
+    elif not cap:
+        print("Set <max_workers> in project.md and verify runtime capacity before launching.")
+    else:
+        ids = [r[0] for r in rows[:free]]
+        owners = dict(con.execute("SELECT id,owner FROM tasks WHERE owner<>''"))
+        print("Suggested reviews before launch (last owner where known): " +
+              ", ".join(f"#{i} {owners.get(i, '')}".strip() for i in ids))
+        print(f"Run ledger.py show {ids[0]}. Fill available slots or report the runtime limit or resource conflict.")
+
+
 def show(rows):
     for r in rows:
         print(" | ".join("" if v is None else str(v) for v in r))
@@ -673,6 +750,7 @@ def check_snapshot_ownership(con, root):
     """Only a known coordinator can vouch for its own running tasks. Leases name workers, not coordinators."""
     def refuse(reason):
         sys.exit(f"ledger: whole-tree snapshot refused: {reason}. It could commit unreviewed work. "
+                 f'Run codex_adapter.py lease audit --project "{root}" for lease conflicts. '
                  "Wait for handoff or use a path-scoped commit of reviewed files only.")
 
     for tid, agent in con.execute("SELECT id, agent FROM tasks WHERE status='running' ORDER BY id"):
@@ -741,10 +819,15 @@ def commit_tree(con, root, message):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="ledger.py", description=__doc__.split("\n")[0])
+    from cli import LEDGER, Parser
+    p = Parser(prog="ledger.py", description=__doc__.split("\n")[0],
+               epilog="Run ledger.py COMMAND --help for examples. Start with status, next, show ID. "
+                      "Only coordinators change tasks. Workers may file findings.")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("init", help="create the database")
-    sub.add_parser("status", help="one line: rows done, percentage, task counts")
+    sub.add_parser("status", help="progress, capacity and suggested work")
+    s = sub.add_parser("show", help="inspect task, checks, evidence, blockers and next action")
+    s.add_argument("id", type=int)
     s = sub.add_parser("hold", help="launches are on hold (a pause, or the user said to start nothing): the free-slot "
                                     "check stays silent until hold --off")
     s.add_argument("--off", action="store_true", help="lift the hold")
@@ -860,9 +943,20 @@ def main(argv=None):
 
     s = sub.add_parser("next", help="launchable tasks (nothing they wait for is open), best first: S0, then "
                        "priority, then the one that frees most waiting work, then rows closest to done")
-    s.add_argument("n", nargs="?", type=int, default=10)
+    s.add_argument("n", nargs="?", type=int, default=10, help="maximum task rows. Capacity guidance goes to stderr")
 
-    a = p.parse_args(argv)
+    for name, command in sub.choices.items():
+        command.epilog = "Example: ledger.py " + LEDGER[name]
+    args = sys.argv[1:] if argv is None else argv
+    try:
+        a = p.parse_args(args)
+    except SystemExit as exc:
+        if exc.code and args[:1] == ["show"]:
+            try:
+                emit(studio_dir(), "show", ok=False)
+            except SystemExit:
+                pass
+        raise
     d = studio_dir()
     con = connect(d, create_ignore=a.cmd != "snapshot")
 
@@ -870,8 +964,22 @@ def main(argv=None):
         print(f"ledger: ready at {d / 'ledger.db'}")
     elif a.cmd == "status":
         print(status_line(con) + (" | LAUNCHES ON HOLD (hold --off lifts it)" if (d / HOLD).exists() else ""))
+        capacity(con, d, launchable(con, None))
+    elif a.cmd == "show":
+        try:
+            detail(con, a.id)
+        except SystemExit:
+            emit(d, "show", ok=False)
+            raise
+        emit(d, "show", ok=True)
     elif a.cmd == "hold":
         if a.off:
+            import codex_adapter
+            leases = codex_adapter.inspect_leases(d.parent.parent, True)
+            emit(d, "lease_audit", review=leases["review"], resume=True,
+                 unknown=sum(x.get("status", "unknown") == "unknown" for x in leases["leases"]))
+            if leases["leases"]:
+                print("Resume lease audit:", json.dumps(leases), file=sys.stderr)
             (d / HOLD).unlink(missing_ok=True)
         else:
             (d / HOLD).write_text(now() + "\n", encoding="utf-8")
@@ -999,7 +1107,7 @@ def main(argv=None):
                 write(con, "UPDATE checks SET state='replaced', note=?, updated=? WHERE task=? AND n=?",
                       (a.why, now(), a.id, n))
                 add_checks(con, a.id, a.args[1:])
-            emit(con, "check", id=a.id, n=n, action=a.action, note=a.note or a.why or "")
+            emit(con, "check", id=a.id, n=n, action=a.action, by=me(), note=a.note or a.why or "")
         total, open_ = checks_left(con, a.id)
         if a.action != "list":
             print(f"task {a.id}: {total} check(s), " + (f"not passed: {', '.join(open_)}" if open_ else "all passed"))
@@ -1041,18 +1149,11 @@ def main(argv=None):
         if st == "running" and con.execute("SELECT status FROM tasks WHERE id=?", (a.id,)).fetchone()[0] == "running":
             sys.exit(f"ledger: task {a.id} is already running. Another coordinator may have launched it: take the "
                      "next one.")
-        left = [str(r[0]) for r in con.execute(  # follow-ups and S0-S2 findings that do not simply wait for this one
-            f"SELECT id FROM tasks c WHERE parent=? AND sev<>'S3' AND {HOLDS} AND NOT EXISTS"
-            " (SELECT 1 FROM deps d WHERE d.task=c.id AND d.needs=c.parent)", (a.id,))] if st == "done" else []
-        if left:
-            sys.exit(f"ledger: task {a.id} is not done: item(s) {', '.join(left)} came out of it (follow-up tasks, "
-                     f"S0-S2 findings) and are still open. Finish them first, or requeue {a.id} --note "
-                     "\"<what remains>\" and fix them in this task.")
-        total, open_ = checks_left(con, a.id) if st == "done" else (1, [])
-        if not total or open_:
-            sys.exit(f"ledger: task {a.id} is not done: " + (f"check(s) {', '.join(open_)} have not passed (check list "
-                     f"{a.id}; check pass {a.id} N --evidence PATH)." if total else "it has no acceptance check. Add "
-                     f"what must be shown (check add {a.id} \"<command or result>\"), then pass it with evidence."))
+        if st == "done":
+            reason = completion_problem(con, a.id)
+            if reason:
+                emit(con, "acceptance_refused", id=a.id, by=me(), reason=reason)
+                sys.exit(f"{reason} Inspect with ledger.py show {a.id}.")
         if st == "blocked" and (con.execute("SELECT nice FROM tasks WHERE id=?", (a.id,)).fetchone() or [0])[0]:
             sys.exit(f"ledger: task {a.id} is not blocked: it is nice to have, and nothing optional waits on the user.")
         if st == "blocked" and not a.why:
@@ -1061,6 +1162,8 @@ def main(argv=None):
                      "detail, a design or quality call never goes to the user: requeue it and brief a top-tier "
                      "designer for a final ruling that names what stands if the next pass fails.")
         set_status(con, a.id, st, f"blocked for {a.why}: {a.note}" if st == "blocked" else a.note, a.owner, a.evidence)
+        if st == "done":
+            emit(con, "accepted", id=a.id, by=me())
         if st == "running" and not claim(con, a.id):
             sys.exit(f"ledger: task {a.id} was started by another coordinator in the same moment; it is theirs. "
                      "Take the next one.")
@@ -1140,14 +1243,20 @@ def main(argv=None):
              " owner, evidence, note FROM tasks t")
         show(con.execute(q + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY id", args).fetchall())
     elif a.cmd == "next":
-        rows, notice, cost = launchable(con, a.n), None, None
+        if a.n < 1:
+            p.error("Request at least one task with ledger.py next 1")
+        eligible = launchable(con, None)
+        rows, notice, cost = eligible[:a.n], None, None
         try:
             if os.environ.get("GAME_STUDIO_ESTIMATES") == "off":
                 raise LookupError  # estimates are an extra: the list is printed without them if anything about them fails
             rows, notice, cost = with_estimates(Path(con.execute("PRAGMA database_list").fetchone()[2]).parent, rows)
         except Exception:
             pass
-        show(rank(con, rows, cost))  # again: the estimates break ties
+        ranked = rank(con, rows, cost)
+        show(ranked)  # again: the estimates break ties
+        with redirect_stdout(sys.stderr):  # keep next stdout parseable as rows
+            capacity(con, d, ranked + eligible[a.n:])
         if notice:
             print(notice)
         for p in dep_problems(con):  # fix these first: they hide work from this list or let it out early
@@ -1164,4 +1273,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    main()
+    from cli import run
+    sys.exit(run(main))

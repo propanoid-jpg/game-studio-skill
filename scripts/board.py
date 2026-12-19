@@ -29,7 +29,8 @@ def sheets(tiles, limit):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    from cli import Parser
+    ap = Parser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("out")
     ap.add_argument("--box", help="x0,y0,x1,y1: the same crop of every image")
     ap.add_argument("--max", type=int, default=1568, help="largest side of a sheet (the size every reviewer model sees unshrunk)")
@@ -39,10 +40,17 @@ def main():
         from PIL import Image, ImageDraw
     except ImportError:
         sys.exit("board: needs Pillow (pip install pillow)")
-    box = a.box and tuple(int(v) for v in a.box.split(","))
+    try:
+        box = a.box and tuple(int(v) for v in a.box.split(","))
+    except ValueError:
+        ap.error("Pass four integers, for example --box 0,0,512,512")
+    if box and (len(box) != 4 or min(box) < 0 or box[0] >= box[2] or box[1] >= box[3]):
+        ap.error("Use --box left,top,right,bottom with increasing nonnegative coordinates")
     tiles = []
     for t in a.tiles:
         label, _, path = t.rpartition("=")
+        if not path:
+            ap.error("Supply each tile as label=image.png")
         im = Image.open(path).convert("RGB")
         note = "%s  %dx%d" % (label or Path(path).stem, im.width, im.height)
         if box:
@@ -67,4 +75,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    from cli import run
+    sys.exit(run(main))

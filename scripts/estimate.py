@@ -186,7 +186,7 @@ def outcome(path):
         return None
     if not first or not tools:
         return None
-    return {"start": first, "minutes": max((last - first - idle) / 60, 0.05), "tools": tools,
+    return {"start": first, "end": last, "minutes": max((last - first - idle) / 60, 0.05), "tools": tools,
             "tokens": sum(usage.values()), **brief_features(brief)}
 
 
@@ -447,7 +447,7 @@ def at_stop(d, agent, role, model_name, transcript, est):
             return
         runs = read_runs(d)
         nth = sum(1 for r in runs if r.get("task") == o["task"] and r["agent"] != agent) if o["task"] else 0
-        row = {"agent": agent, "role": role, "tier": tier(model_name), **o,
+        row = {"agent": agent, "runtime": "claude", "model": model_name, "role": role, "tier": tier(model_name), **o,
                **task_features(ledger_view(d), o["task"], o["start"], nth),
                "pred": (est or {}).get("raw"), "explore": bool((est or {}).get("explore"))}
         with open(d / RUNS, "a", encoding="utf-8") as f:
@@ -470,6 +470,69 @@ def head_start(d, session_transcript):
         pass
 
 
+def codex_runs(d, src):
+    """Only import this project's completed studio workers. Never store prompt text."""
+    project = d.parent.parent.resolve()
+    if not src.is_dir():
+        raise ValueError("Set the session directory to CODEX_HOME/sessions")
+    runs = read_runs(d)
+    have = {r["agent"] for r in runs}
+    rows = []
+    for path in src.rglob("rollout-*.jsonl"):
+        if path.stem[-36:] in have:
+            continue
+        try:
+            with path.open(encoding="utf-8") as f:
+                meta = json.loads(f.readline())["payload"]
+                role = meta.get("agent_role") or ""
+                if not role.startswith("game-studio-") or Path(meta["cwd"]).resolve() != project:
+                    continue
+                agent = meta["id"]
+                if agent in have:
+                    continue
+                first = _ts(meta["timestamp"])
+                if not first:
+                    continue
+                name = (meta.get("agent_path") or "").split("/")[-1]
+                match = re.match(r"task[_-](\d+)(?:[_-]|$)", name)
+                features = brief_features("")
+                if match:
+                    features["task"] = int(match[1])
+                tools, end, model = 0, None, None
+                for line in f:
+                    event = json.loads(line)
+                    item = event["payload"]
+                    kind = item.get("type")
+                    if event["type"] == "turn_context":
+                        model = item.get("model") or model
+                    elif event["type"] == "event_msg":
+                        if kind == "task_started":
+                            end = None
+                        elif kind == "task_complete":
+                            end = _ts(event["timestamp"])
+                        elif kind == "user_message" and not features["task"]:
+                            features = brief_features(item.get("message") or "")
+                    elif event["type"] == "response_item" and kind in ("function_call", "custom_tool_call"):
+                        tools += 1
+                if end and end >= first:
+                    rows.append(dict(agent=agent, runtime="codex", role=role[12:], model=model, tier=tier(model),
+                                     start=first, end=end, minutes=max(0.05, (end-first)/60), tools=tools,
+                                     tokens=None, **features))
+                    have.add(agent)
+        except (ValueError, KeyError, OSError, TypeError, AttributeError):
+            continue  # an incomplete rollout can be read on the next pass
+    view = ledger_view(d)
+    with (d / RUNS).open("a", encoding="utf-8") as f:
+        for r in sorted(rows, key=lambda r: r["start"]):
+            nth = sum(x.get("task") == r["task"] and x["start"] < r["start"] for x in runs) if r["task"] else 0
+            r.update(task_features(view, r["task"], r["start"], nth))
+            f.write(json.dumps(r) + "\n")
+            runs.append(r)
+    if rows:
+        fit(d)
+    return len(rows)
+
+
 def backfill(d, src):
     have = {r["agent"] for r in read_runs(d)}
     rows = []
@@ -484,7 +547,7 @@ def backfill(d, src):
         role = str(meta.get("agentType", ""))
         o = outcome(path) if role.startswith("game-studio:") else None
         if o:
-            rows.append({"agent": agent, "role": role.split(":", 1)[1], "tier": tier(meta.get("model")), **o})
+            rows.append({"agent": agent, "runtime": "claude", "model": meta.get("model"), "role": role.split(":", 1)[1], "tier": tier(meta.get("model")), **o})
     rows.sort(key=lambda r: r["start"])
     view, seen = ledger_view(d), defaultdict(int)
     for r in rows:
@@ -561,13 +624,33 @@ def make_prior(d):
     return out
 
 
-if __name__ == "__main__":
-    cmd = sys.argv[1] if len(sys.argv) > 1 else "show"
-    d = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else ledger.studio_dir()
+
+
+def main():
+    import argparse
+    from cli import Parser
+    parser = Parser(description="Inspect, fit or import studio estimates.",
+        epilog="Use show for accuracy, fit to retrain, prior for reusable JSON. "
+               "Import Claude with backfill STUDIO CLAUDE_PROJECT or Codex with codex STUDIO CODEX_SESSIONS.")
+    parser.add_argument("command", choices=["show","fit","prior","backfill","codex"], nargs="?", default="show")
+    parser.add_argument("studio", type=Path, nargs="?", help="project/.claude/game-studio (default auto-detected)")
+    parser.add_argument("source", type=Path, nargs="?", help="transcript directory for imports only")
+    args = parser.parse_args()
+    cmd = args.command
+    d = args.studio.resolve() if args.studio else ledger.studio_dir()
+    if not d.is_dir():
+        parser.error("Run ledger.py init from a configured project and use its .claude/game-studio folder")
+    if cmd in ("codex", "backfill"):
+        if not args.source or not args.source.is_dir():
+            parser.error("Give the studio folder followed by an existing transcript directory")
+    elif args.source:
+        parser.error("Only backfill and codex accept a source directory")
     if cmd == "fit":
         fit(d)
     elif cmd == "backfill":
-        print(backfill(d, sys.argv[3]), "runs read")
+        print(backfill(d, args.source), "runs read")
+    elif cmd == "codex":
+        print(codex_runs(d, args.source), "runs read")
     elif cmd == "prior":
         print(json.dumps(make_prior(d), indent=1, sort_keys=True))
     else:
@@ -577,3 +660,6 @@ if __name__ == "__main__":
             print(f"  {t['label']:18} answered by {t['by']:6} {'TRUSTED' if t['trusted'] else 'shown only':10} "
                   f"error vs typical value: {t['ratio'] if t['ratio'] is not None else 'not scored yet'}"
                   f" ({t['scored']} scored of {t['n']})" + (f", cautious figure held {t['cover']:.0%}" if t["cover"] else ""))
+if __name__ == "__main__":
+    from cli import run
+    sys.exit(run(main))

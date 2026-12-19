@@ -152,14 +152,35 @@ body.open #drawer { display: block; }
 #viewer { max-width: 96vw; max-height: 96vh; padding: 12px; overflow: auto; background: var(--surface); color: inherit; border: 1px solid var(--border); border-radius: 8px; }
 #viewer::backdrop { background: rgba(0, 0, 0, .75); } #viewer img { display: block; margin-top: 8px; max-width: none; }
 @media (max-width: 900px) { body.open main, body.open header, body.open #alert { margin-right: 0; } #drawer { width: 100%; } }
+header nav { display:flex; gap:3px; }
+header nav button { font-weight:550; border:0; padding:5px 9px; }
+header nav button:hover, header nav button:focus-visible { background:var(--wash); }
+[data-panel] { scroll-margin-top:105px; }
+.ops { grid-column:1/-1; display:flex; align-items:center; flex-wrap:wrap; gap:8px 18px; font-size:12px; }
+.ops strong { font-size:13px; }
+.ops button { margin-left:auto; font-weight:550; }
+.ops .notice { color:var(--warning); }
+[data-panel=weekly] tbody tr:hover { background:var(--wash); }
+[data-panel=weekly] td { vertical-align:middle; font-variant-numeric:tabular-nums; }
+[data-panel=weekly] th[scope=row] { color:var(--ink); font-size:13px; }
+[data-panel=weekly] td:nth-child(2) { font-weight:600; }
+[data-panel=weekly] summary { white-space:nowrap; }
+[data-panel=weekly] .link { padding:2px; }
+[data-panel=weekly] tbody tr:last-child th { border:none; }
+[data-panel=weekly] .sec { margin:14px 0 7px; }
+.work-tag { color:var(--ink2); font-size:11px; margin-left:6px; }
+body.open header .path { display:none; }
+body.open header nav { flex-wrap:wrap; }
+body.open header { flex-wrap:wrap; }
 </style>
 </head>
 <body>
 <header>
   <h1 id="name">Game Studio</h1>
+  <nav aria-label="Jump to section"></nav>
   <span class="path" id="path"></span>
   <label class="sr" for="filter">Filter rows</label>
-  <input id="filter" type="search" placeholder="Filter rows, or #id and Enter ( / )" autocomplete="off">
+  <input id="filter" type="search" placeholder="Filter or enter #ID ( / )" autocomplete="off">
   <span class="sec" id="filter-n" role="status"></span>
   <button id="notify" hidden title="A desktop notification when a task becomes blocked on you. Nothing else notifies.">Notify me</button>
   <span class="pill" id="conn"><span class="dot" id="conn-dot"></span><span id="conn-text" role="status">Connecting</span><span id="conn-at"></span></span>
@@ -250,7 +271,7 @@ const age = (ts, kind) => !ts ? "–" : overdue(ts, kind)
 
 const STATES = {  // status colour never alone: always an icon and a word
   running: ["▶", "good", "Running"], idle: ["⏸", "blue", "Idle, waiting on a background run"], returned: ["✓", "muted", "Returned"],
-  quiet: ["⚠", "warning", "Quiet"], lost: ["✕", "critical", "Lost (session ended)"], untracked: ["?", "muted", "Running, no launch on record"],
+  quiet: ["⚠", "warning", "Quiet"], lost: ["✕", "critical", "Lost (session ended)"], untracked: ["?", "muted", "No telemetry"],
   finished: ["✓", "good", "Finished"], failed: ["✕", "critical", "Failed"], background: ["↻", "blue", "Background, end not observed"],
   unobserved: ["?", "muted", "End not observed"],
 };
@@ -281,22 +302,52 @@ function spark(values, label) {
     s("circle", { cx: x(values.length - 1), cy: y(values[values.length - 1]), r: 3, fill: "var(--series-1)", stroke: "var(--surface)", "stroke-width": 1.5 }));
 }
 
+function jump(key) {
+  const el = slots[key]?.el;
+  if (!el?.isConnected) return;
+  const fold = el.querySelector(":scope > details.fold");
+  if (fold) fold.open = true;
+  el.scrollIntoView({block:"start",behavior:"instant"});
+  if (!el.hasAttribute("tabindex")) el.tabIndex = -1;
+  el.focus({preventScroll:true});
+}
+const sections = { tiles:"Overview", workers:"Workers", blockers:"Blockers", next:"Queue", weekly:"Weekly", learning:"Estimates" };
+const nav = document.querySelector("header nav");
+for (const [key, label] of Object.entries(sections)) nav.append(h("button", {onclick:()=>jump(key), "data-go":key}, label));
+
+function operations(S) {
+  const C = S.capacity, n = S.ledger.tally, W = S.weekly;
+  const free = C.cap ? Math.max(0,C.cap-n.running) : null;
+  const leases = C.leases.filter(l=>l.review);
+  const quiet = S.workers.filter(w=>["lost","quiet"].includes(w.state));
+  return h("div", {cls:"ops"},
+    h("strong", {}, C.hold ? "Launches paused" : free == null ? "Worker cap unknown" : free + " of " + C.cap + " ledger slots free"),
+    h("span", {}, n.running + " running tasks"),
+    h("span", {}, C.leases.length + " resource leases"),
+    leases.length ? h("strong", {cls:"notice"}, leases.length + " to review") : null,
+    quiet.length ? h("span", {}, "Check workers ", quiet.map(w=>w.task ? [idEl(w.task), " "] : w.role)) : null,
+    h("button", {onclick:()=>jump("weekly")}, W?.starts_identified != null ? "Ledger attribution " + W.starts_identified + "%  \u00b7  Weekly targets \u2192" : "Weekly targets \u2192"),
+    C.leases.length ? h("details", {}, h("summary", {}, "Resource owners"), C.leases.map(l=>
+      h("p", {}, l.resource || "Unreadable lease", " ? ", l.owner || "unknown owner", " ? ", l.task ? idEl(l.task) : null,
+        " ", l.status || "unknown", " ? ", l.action || l.error))) : null);
+}
+
 function tiles(S) {
   const L = S.ledger, n = L.tally, w = S.workers, e = S.engine, H = S.history;
   const count = st => w.filter(x => x.state === st).length;
   const pct = n.rows ? (100 * n.rows_done / n.rows).toFixed(1) + "%" : "–";
-  const open = n.queued + n.running + n.blocked, sev = L.severity, running = count("running") + count("untracked");
+  const open = n.queued + n.running + n.blocked, sev = L.severity, running = count("running") + count("untracked") + count("quiet");
   const E = S.effort, dated = E && E.work && E.work[0] != null;
   const HOW = { pace: "from the pace of closing", both: "from that pace and the size of the open tasks", size: "from the size of the open tasks" };
   const over = H.length > 1 ? " over the last " + span(H[H.length - 1].t - H[0].t) : "";
   const tile = (key, label, value, note, extra, cls, go, hint) => h("button", { cls: "tile " + (cls || ""), ...K("tile:" + key, value), onclick: go, title: hint },
     h("span", { cls: "label" }, label), h("span", { cls: "value" }, value), extra && extra.tagName === "svg" ? extra : h("span", {}), h("span", { cls: "note" }, note), extra && extra.tagName !== "svg" ? extra : null);
-  const to = key => () => { const el = slots[key] && slots[key].el; if (el) { const f = el.querySelector(":scope > details.fold"); if (f) f.open = true; el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); flash(el); el.focus({ preventScroll: true }); } };
+  const to = key => () => jump(key);
   return h("div", { cls: "tiles" },
     tile("scope", "Scope done", pct, n.rows_done + " of " + n.rows + " scope rows", h("span", { cls: "meter" }, h("i", { style: { width: (n.rows ? 100 * n.rows_done / n.rows : 0) + "%" } })), "hero", to("scope"), "Show scope by milestone"),
     tile("blocked", "Needs you", n.blocked, n.blocked ? "blocked until you answer" : "nothing is blocked on you", spark(H.map(p => p.blocked), "Blocked on you" + over), n.blocked ? "alarm" : "", to("blockers"), "Show the blockers"),
-    tile("workers", "Workers running", running, [count("idle") && count("idle") + " idle", count("quiet") && count("quiet") + " quiet", count("lost") && count("lost") + " lost"].filter(Boolean).join(" · ") || "none idle or quiet", spark(H.map(p => p.running), "Tasks running" + over), "", to("workers"), "Show the workers"),
-    tile("open", "Open work", open, (n.queued - n.waiting) + " can launch · " + n.waiting + " waiting · today +" + n.opened + " −" + n.closed, spark(H.map(p => p.queued + p.running + p.blocked), "Open items" + over), "",
+    tile("workers", "Worker records", running, [count("untracked") && count("untracked") + " without telemetry", count("idle") && count("idle") + " idle", count("quiet") && count("quiet") + " quiet", count("lost") && count("lost") + " lost"].filter(Boolean).join(" · ") || "none idle or quiet", spark(H.map(p => p.running), "Tasks running" + over), "", to("workers"), "Show the workers"),
+    tile("open", "Open work", open, (n.queued - n.waiting) + " dependency-free · " + n.waiting + " waiting · today +" + n.opened + " −" + n.closed, spark(H.map(p => p.queued + p.running + p.blocked), "Open items" + over), "",
       () => openDrawer("list", { title: "Open work", sub: "Every task and finding not done or deferred, oldest first", pick: () => true }), "List every open item"),
     tile("findings", "Open findings", n.findings, [(sev.S0 || 0) + " S0", (sev.S1 || 0) + " S1", n.loose && n.loose + " without a row"].filter(Boolean).join(" · "), null, "",
       () => openDrawer("list", { title: "Open findings", sub: "Findings that still hold a scope row open, oldest first", pick: t => t.kind === "finding" && !t.nice }), "List every open finding"),
@@ -383,13 +434,15 @@ function workers(S) {
   const T = S.ledger ? S.ledger.titles : {};
   if (!S.workers.length) return card("w12", "Workers", "Each launched worker: its goal, what it asked for and what it is doing now", empty("No worker has been launched in the last " + span(S.shown) + "."));
   const order = ["lost", "quiet", "running", "untracked", "idle", "returned"];
+  const owners = new Map((S.ledger?.running || []).map(t => [t.id, t.agent]));
   const sorted = [...S.workers].sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state) || (b.started || 0) - (a.started || 0)), row = w => {
     const t = T[w.task], live = w.state === "running" || w.state === "quiet", id = workerKey(w), open = openW.has(id);
     const flip = () => { open ? openW.delete(id) : openW.add(id); render(last); };
     return [h("tr", { cls: "fr w " + (w.state === "returned" ? "dim" : ""), onclick: flip, ...K("w:" + id, w.state, w.last && [w.last.tool, w.last.detail, w.last.n], w.skills, t && t.status) },
       h("td", {}, stateEl(w.state), (w.state === "quiet" || w.state === "lost") && w.seen ? [" ", h("span", { cls: "sec" }, "for ", since(w.seen))] : null),
       h("td", {}, h("button", { cls: "link", "aria-expanded": String(open), title: open ? "Hide the details" : "Show the details" },
-        h("span", { cls: "twist", "aria-hidden": "true" }, open ? "▾" : "▸"), h("b", {}, w.role || "worker"))),
+        h("span", { cls: "twist", "aria-hidden": "true" }, open ? "▾" : "▸"), h("b", {}, w.role || "worker")),
+        owners.get(w.task) ? h("span", {cls:"work-tag"}, owners.get(w.task)) : null),
       h("td", { cls: "clip", title: t ? t.title : "" }, w.task ? [idEl(w.task), " ", t ? t.title : ""] : h("span", { cls: "sec" }, "no ledger task (upkeep)")),
       h("td", { cls: "clip", title: w.last ? w.last.detail : "" }, w.last ? [h("b", {}, w.last.tool), w.last.n > 1 ? [" ", h("span", { cls: "badge", title: "The same call, " + w.last.n + " times in a row" }, w.last.n >= REPEATS ? "⚠ " : "", "×" + w.last.n)] : null,
         " ", h("span", { cls: "mono sec" }, w.last.detail), w.last.ts ? [" ", h("span", { cls: "sec" }, "· ", ago(w.last.ts))] : null]
@@ -403,7 +456,7 @@ function workers(S) {
   const live = sorted.filter(w => w.state !== "returned"), back = sorted.filter(w => w.state === "returned");
   const table = list => h("table", { cls: "compact" }, h("thead", {}, h("tr", {}, h("th", { style: { width: "17%" } }, "State"), h("th", { style: { width: "13%" } }, "Worker"),
     h("th", { style: { width: "28%" } }, "Task"), h("th", {}, "Last tool call"), h("th", { style: { width: "136px" }, title: "Tool calls in each of the last 30 minutes; a darker cell is a busier minute" }, "Last 30 min"), h("th", { cls: "num", style: { width: "9%" } }, "Elapsed"))), h("tbody", {}, list.map(row)));
-  return card("w12", "Workers", "One line per worker at work now. Select a worker for its goal, what it asked for, its budget and its latest tool calls.",
+  return card("w12", "Workers", "Select a role for the brief and tool calls, or a task number for checks and evidence. No telemetry means the ledger shows work without a launch record.",
     live.length ? table(live) : empty("No worker is running right now."),
     back.length ? h("details", {}, h("summary", {}, back.length + " returned in the last " + span(S.shown)), table(back)) : null);
 }
@@ -543,6 +596,43 @@ function severity(S) {
 
 // What the studio has learned to estimate and how: the methods it tries, their scores on runs they had not
 // seen, which one answers, and the latest estimates beside what happened.
+function weeklyReport(W) {
+  if (W.error) return card("w12", "Last seven days", "Metrics unavailable. Check dashboard.py weekly. " + W.error);
+  const pct = n => n == null ? "\u2014" : n + "%";
+  const wrap = (headers, rows) => h("div", { style: { overflowX: "auto" }, tabindex: "0" },
+    h("table", {}, h("thead", {}, h("tr", {}, headers.map(t => h("th", { scope: "col" }, t)))),
+      h("tbody", {}, rows.map(row => h("tr", { cls: headers[0] === "Runtime" ? "fr" : "goal" }, row.map((v, i) => i ? h("td", {}, v) : h("th", { scope: "row" }, v)))))));
+  const taskLinks = (label, ids) => ids?.length ? h("details", {}, h("summary", {}, label),
+    h("div", {style:{maxWidth:"230px",maxHeight:"160px",overflow:"auto"}}, ids.map(id => [idEl(id), " "]))) : label;
+  const missing = Object.keys(W.starts).filter(k=>k !== "unknown" && W.starts[k] && !W.groups.some(g=>g.runtime===k));
+  const goal = (label, value, target, hit, context) => [label, value ?? "\u2014", target,
+    value == null ? "Awaiting data" : h("b", { cls: "ic " + (hit ? "good" : "warning") }, hit ? "Met" : "Review"), context];
+  return card("w12", "Studio performance \u00b7 last seven days", "Updated " + clock(W.through) + " \u00b7 A dash means there is no usable sample. Capacity is sampled on status and next, excluding holds.",
+    wrap(["Measure", "Observed", "Target", "Result", "Evidence"], [
+      goal("Invalid show calls", W.invalid_show, "0", W.invalid_show === 0, W.shows + " lookups"),
+      goal("Fewer premature completions", W.reduction == null ? null : pct(W.reduction), "\u226575%", W.reduction >= 75,
+        (W.acceptance.per100 ?? "\u2014") + " refusals per 100 tasks vs " + (W.previous.per100 ?? "\u2014") + " last week"),
+      goal("Unidentified leases on resume", W.undiagnosed, "0", W.undiagnosed === 0, W.resumes + " resume audits"),
+      goal("Leases needing review", W.lease_review, "0", W.lease_review === 0, W.audits + " audits \u00b7 latest result"),
+      goal("Worker runtime identified", W.attribution == null ? null : pct(W.attribution), "\u226595%", W.attribution >= 95, W.attributed + " of " + W.launches + " observed workers"),
+      goal("Coordinator on ledger starts", W.starts_identified == null ? null : pct(W.starts_identified), "\u226595%", W.starts_identified >= 95,
+        Object.entries(W.starts).filter(([,n])=>n).map(([k,n])=>k+" "+n).join(", ") || "No starts"),
+      goal("Idle slots with ready work", W.idle == null ? null : pct(W.idle), "<10%", W.idle < 10, W.eligible + " eligible samples")
+    ]),
+    h("p", { cls: "sec" }, "Slot utilisation " + pct(W.utilisation) + " across " + W.samples + " samples \u00b7 " +
+      W.check_failures + " failed checks \u00b7 " + (W.acceptance.refused ?? "\u2014") + " refused completions"),
+    W.refused_tasks?.length ? taskLinks("Inspect refused tasks", W.refused_tasks) : null,
+    W.failed_tasks?.length ? taskLinks("Inspect tasks with failed checks", W.failed_tasks) : null,
+    ...missing.map(k=>h("p", {cls:"sec"}, "No completed " + k + " runs recorded despite ledger starts. ",
+      k==="codex" ? "Run estimate.py codex .claude/game-studio CODEX_SESSIONS at handoff." :
+      k==="agy" ? "Check codex_adapter.py runs --help and the AGY hook." : "Check Claude return hooks and estimate.py backfill.")),
+    W.groups.length ? h("p", {cls:"sec"}, "Select a linked count to inspect tasks. Filter by role, runtime or model in the header.") : null,
+    W.groups.length ? wrap(["Runtime", "Role", "Models", "Runs", "Linked", "Failed tasks", "Task done", "Rework", "Run again", "Avg min", "Time share", "Tools"],
+      W.groups.map(r => [r.runtime, r.role, r.models.join(", "), r.runs, taskLinks(r.linked, r.tasks), taskLinks(r.failed.length, r.failed), pct(r.acceptance), pct(r.rework), pct(r.again), r.minutes, pct(r.share), r.tools]))
+      : h("p", {}, "No worker runs recorded yet. Check the runtime import instructions in the tooling guide."),
+    h("p", { cls: "sec" }, "Task done and rework use runs linked to ledger tasks. Failed tasks had a failed check this week and can appear under multiple roles. Done reflects current status. Rework includes repeats and briefs requesting fixes. Run again uses known outcomes. Time share uses recorded worker minutes."));
+}
+
 function learning(S) {
   const L = S.learning, NAME = { group: "typical value per role", trees: "boosted trees", base: "typical value" };
   const trusted = L.targets.filter(t => t.trusted).length;
@@ -697,6 +787,7 @@ async function drawDrawer(focus) {
       drawerBody(h("h2", {}, "#" + t.id + " " + t.title),
         h("div", {}, [t.status, kindText(t), t.row && "row " + t.row, "P" + t.pri, t.agent && "@" + t.agent, t.owner, t.nice && "nice to have"].filter(Boolean).map(x => [h("span", { cls: "badge" }, x), " "])),
         h("div", { cls: "sec", style: { marginTop: "6px" } }, "Opened " + ledgerTime(t.created) + " · last change " + ledgerTime(t.updated) + ", ", since(ledgerTs(t.updated)), " ago"),
+        t.acceptance ? section("Before acceptance", [h("div", {cls:"item"}, t.acceptance)], "") : null,
         proofSections(t),
         section("Acceptance checks", t.checks.map(c => h("div", { cls: "item" }, h("span", { cls: "ic " + mark[c.state][1], "aria-hidden": "true" }, mark[c.state][0]), " ", c.n + ". " + c.text,
           h("div", { cls: "sec" }, [c.state, c.evidence, c.note].filter(Boolean).join(" · ")))), "No acceptance check yet."),
@@ -770,7 +861,8 @@ function render(S) {
   if (L) els.push(panel("tiles", [L.tally, L.severity, S.effort, S.engine.count, S.engine.cap, S.workers.map(w => w.state), S.history], () => tiles(S)));
   if (!L && !S.error) els.push(panel("none", S.has_sql, () => h("div", { cls: "banner" }, h("span", { cls: "ic muted" }, "○"),
     S.has_sql ? "The ledger exists only as its text copy (ledger.sql). It is rebuilt by the first ledger command; the page fills in then." : "The ledger is empty: no scope rows yet. The page fills in as soon as rows are imported.")));
-  if (S.workers) els.push(panel("workers", [S.workers, L && L.titles, S.metrics && S.metrics.usual, [...openW]], () => workers(S)),
+  if (L && S.capacity) els.push(panel("operations", [S.capacity, L.tally, S.weekly?.attribution, S.workers.map(w=>[w.state,w.task])], () => operations(S)));
+  if (S.workers) els.push(panel("workers", [S.workers, L?.running, L && L.titles, S.metrics && S.metrics.usual, [...openW]], () => workers(S)),
     panel("timeline", [S.workers.map(w => [w.agent, w.state, w.started, w.stopped]), S.engine.runs, minute, W], () => timeline(S)));
   if (L) {
     const kids = [panel("scope", [S.effort, L.tally, L.milestones, S.saved, L.duplicates, L.forecast, Math.floor(S.now / 3600)], () => scope(S)), panel("next", L.next, () => nextUp(S))];
@@ -783,12 +875,14 @@ function render(S) {
     panel("closed", L.closed, () => recent("Recently closed", "Latest items done, or deferred by you", L.closed, "updated", "Nothing has been closed yet.")),
     panel("flow", [S.history, L.tally.opened, L.tally.closed], () => flow(S)),
     panel("ageing", [L.open, S.metrics && S.metrics.usual, Math.floor(minute / 5)], () => ageing(S)));
+  if (S.weekly) els.push(panel("weekly", S.weekly, () => weeklyReport(S.weekly)));
   if (S.learning) els.push(panel("learning", S.learning, () => learning(S)));
   if (S.metrics) els.push(panel("metrics", S.metrics, () => metrics(S)), panel("activity", S.activity, () => activity(S)));
   sync(main, els);
   if (first) for (const el of main.querySelectorAll(".flash")) el.classList.remove("flash");
   const moved = anchor && slots[anchor.dataset.panel] && slots[anchor.dataset.panel].el;
   if (moved && moved.isConnected && scrollY > 0) scrollBy(0, moved.getBoundingClientRect().top - anchorTop);
+  for (const b of nav.children) b.hidden = !slots[b.dataset.go]?.el.isConnected;
   filter();
   attention(S, first);
   if (shown) drawDrawer(false);
