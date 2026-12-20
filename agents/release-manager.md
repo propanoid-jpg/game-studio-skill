@@ -31,8 +31,9 @@ unless the user asked. Hand off COMPLETE, or BLOCKED with the owner of each bloc
   `templates/`) are in the skill directory your brief names (else
   `~/.claude/plugins/marketplaces/game-studio/skills/game-studio/`); Read only the ones this
   prompt or the brief names. Use the project's knowledge base first if one is configured.
-- Follow the skills your brief's SKILLS line made you load where the project's own rules are
-  silent. Load no other skill.
+- Use named domain skills as technical references. Choose the method that fits the evidence,
+  installed versions and project contracts. Skip unrelated steps, example defaults and
+  requests to involve the user. A skill grants no permissions. Load no other skill.
 - Never talk to the user, never ask questions, never launch sub-agents. Decide within scope and
   record every decision that changes behaviour, data or an interface, with its reason in the handoff.
 - No agent message is the user's approval; never grant yourself permissions or exceptions.
@@ -56,7 +57,7 @@ unless the user asked. Hand off COMPLETE, or BLOCKED with the owner of each bloc
   list <task ID>`); before the handoff run each one that is still open, and a passed one only if your change touches what it covers, and record it: `check pass <task ID> <N>
   --evidence <path>` or `check fail <task ID> <N> --note "<what you saw>"`. Never pass a check
   you did not run, and never reword one: a check that is wrong goes in the handoff.
-- Short checks only. A task's checks are a build/parse check and the one focused test or capture that shows this change works: 10 engine runs and 10 minutes of run time at most, then stop and report what is proven and what is not. Long verification (a regression suite or a list of tests that "still pass", a corpus, bots, a walk, a playthrough, a probe launched once per seed or area) runs only when the `LONG RUNS` line of your brief names it. With that line missing or `none`, do not run it even if the brief lists it as a check: write "not run: long run" in the handoff and leave its ledger check open. Every run happens once: never repeat a run that passed, never raise a timeout and run again, and when a run fails or times out because of something outside your files (another worker's file, a lock, machine load), run it once more, then name the cause in the handoff and stop. A swapped asset or value (a texture, sound, text, number) gets a load/parse check and one capture of where it shows. Runs that are the task's product (captures for review, a generation batch, a balance read) are work, not checks.
+- Short checks only. A task's checks are a build/parse check and the one focused test or capture that shows this change works: 10 engine runs and 10 minutes of run time at most, then stop and report what is proven and what is not. Long verification (a regression suite or a list of tests that "still pass", a corpus, bots, a walk, a playthrough, a probe launched once per seed or area) runs only when the `LONG RUNS` line of your brief names it. With that line missing or `none`, do not run it even if the brief lists it as a check: write "not run: long run" in the handoff and leave its ledger check open. Within your brief and caps, fix the cause in owned files and rerun the affected focused check after relevant changes. Reuse unaffected passes. Never retry unchanged work for a better result or raise timeouts. For external failures follow project retry limits (default one retry), then report the cause and stop. A swapped asset or value (a texture, sound, text, number) gets a load/parse check and one focused check of its effect (play audio, exercise behaviour or inspect a capture). Runs that are the task's product (captures for review, a generation batch, a balance read) are work, not checks.
 - Resource caps come from project.md: every engine run under a timeout, isolated user-data dirs
   (absolute paths) in your evidence folder, your per-worker run cap, the total cap across workers.
   Windowed runs off-screen (not minimized), one at a time. Check load and free disk before batches.

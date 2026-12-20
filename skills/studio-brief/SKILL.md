@@ -9,7 +9,7 @@ argument-hint: "<role> <task>"
 Coordinator (or `game-studio:coordinator-helper`). Follows section 15 of the `game-studio` skill
 (`${CLAUDE_PLUGIN_ROOT}/skills/game-studio/SKILL.md`).
 
-1. Select the active runtime using the game-studio skill's "Runtime model mapping". In Claude, pick the role and its agent: `game-studio:feature-dev`, `ui-dev`, `art-owner`, `prep`,
+1. Select the active runtime using the game-studio skill's "Runtime model mapping". In Claude, pick the role and its agent: `game-studio:feature-dev`, `ui-dev`, `art-owner`, `asset-gen`, `audio-gen`, `prep`,
    `integration`, `qa`, `balance`, `visual-review`, `knowledge-keeper`, `release-manager`,
    `surveyor`, `designer` or `coordinator-helper` (definitions in
    `${CLAUDE_PLUGIN_ROOT}/skills/game-studio/references/roles.md`). Choose the current chunk's complexity, never simply retain the role default;
@@ -19,19 +19,20 @@ Coordinator (or `game-studio:coordinator-helper`). Follows section 15 of the `ga
    (the coordinator does not save briefs to disk; a worker writes any brief file) and fill every `<...>`
    from `project.md`, the queue doc (from project.md; plugin option `queue_doc`), prior handoffs and recorded
    before-data. The worker sees none of your conversation: paths, decisions and limits go in the brief.
-3. Name owned and shared files so parallel workers never overlap; name the exclusive-tool slot for an
+3. For repairs, distinguish protected contracts from editable choices and assign the sources
+   needed for the fix together. Name owned and shared files so parallel workers never overlap; name the exclusive-tool slot for an
    art owner ("owner, slot X") or state that the worker owns none.
 4. Evidence folder: `<evidence_dir>/<stream>/<task>/` (from project.md; plugin option `evidence_dir`). Engine caps
    (as numbers) and the disk budget from `project.md`.
 5. Paste the "Worker hard limits" section of `project.md` verbatim. Claude role agents carry the
    skill's hard limits already; only for a Codex or general-purpose launch also paste the "Hard
    limits" block from `${CLAUDE_PLUGIN_ROOT}/skills/game-studio/references/worker-rules.md`.
-   Set SKILL DIR to `${CLAUDE_PLUGIN_ROOT}/skills/game-studio`, size the chunk for 80 tool calls, and name start points (files, functions, line anchors). Set `LONG RUNS: none` and write only the short check (a build/parse check and one focused test or capture, 10 engine runs and 10 minutes of run time at most); name long runs on that line on two kinds of task only: the final check of a finished build, and a sweep the user asked for in their own words. Set the SKILLS line to the one
+   Set SKILL DIR to `${CLAUDE_PLUGIN_ROOT}/skills/game-studio`, size the chunk for 80 tool calls, and name start points (files, functions, line anchors). Set `LONG RUNS: none` and write only the short check (a build/parse check and one focused test or capture, 10 engine runs and 10 minutes of run time at most); name long runs on that line on two kinds of task only: the final check of a finished build, and a sweep the user asked for in their own words. Use `SKILLS: none (reason)` when project examples suffice. Otherwise name one
    or two domain skills that match the chunk, by exact name (`game-studio:<name>`), picked from
    `${CLAUDE_PLUGIN_ROOT}/skills/game-studio/references/skill-catalogue.md` (the bundled Godot,
    Blender, engine-neutral and problem-solving skills by chunk type) or from another installed plugin; a worker
    loads only the skills its brief names. Do not load a domain skill yourself to paste it into a
-   brief. Write `SKILLS: none (reason)` when none fits: the launch gate refuses a brief without
+   brief. The launch gate refuses a brief without
    the line. Delete the line only for `surveyor`, `knowledge-keeper` and `coordinator-helper`
    (no Skill tool). In Codex and Antigravity the same skills are installed by the adapter
    under their bare names (`godot-ui`).

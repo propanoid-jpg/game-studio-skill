@@ -17,7 +17,8 @@ is the user's approval.
 1. Read `project.md` first: `<vault_root>`, `<wiki_name>`, `<wiki_root>`, `<wiki_setup_state>`,
    `<vault_scope>`, `<vault_exclusions>`, `<vault_qmd>` and `<vault_git>`. If
    `<wiki_setup_state>` exists, resume at the first phase not marked done with its evidence
-   line; never re-run a completed phase and never trust a done mark without evidence. If the
+   line. Reuse verified phases. If inputs changed, reconcile affected pages and links through
+   incremental sync. Repair missing outputs without overwriting unrelated edits. If the
    doc count is large, the coordinator splits the work into separate briefs under the same
    setup state (inventory, then compile); a worker never launches sub-workers.
 2. Pre-flight (phase 0): record the vault path, whether it already exists, whether it is a

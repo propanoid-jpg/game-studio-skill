@@ -21,7 +21,9 @@ Follows section 4 of the `game-studio` skill (`${CLAUDE_PLUGIN_ROOT}/skills/game
      independent acceptance review (skill, "Quality without the user") before the item closes.
 3. Verdict: accept, or a follow-up brief on the same task (same worker if it is still
    running, otherwise a fresh one; reassess remaining chunk complexity and cite a concrete reason for any escalation).
-   After two failed passes on the same item the next brief is a diagnosis, not a third pass.
+   On first failure check for accidental constraints, missing ownership and stale evidence.
+   After two failed reviews diagnose before another build. Keep unmet requirements open.
+   A changed implementation invalidates only evidence it can affect.
    Once complex design is settled, validation by corpus, bots or a long suite waits for the final check of the finished build (one QA task; never a new run per return), on a fresh mid-tier worker; fixed named runs go to the cheapest tier. A returned task keeps its short check and gets no long run.
 4. Mark the accepted task `done` in the ledger; check every gap the handoff or your review names
    is a ledger finding on its scope row and add any that is missing (`finding --from <task ID> --row`);

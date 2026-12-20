@@ -28,7 +28,7 @@ review files before the owner releases a lease. Preserve all uncertain locks.
 
    ```text
    PAUSED <YYYY-MM-DD> - <reason>
-   - <stream/task> - <role> - checkpoint: <evidence folder>/handoff.txt - state: <one line> - files mid-edit: <paths or none>
+   - <stream/task> - <role> - checkpoint: <evidence folder>/handoff.txt - state: <one line> - files mid-edit: <paths or none> - checks invalidated by edits: <names or none>
    ```
 
    Leave out workers that finished. Put each interrupted task back with `requeue ID --note "checkpoint: <evidence folder>/handoff.txt"`,

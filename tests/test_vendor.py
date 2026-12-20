@@ -36,6 +36,8 @@ class VendorTests(unittest.TestCase):
                 self.assertNotIn(name, seen, "defined twice")
                 seen[name] = folder
         self.assertEqual(len(seen), 7 + 143)
+        audit = (ROOT / "skills/game-studio/references/skill-audit.md").read_text(encoding="utf-8")
+        self.assertCountEqual(re.findall(r"^\| `([a-z0-9-]+)` \|", audit, re.M), seen.keys())
 
     def test_no_reference_to_an_unbundled_skill_or_plugin(self):
         names = {f.name for base in ["skills"] + PLUGIN["skills"] for f in skills(base)}

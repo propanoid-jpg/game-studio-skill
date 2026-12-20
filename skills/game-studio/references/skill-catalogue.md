@@ -4,7 +4,11 @@ The plugin bundles third-party domain skills (sources, commits and licences: `TH
 at the plugin root). This page is the index: the session's skill listing drops descriptions when
 many skills are installed, so pick from here, not from the listing.
 
-How to use them:
+For routine work use `SKILLS: none (local example covers the fix)`. Name one skill for a
+concrete gap in technique, tooling or evidence. Add a second only for a distinct gap.
+See the [per-skill review](skill-audit.md). Treat recipes and sample numbers as examples.
+Verify version-sensitive advice locally. Skip requests for user interaction, extra
+deliverables or unassigned edits. Preserve permissions and safety checks.
 
 - The coordinator names one or two on the brief's SKILLS line, as `game-studio:<name>`. A worker
   loads only the skills its brief names. Pick by the chunk, not by the role title.
@@ -118,7 +122,7 @@ the analysis and ranked solution directions in its handoff; who decides does not
 
 Generated moving models pass from asset-gen to an art owner before independent staged
 review and promotion under [models-3d.md section 5.1](models-3d.md#51-moving-model-handoff).
-Choose one or two skills for the current stage.
+Use this map when a stage needs specialist help.
 
 | Stage | Skill |
 | --- | --- |
@@ -137,8 +141,9 @@ Claude workers load it with Skill. Project-specific source, rig and review rules
 
 | Chunk | Skills |
 | --- | --- |
-| Any Blender task: start here | `blender-core`, `blender-production`, `blender-workflow-recipes` |
+| Unfamiliar environment, production planning or recipes | `blender-core`, `blender-production`, `blender-workflow-recipes` |
 | Scene setup and audit | `blender-scene-setup` |
+| Attachment fit or pose beyond local guidance | `blender-character-rigging`, `blender-animation` |
 | Modeling | `blender-hardsurface-modeling`, `blender-sculpting`, `blender-retopology-uv`, `blender-geometry-nodes` |
 | Materials and textures | `blender-pbr-materials`, `blender-texturing`, `blender-texture-baking`, `blender-stylized-npr` |
 | Characters | `blender-character-rigging`, `blender-facial-shapekeys`, `blender-clothing`, `blender-hair-grooming` |

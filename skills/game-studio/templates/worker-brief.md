@@ -14,7 +14,7 @@ the runtime-specific rule instructions below.
 
 ```text
 You are a fresh worker on <project> (workspace root <workspace_root>; engine project <engine_root>).
-SKILLS: <one or two domain skills that match this chunk, by exact name, e.g. game-studio:godot-ui, game-studio:hud-system (index: <skill_dir>/references/skill-catalogue.md) | none (<reason>) when none fits; the launch is refused without this line | delete the line only for surveyor, knowledge-keeper, coordinator-helper>  <- FIRST ACTION: Claude workers load each registered skill with the Skill tool before any other call. Native runtimes without Skill (Codex/Antigravity) read the named wrapper's SKILL.md under .agents/skills/ and its canonical path (or the installed domain skill path supplied in this brief). Keep this line in the first lines.
+SKILLS: <one or two skills for distinct technical gaps, by exact name, e.g. game-studio:godot-ui, game-studio:hud-system (index: <skill_dir>/references/skill-catalogue.md) | none (<reason>) when local guidance suffices; the launch is refused without this line | delete the line only for surveyor, knowledge-keeper, coordinator-helper>  <- FIRST ACTION: Claude workers load each registered skill with the Skill tool before any other call. Native runtimes without Skill (Codex/Antigravity) read the named wrapper's SKILL.md under .agents/skills/ and its canonical path (or the installed domain skill path supplied in this brief). Keep this line in the first lines.
 CHUNK MODEL: <runtime-valid model>; complexity: <light | medium | complex | hardest>; reason: <current work or concrete failure>
 VALIDATION HANDOFF: <focused checks retained; exact routine checks and next fresh cheaper-tier owner after design settles>
 LONG RUNS: none  <- or the runs, on exactly two kinds of task: the final check of a finished build, a sweep the user asked for (<date>)
@@ -39,6 +39,7 @@ CONTEXT
 
 SCOPE
 - Do: <bullets>
+- For repairs: <failing case, required outcome, protected contracts, implementation choices open to change, affected check to rerun within budget>
 - Do not: <non-goals; other owners' areas; performance work; packaging>
 
 FILES
@@ -48,7 +49,7 @@ FILES
 
 ACCEPTANCE
 - <build/parse check, exact command>
-- <the one focused test or capture that shows this change works, exact command; 10 engine runs and 10 minutes of run time at most>
+VERIFY: <focused test or capture for the failing case, exact command and expected result. Recheck after relevant edits within project caps, at most 10 engine runs and 10 minutes of run time>
 - <only when LONG RUNS names them: corpus areas and seeds (fixed + random batch), invalid/fallback counts, hash stability; bots; walks>
 - <visual: sketch + locked criteria at <resolutions> (path), all pass, manual review as a player>
 - <balance: before/after table from recorded data>
@@ -76,7 +77,7 @@ HANDOFF
 - Next owner after you: <role and what it does next | none>.
 - Docs to update: <paths | none>.
 - Vault: <pages for a knowledge-keeper update brief | "none: no decision or system fact introduced">. Report any vault gap as a finding; never file a routine lookup to the vault yourself.
-- Acceptance checks (paste `LEDGER check list <id>` here): the task is done only when each has passed. Run each one and record it with `LEDGER check pass <id> <N> --evidence <path>` or `LEDGER check fail <id> <N> --note "<what you saw>"`.
+- Acceptance checks (paste `LEDGER check list <id>` here): run open and affected checks within VERIFY. Reuse unaffected passes. Record results with `LEDGER check pass <id> <N> --evidence <path>` or `LEDGER check fail <id> <N> --note "<what you saw>"`. Flag stale evidence and leave unmet checks open.
 - Findings: record each gap you did not fix with `LEDGER finding "<what>" --from <your task ID> --row <key> --sev <S0-S3> --evidence <path>`; never label one out of scope or for later.
 - Return a report of 1,500 characters at most: status, files, decisions, numbers, test counts, image paths, finding IDs.
 ```
@@ -84,8 +85,10 @@ HANDOFF
 ## Role-specific additions
 
 - **Art owner:** asset list in queue order, prep packet paths (concepts, sketches, locked criteria,
-  spec, capture cases), export manifests, wiring target; "one in-game capture only; name the
-  integration worker's outstanding sweeps in your handoff".
+  spec, capture cases), export manifests and wiring target. For repairs, name the failing part,
+  view/clip/frame, intended contact or alignment, protected contracts and editable transforms.
+  Assign the model and any required socket, clip and manifest sources together. Include local
+  pose checks in VERIFY, one final in-game capture and the integration owner's remaining sweeps.
 - **Moving model generation/art:** name the draft's next art owner and independent reviewer,
   supply the project's model playbook and the handoff fields from `references/models-3d.md`
   section 5.1 (reference/anatomy, component topology/rig, appearance/contact, exact export/review).

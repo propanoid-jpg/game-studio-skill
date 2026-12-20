@@ -1160,7 +1160,7 @@ def main(argv=None):
             sys.exit(f"ledger: task {a.id} is not blocked. A task is blocked on the user only for what the user alone "
                      f"can give (block {a.id} --for {'|'.join(USER_ONLY)} --note ...). A failed review, a visual "
                      "detail, a design or quality call never goes to the user: requeue it and brief a top-tier "
-                     "designer for a final ruling that names what stands if the next pass fails.")
+                     "designer for a final ruling on the requirement and next corrective approach.")
         set_status(con, a.id, st, f"blocked for {a.why}: {a.note}" if st == "blocked" else a.note, a.owner, a.evidence)
         if st == "done":
             emit(con, "accepted", id=a.id, by=me())
@@ -1268,7 +1268,7 @@ def main(argv=None):
         for tid, times in rewritten(con):
             print(f"not converging: task {tid} is open and its checks were replaced {times} times: the bar keeps "
                   "moving. The next brief on it is a top-tier designer's final ruling that settles its checks and "
-                  "names what stands if the next pass fails; every later one carries it (a ROOT CAUSE: line).")
+                  "keeps unmet requirements open. Every later brief carries it (a ROOT CAUSE: line).")
     con.close()
 
 

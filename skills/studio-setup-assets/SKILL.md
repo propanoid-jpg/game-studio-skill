@@ -19,7 +19,8 @@ the user's approval.
    `<setup_state>`, `<download_budget>`, `<min_free_disk>`, `<comfyui_mcp_server>`,
    `<asset_tools_dir>`, `<workflows_dir>` and the per-pipeline model lists. If
    `<setup_state>` exists, resume at the first phase not marked done with its evidence
-   line; never re-run a completed phase and never trust a done mark without evidence.
+   line. Reuse verified phases. If versions, files or hardware changed, revalidate the affected
+   outputs and dependants. Repair only confirmed gaps under the original permission gates.
 2. Pre-flight (phase 0): record OS, GPU model and total VRAM, driver version, runtime
    versions and free disk in `<setup_state>` (marked in progress, then done with the
    command output). Re-budget the pipeline defaults for `<gpu_vram>` before any

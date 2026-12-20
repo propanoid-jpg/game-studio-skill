@@ -55,6 +55,12 @@ class AdapterTests(unittest.TestCase):
         self.assertIn(".agents/skills/<bare-name>/SKILL.md", message)
         self.assertIn(str(a.ROOT / ".claude-plugin/plugin.json"), message)
         self.assertNotIn("call the\nSkill tool once", message)
+        for name in a.roles():
+            for profile in (a.toml_role(name), a.markdown_role(name)):
+                self.assertIn("rerun the affected focused check", profile, name)
+                self.assertNotIn("never repeat a run that passed", profile, name)
+        args.role = "art-owner"
+        self.assertIn("move, rotate or resize parts", a.brief(args)["message"])
         args.runtime = "Antigravity"
         self.assertIn(".agents/skills/<bare-name>/SKILL.md", a.brief(args)["message"])
 
@@ -96,6 +102,12 @@ class AdapterTests(unittest.TestCase):
         pointer = (self.project / ".agents/skills/godot-ui/SKILL.md").read_text(encoding="utf-8")
         self.assertIn(str(a.ROOT / "vendor/godot-prompter/skills/godot-ui/SKILL.md"), pointer)
         self.assertNotIn("codex.md", pointer)
+        for folder in folders:
+            if folder.parent != a.ROOT / "skills":
+                wrapper = a.read(self.project / ".agents/skills" / folder.name / "SKILL.md")
+                hint = json.loads(wrapper.split("description: ", 1)[1].splitlines()[0])
+                self.assertTrue(0 < len(hint) <= 160, folder.name)
+                self.assertIn(str(folder / "SKILL.md"), wrapper)
 
     def test_antigravity_install_shares_a_project_with_codex(self):
         (self.project / "AGENTS.md").write_text("User's durable instructions.\n", encoding="utf-8")
@@ -168,6 +180,12 @@ class AdapterTests(unittest.TestCase):
         self.assertIn("run cap 2", result["message"])
         self.assertIn("Named inventory test", result["message"])
         self.assertIn(a.read(a.ROOT / "skills/game-studio/references/worker-rules.md"), result["message"])
+        path.write_text("## Resource caps\n2 slots\n## Worker hard limits (all)\nNo releases\n"
+                        "### Nested\nKeep saves\n## Current goal\nOther work", encoding="utf-8")
+        message = a.brief(args)["message"]
+        for rule in ("2 slots", "No releases", "Keep saves", str(path)):
+            self.assertIn(rule, message)
+        self.assertNotIn("Other work", message)
         task.write_text("GOAL <unfinished>", encoding="utf-8")
         with self.assertRaises(ValueError):
             a.brief(args)
@@ -346,7 +364,7 @@ class AdapterTests(unittest.TestCase):
     def test_release_versions_match(self):
         plugin = json.loads(a.read(a.ROOT / ".claude-plugin/plugin.json"))
         market = json.loads(a.read(a.ROOT / ".claude-plugin/marketplace.json"))
-        self.assertEqual(plugin["version"], "1.26.0")
+        self.assertEqual(plugin["version"], "1.27.0")
         self.assertEqual(market["plugins"][0]["version"], plugin["version"])
 
 

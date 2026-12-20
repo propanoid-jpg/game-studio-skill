@@ -15,6 +15,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 import tomllib
 
@@ -68,9 +69,10 @@ def instructions(name, runtime="Codex"):
     skill = ROOT / "skills" / "game-studio"
     prefix = (
         runtime.upper() + " RUNTIME: You are a fresh " + name + " worker, never the coordinator.\n"
-        "Read " + str(skill / "SKILL.md") + " and " + str(skill / "references/worker-rules.md") + ".\n"
-        "Read .codex/game-studio/project.md first, falling back to .claude/game-studio/project.md "
-        "or .claude/skills/game-studio/project.md. The launch brief defines owned files, acceptance, "
+        "Studio directory: " + str(skill) + ". Use the supplied worker rules and project limits. "
+        "If absent, read references/worker-rules.md there and the Worker hard limits section of "
+        ".codex/game-studio/project.md, .claude/game-studio/project.md or .claude/skills/game-studio/project.md "
+        "(first existing). Look up other sections only as needed. The launch brief defines owned files, acceptance, "
         "resource limits and evidence location. Higher-priority runtime and user instructions win.\n"
         "Claude tool names/frontmatter below are role guidance, not " + runtime + " tool grants. "
         "Use only available authorized tools. Never spawn sub-workers. "
@@ -207,6 +209,13 @@ def skill_folders():
                 yield folder
 
 
+def compact_description(match):
+    """Short discovery hint for native pointers. The linked skill retains the full text."""
+    description = match[1].removeprefix(">\n").strip().strip('"')
+    hint = textwrap.shorten(description, width=160, placeholder="...")
+    return "description: " + json.dumps(hint, ensure_ascii=False)
+
+
 def install(project, runtime="codex"):
     project = Path(project).resolve()
     if not project.is_dir():
@@ -223,6 +232,8 @@ def install(project, runtime="codex"):
         source = read(folder / "SKILL.md")
         frontmatter = source.split("---", 2)[1].strip()
         own = folder.parent == ROOT / "skills"  # bundled domain skills carry no studio runtime rules
+        if not own:
+            frontmatter = re.sub(r"(?m)^description: *(.*(?:\n[ \t]+.+)*)", compact_description, frontmatter)
         changes[project / ".agents/skills" / folder.name / "SKILL.md"] = (
             "---\n" + frontmatter + "\n---\n\n" + MARK + "\n\n"
             "Read and follow the canonical skill at " + str(folder / "SKILL.md") + ".\n" +
@@ -282,11 +293,17 @@ def brief(args):
     if not config:
         raise ValueError("Missing studio project.md; install and configure first")
     rules = read(ROOT / "skills/game-studio/references/worker-rules.md")
+    settings = read(config)
+    # Standard projects mark the sections for workers. Keep custom layouts intact.
+    sections = re.split(r"(?m)(?=^## )", settings)
+    if any(s.startswith("## Worker hard limits") and s.partition("\n")[2].strip() for s in sections):
+        settings = "".join(s for s in sections if s.startswith((
+            "## Worker hard limits", "## Resource caps", "## Exclusive tool slots", "## Opt-in policies")))
     model = getattr(args, "model", None) or MODELS[args.tier]
     return {"task_name": args.task_name, "fork_turns": "none", "model": model,
             "message": instructions(args.role, getattr(args, "runtime", "Codex")) + "\n\nWORKSPACE: " + str(project) +
             "\nCHUNK MODEL: " + model + "\n\nCANONICAL WORKER RULES\n" + rules +
-            "\n\nPROJECT SETTINGS AND HARD LIMITS\n" + read(config) + "\n\nTASK BRIEF\n" + task}
+            "\n\nPROJECT SETTINGS AND HARD LIMITS (" + str(config) + ")\n" + settings + "\n\nTASK BRIEF\n" + task}
 
 
 def review(args):

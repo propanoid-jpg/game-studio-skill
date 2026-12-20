@@ -62,6 +62,13 @@ obsolete compatibility paths in the system you change (not unrelated ones).
 
 ## 4. Art workflow
 
+For new and resumed repairs, the coordinator checks old instructions such as “keep the
+fitted weapon” against the approved reference. State which design features and gameplay
+interfaces must stay fixed. Leave placement, orientation, scale and pose keys editable
+unless a specific contract requires them. Lease the affected sources together before launch.
+If a bound conflicts with the reference, establish what it protects and route any justified
+metadata correction to its owner with evidence. Never widen a check just to pass.
+
 1. **Prep worker:** current capture, concepts, sketches, locked criteria, spec (bounds, pivot,
    clips, budgets, gameplay contract), capture cases.
 2. **Art owner (live tool session):** check connection, inspect scene, build in the project's style;

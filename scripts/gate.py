@@ -67,7 +67,7 @@ def skills_line(event, role, prompt):
     if not line:
         say(event, f"game-studio: launch refused. The brief for {role} has no SKILLS line. Add SKILLS: with the "
             "one or two domain skills that match this chunk, by exact name (game-studio:<name>), picked from "
-            f"{catalogue}; or SKILLS: none (reason) when none fits.", True)
+            f"{catalogue}; or SKILLS: none (reason) when local guidance suffices.", True)
     head = [text for text in prompt.splitlines() if text.strip()][:8]
     if not any(re.match(r"\s*SKILLS:", text) for text in head):
         say(event, f"game-studio: launch refused. Move the SKILLS line of the brief for {role} into its first "
@@ -244,8 +244,8 @@ def many_runs(event, d, agent):
     runs = sum(e["kind"] == "engine_start" for e in mine)
     if runs and runs % 10 == 0 and all(str(e.get("long_runs") or "none").lower().startswith("none") for e in mine):
         say(event, f"game-studio: {runs} engine runs on this task. A task's checks are a build/parse check and one focused "
-                   "test or capture, 10 engine runs and 10 minutes of run time at most; a run that passed is not repeated and a run broken from "
-                   "outside your files is run once more, no more. Runs that are the task's product (captures, a batch) go on. "
+                   "test or capture, 10 engine runs and 10 minutes of run time at most. Reuse unaffected passes. "
+                   "Identify any changed inputs needing a fresh check. Runs that are the task's product (captures, a batch) go on. "
                    "Checks stop here: write in the handoff what is proven and what is not.", False)
 
 
@@ -323,7 +323,7 @@ def launch(event, data, root):
     if moved and not re.search(r"^\s*ROOT CAUSE:\s*\S", prompt, re.M):
         say(event, f"game-studio: launch refused. Task {moved[0][0]} is open and its checks were replaced {moved[0][1]} "
             "times: the bar keeps moving. The next brief on it is a top-tier designer's final ruling that settles its "
-            "checks and names what stands if the next pass fails (line ROOT CAUSE: to be ruled by this worker), and "
+            "checks and keeps unmet requirements open (line ROOT CAUSE: to be ruled by this worker), and "
             "every later brief carries it (ROOT CAUSE: <the ruling>, <its handoff>).", True)
     if row[0] == "queued" and row[1]:
         say(event, f"game-studio: launch refused. Ledger task {tid} waits for task(s) {row[1]}. Launch those "

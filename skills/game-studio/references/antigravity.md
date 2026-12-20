@@ -167,9 +167,7 @@ the ids, Claude models among them; checked with `claude-sonnet-5-5-medium`). Rol
   session told only "Continue the studio work" ran the resume steps, launched `game-studio-feature-dev`
   on the open ledger task, reviewed its handoff and check log, and closed the task with `ledger.py done`.
   Not checked: several workers at once, leases, and a project with MCP tools.
-- All 150 skill descriptions count toward Antigravity's shared 20,000-token customization budget, and
-  they no longer all fit. Checked on agy 1.5.30: with the 129 skills before the TRIZ set every studio
-  skill kept its description; with 150, agy lists about two dozen (most of the TRIZ set) by name only,
-  as "excluded due to context budget limits". Such a skill still loads by name: the coordinator picks
-  from `skill-catalogue.md`, not from the listing. If rules get demoted to pointers, delete unused
-  `.agents/skills/<name>` folders.
+- Antigravity shares a 20,000-token customization budget across descriptions and rules.
+  On agy 1.5.30 the original 150 descriptions left about two dozen skills listed by name only.
+  The adapter now shortens domain discovery hints to 160 characters and links the full sources.
+  Use `skill-catalogue.md` for selection even if other customizations crowd out a description.

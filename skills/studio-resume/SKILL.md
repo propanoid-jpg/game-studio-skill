@@ -27,6 +27,8 @@ Coordinator only. Follows section 12 of the `game-studio` skill
    Route any break, however small, to a fresh fix worker first. Check machine load and the engine-run cap.
 3. For each paused stream, read its checkpoint handoff and write a fresh brief with
    `/game-studio:studio-brief` (template `${CLAUDE_PLUGIN_ROOT}/skills/game-studio/templates/worker-brief.md`).
+   Reconcile the checkpoint with current requirements, ownership and evidence. Carry forward
+   protected decisions and verified work. Drop obsolete workarounds and refresh affected checks.
    Add the resume line: "Your predecessor was stopped mid-task; edits may be partial. Checkpoint:
    <path>. Verify the tree builds and your files are consistent before continuing."
 4. Run the ledger `hold --off` (the pause set the hold). Launch each as a FRESH worker of its role agent (`game-studio:<role>`), refilling exclusive-tool

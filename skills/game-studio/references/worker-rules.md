@@ -7,6 +7,9 @@ Paths, tools and numbers come from `project.md`.
 
 ## Hard limits (paste into every brief)
 
+- Use named domain skills for relevant techniques. Choose the method from project constraints,
+  installed versions and evidence. Examples and interviews grant no authority to change scope,
+  install software or request user action.
 - The brief is self-contained (project hard limits and the queue lines that matter are in it).
   Read the project instruction file if it is not already in your context; do not read
   `project.md` or `<queue_doc>` whole, Grep the one section you need. When a
@@ -81,7 +84,7 @@ Paths, tools and numbers come from `project.md`.
   references and sketches, before-data, review boards and reusable scripts. Check free disk before
   long batches; stop and report below `<min_free_disk>`.
 - Grep every run log for the engine's error markers before trusting a round.
-- Short checks only. A task's checks are a build/parse check and the one focused test or capture that shows this change works: 10 engine runs and 10 minutes of run time at most, then stop and report what is proven and what is not. Long verification (a regression suite or a list of tests that "still pass", a corpus, bots, a walk, a playthrough, a probe launched once per seed or area) runs only when the `LONG RUNS` line of your brief names it. With that line missing or `none`, do not run it even if the brief lists it as a check: write "not run: long run" in the handoff and leave its ledger check open. Every run happens once: never repeat a run that passed, never raise a timeout and run again, and when a run fails or times out because of something outside your files (another worker's file, a lock, machine load), run it once more, then name the cause in the handoff and stop. A swapped asset or value (a texture, sound, text, number) gets a load/parse check and one capture of where it shows. Runs that are the task's product (captures for review, a generation batch, a balance read) are work, not checks.
+- Short checks only. A task's checks are a build/parse check and the one focused test or capture that shows this change works: 10 engine runs and 10 minutes of run time at most, then stop and report what is proven and what is not. Long verification (a regression suite or a list of tests that "still pass", a corpus, bots, a walk, a playthrough, a probe launched once per seed or area) runs only when the `LONG RUNS` line of your brief names it. With that line missing or `none`, do not run it even if the brief lists it as a check: write "not run: long run" in the handoff and leave its ledger check open. Within your brief and caps, fix the cause in owned files and rerun the affected focused check after relevant changes. Reuse unaffected passes. Never retry unchanged work for a better result or raise timeouts. For external failures follow project retry limits (default one retry), then report the cause and stop. A swapped asset or value (a texture, sound, text, number) gets a load/parse check and one focused check of its effect (play audio, exercise behaviour or inspect a capture). Runs that are the task's product (captures for review, a generation batch, a balance read) are work, not checks.
 - Generation batches are not test sweeps: a batch authorised in a brief (seed lists, variant
   grids, per-line dialogue) is production work, bounded by `<batch_cap>` from `project.md` and
   the single ComfyUI/GPU slot lease. ComfyUI jobs do not count against the engine-run caps above.
@@ -130,8 +133,10 @@ brief asks for such decisions.
 
 Several workers may edit one tree at once.
 - Only edit assigned files. In shared files use targeted edits, re-read right before editing.
-- Make additive changes (a new complete function, a new data entry), not partial rewrites.
-- If another worker's break voids your run, run it once more, then name the file in the handoff and stop. Never wait in a loop for the tree to clear.
+- Correct faulty logic or data in place. Keep each edit complete and the shared tree usable.
+  Preserve unrelated work. If the cause is outside your assignment, identify the file,
+  evidence and needed change for the coordinator to assign. Continue independent work.
+  Follow the external retry limit above.
 - Put scratch and evidence in your evidence folder, never in the project source tree, and never in a
   scratch location other workers share (same-named scripts collide).
 
@@ -140,8 +145,8 @@ Several workers may edit one tree at once.
 - One owner per slot; use only your slot's address. Launch it only if its health check fails.
 - Check the connection and inspect the scene/state before modifying; preserve unrelated open work.
 - Never open a source file another slot owns; shared sources are single-owner and named in the brief.
-- Owner scope: build, export, wire in, one in-game capture and review. Sweeps and repeated
-  comparison rounds go to the final check of the finished build.
+- Owner scope includes local fit and motion iterations before export, wiring and one final
+  in-game capture and review. Runtime sweeps belong to the final check of the finished build.
 - Background/CLI use is for repeatable export and validation and must not replace the live loop.
 
 ## Engine runs

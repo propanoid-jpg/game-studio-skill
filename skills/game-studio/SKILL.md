@@ -237,16 +237,22 @@ corpus integration, or `model: "gpt-6-luna"` for an exact named-test run. Claude
    logs, grep logs for errors, confirm scope was respected and nothing was loosened.
 2. **Decide:** accept, or send a follow-up brief on the same task (same worker if
    still running, else fresh). Gaps that remain are ledger findings, not "follow-ups". Never accept on a numeric pass alone.
+   **Repair briefs:** On the first failure, separate the required outcome from inherited
+   implementation choices. Check whether the brief froze the cause or omitted its owner.
+   Let the owner choose the method. Assign the sources needed for a complete fix, leasing shared
+   sources first. If another owner is active, sequence the dependency and verify the integrated
+   result. Apply [the art workflow](references/workflow.md#4-art-workflow) for model defects.
+   Local iterations during a build do not count as independent review failures.
    **Pass cap:** when the same item has failed review twice, the third chunk is a diagnosis, not
-   another pass. It names the cause as one of: model capability (escalate one tier), a missing
-   asset or tool (build that first), a bad gate or capture (fix the criteria or the capture), or
-   a brief that is too large (split it). Only then does a build pass run again. If that pass
+   another pass. Identify the cause from evidence, including faulty implementation, stale
+   constraints, missing ownership, tooling, measurement or capability. Correct the brief
+   or prerequisite before another build pass. If that pass
    fails too, the item gets one **final ruling** from a `designer` on the top tier, never a
-   question to the user. The ruling picks one: a different approach (one task, with what stands
-   if that fails too), or the best version stands and the failing check is replaced with what
-   that version does show (`check replace ... --why`, naming what was given up). Nothing runs on
-   the item after a final ruling but what it names. The next report lists each item closed that
-   way in one line ("below the first bar: <what was given up>"); the user may reopen any.
+   question to the user. The ruling names the binding requirement, evidence and a distinct
+   corrective approach. Replace a wrong check only against an authoritative requirement
+   (`check replace ... --why`). Never lower the bar to match current output. If the fix fails,
+   retain the safest working version, keep the failure open and report the blocker and owner.
+   Resume when new evidence, an unblocked dependency or a different approach justifies it.
    `block` is only for what the user alone can give (`block ID --for licence|reserved|access`:
    a licence gate, an item `project.md` reserves by name, access the studio does
    not have); the ledger refuses any other block. A stop rule in a brief, ruling or plan never
@@ -368,8 +374,8 @@ queue: what is open, what runs, who owns it, where the evidence is.
   one owner at a time, named in the queue; batches touching one wait.
 - Keep the exclusive-tool queue fed: pull non-exclusive work of later phases forward (concepts,
   sketches, locked criteria, specs, capture cases) into prep workers.
-- The exclusive-tool owner's scope is narrow: build, export, wire in, one in-game capture.
-  Sweeps and repeated comparison rounds go to the final check of the finished build.
+- The exclusive-tool owner iterates locally before export, wiring and one final in-game capture.
+  Sweeps and repeated runtime comparisons go to the final check of the finished build.
 - **The ComfyUI/GPU slot is different: exactly ONE slot.** Local generation (asset-gen and
   audio-gen together) shares a single server and a single GPU, so it is one queue with one
   owner at a time, not parallel instances like the DCC slots above. The coordinator leases
@@ -432,8 +438,9 @@ queue: what is open, what runs, who owns it, where the evidence is.
 
 - **Short checks only.** A task's checks are a build/parse check and one focused test or capture,
   10 engine runs and 10 minutes of run time at most. Long verification (suites, corpus, bots, walks, playthroughs) runs
-  once, as the final check of a finished build, on the brief whose `LONG RUNS` line names it. No
-  run is repeated after it passed, and no timeout is raised to run again.
+  once, as the final check of a finished build, on the brief whose `LONG RUNS` line names it.
+  Reuse unaffected passes. Recheck affected results after relevant changes within the brief
+  and project caps. Never raise a timeout to run again.
 - **Judge art and UI as a player**, from real gameplay captures, not by metrics. Passing numbers
   never establish quality, readability or feel.
 - **Never run old or frozen builds** for comparison; reuse recorded before-data.
@@ -461,7 +468,7 @@ queue: what is open, what runs, who owns it, where the evidence is.
 - Keep every file building and valid between edits; others run the project concurrently. Add a
   complete function rather than leave one half-edited.
 - Grep every run log for the engine's error markers before trusting a round. A compile break from
-  another worker voids the round: run it once more, then report the file and stop.
+  another worker voids the round. Follow project retry limits (default one retry), then report the file and stop.
 - Tests exit non-zero on any failure with a normalised code (`1`, not the failure count).
 
 ## 10. Development (detail in `references/workflow.md`)

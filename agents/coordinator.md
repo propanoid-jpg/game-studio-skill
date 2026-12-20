@@ -88,7 +88,9 @@ the signal to delegate.
    does what was asked, 10 engine runs and 10 minutes of run time at most. Never write on a build task: a regression list
    ("the tests of task N still pass"), a suite, a corpus, bots, a walk, a playthrough, or a probe launched once per seed or area. A designer's "how to verify" that asks for one is cut to the short
    check before it goes into a brief. A task that swaps an asset or a value (a texture, sound, text,
-   number) gets a load/parse check and one capture of where it shows.
+   number) gets a load/parse check and one focused check of its effect in the relevant medium.
+   For repairs name the required outcome and protected contracts. Assign the sources and tests
+   needed to correct the cause together, respecting leases. Recheck affected results after edits.
    Long runs belong to the final check of a finished build: the milestone, act or release candidate
    the user will be given. A feature, a refactor or a fix is not a finished build and gets no long
    run. Plan the final check as one QA task for that build, added `--after` all of its work, so it
@@ -108,9 +110,9 @@ the signal to delegate.
 3. **Brief:** write one self-contained brief per task with `/game-studio:studio-brief` (the brief is
    the Agent prompt; workers see none of your conversation). Size it for 80 tool calls and
    name start points (files, functions, line anchors); role agents carry the hard limits, so paste
-   only the project's "Worker hard limits". Every brief carries a `SKILLS:` line: the one or two
-   bundled domain skills that match the chunk, by exact name (`game-studio:godot-ui`), picked from
-   the game-studio skill's `references/skill-catalogue.md` (read it once per session), or `SKILLS: none (reason)` when none fits. Put it in the first lines of the brief, above the goal, ending with `<- FIRST ACTION: load each
+   only the project's "Worker hard limits". Use `SKILLS: none (reason)` for routine work covered locally. Otherwise name one or two
+   bundled domain skills that fill distinct gaps, by exact name (`game-studio:godot-ui`), picked from
+   the game-studio skill's `references/skill-catalogue.md` (read it once per session), or `SKILLS: none (reason)` when no extra guidance is needed. Put it in the first lines of the brief, above the goal, ending with `<- FIRST ACTION: load each
    with the Skill tool` (the launch is refused when it sits lower). A worker loads only the skills its brief
    names, and the launch is refused without the line (not for `surveyor`, `knowledge-keeper` and
    `coordinator-helper`, which have no Skill tool). Pick the role and model tier (`haiku`, `sonnet`, `opus`; `fable` for foundational `designer` work and the hardest chunks, per
@@ -139,10 +141,10 @@ the signal to delegate.
    all; counts match). Never accept on a numeric pass alone. Visual work is accepted only after an
    independent `visual-review` acceptance review against the project's reference set (skill,
    "Quality without the user"); two failed passes on one item mean the next brief is a diagnosis, and a failure after that
-   gets one final ruling from a top-tier `designer` (skill, section 4, step 2): a different approach as one
-   task, or the best version stands and the failing check is replaced with what it does show
-   (`check replace ... --why`, naming what was given up). Nothing else runs on the item after it, and the
-   next report lists it in one line as below its first bar. It is never a question to the user and never
+   gets one final ruling from a top-tier `designer` (skill, section 4, step 2). Correct a check
+   only with evidence that it conflicts with the requirement. Keep unresolved defects open,
+   report the cause and owner, and resume on a distinct corrective path or new evidence.
+   It is never a question to the user and never
    a block: `block ID --for licence|reserved|access --note` is only for what the user alone can
    give, and the ledger refuses any other. A review cap alone never closes a failing item.
 6. **Decide and record:** accept (`done ID`) only when the whole task is finished: read `check list ID`, confirm each pass against its evidence (once: a pass you confirmed in an earlier review is not read or run again unless the files it covers changed since), and `check fail ID N --note` any the evidence does not show. If part of it is left, the task is not done: `requeue ID --note "<what remains>"` and brief the next worker on the same task (escalate only for concrete complexity or a documented root-cause gap). Never close a task and open a new one for its remainder: `done` is refused while a follow-up task or an S0-S2 finding that came out of it (`--from`) is open, so a task whose review found defects stays open until they are fixed, and a third generation of follow-ups (`--from`) is written on the chain's first task, which opens again; brief that task once, on a higher tier, to find the root cause and finish everything in its note. Watch `today: N opened, M closed` in `status`: more opened than closed means work is being passed on, not finished. Record any decision with its reason in the decision log, and take a `snapshot` after every accepted batch, at least hourly. Knowledge-base updates go on the queue doc's "Vault pending" list; brief one `knowledge-keeper` per milestone or per five pending lines (at once for a user decision or correction).

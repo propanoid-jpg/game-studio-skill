@@ -109,8 +109,8 @@ no blanket pre-authorisation to install or download.
 - Maintain a setup state file in the project (`<setup_state>`, one per pipeline area
   if the project prefers). Before each phase mark it in progress; after verified
   completion mark it done **with evidence** (command output, file names and sizes,
-  server URL, VRAM numbers). Resume from the first unfinished phase; never re-run a
-  completed phase and never trust a done mark without its evidence line.
+  server URL, VRAM numbers). Reuse completed phases with current evidence. Revalidate
+  changed dependencies and resume at the first missing or invalid phase under the same gates.
 - Phase order, each gated by its verification: environment detection (OS, GPU and
   VRAM, runtime versions, free disk) → backend install → server start and verify
   (root/system endpoint answers, reported device matches `<gpu>`) → custom node packs

@@ -154,8 +154,11 @@ while the moving asset remains unaccepted. Include the following in the art owne
   aligned silhouettes and neutral surfaces before textured views. Bone height,
   a mesh label's bounds or headgear cannot establish anatomical proportions.
   Separate rigid pieces, skin, cloth and facial surfaces by their required motion.
-- Name the existing skeleton/rest/sockets/clips to preserve, or an
-  explicitly authorized new rig. Choose protected/local reduction, deliberately
+- Identify protected rig interfaces, rest binds, socket conventions and clip contracts,
+  or an explicitly authorized new rig. For repairs distinguish a bad fit across poses
+  (check local axes, pivot and attachment) from a fault in particular frames (check
+  parent motion, weights and keys). Verify the actual contact surfaces through motion.
+  Choose protected/local reduction, deliberately
   placed edges or an allowed template/correspondence route per component. An
   automatic remesh can supply a base that still requires motion review. Template
   fitting must preserve required vertex order/morph correspondence, handle disconnected parts

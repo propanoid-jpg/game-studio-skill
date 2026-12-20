@@ -7,7 +7,7 @@ caps in `worker-rules.md`. Commands come from `project.md`.
 long runs and run once, as the final check of a finished build (the milestone, act or release
 candidate the user will be given): one QA task that waits (`--after`) for all of its work, on the
 brief whose `LONG RUNS` line names them. A feature, a refactor or a fix gets no long run. A run
-that passed is not repeated.
+that passed remains valid until inputs affecting its result change.
 
 ## Determinism rules (all tests)
 
@@ -24,7 +24,8 @@ that passed is not repeated.
 - Run a build/parse check and the one focused test or capture that shows the change works. A suite
   is split by argument down to the part the change touches.
 - Size the check to the change. A swapped asset or value (a texture, sound, text, number) gets a
-  load/parse check and one capture of where it shows: never a playthrough, a walk or a behaviour
+  load/parse check and one focused check of its effect (listen, exercise the rule or inspect a
+  capture). Recheck it after a relevant change within budget. Never add a playthrough, walk or behaviour
   suite ("the entrance still works"). Those run on the final check of the finished build.
 - Output: command lines, pass/fail counts and the results file path in the handoff.
 

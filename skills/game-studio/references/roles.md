@@ -81,13 +81,14 @@ for any sweep, art or balance follow-up.
 
 **Responsibilities:** models, rigs and animates in the live art tool session on its slot, following
 the project's art style; exports through the project's pipeline; wires the asset into the game; does
-**one in-game capture and review**. Checks the connection and inspects the scene before
+**one final in-game capture and review**. Checks the connection and inspects the scene before
 modifying it, preserves unrelated open work, and checks proportions against the reference early.
 
 **Allowed:** its slot only; background/CLI export of existing sources; edits to its source files,
 its exports and the wiring files named in the brief.
 
-**Not allowed:** sweeps, campaigns, repeated comparison rounds, balance tuning (integration worker).
+Iterate on fit and motion in the art tool before export. Sweeps, campaigns, repeated runtime
+comparisons and balance tuning are outside the art owner's role.
 
 **Hands off when:** its batch is exported, wired in and captured; the coordinator gives the slot to
 the next item and launches the integration worker.

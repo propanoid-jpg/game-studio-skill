@@ -375,6 +375,13 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.27.0** (repair authority and targeted skill selection)
+  - Separate required results from inherited implementation choices. Assign dependent sources
+    together, iterate locally, recheck changed inputs and keep unmet requirements open.
+  - Use `SKILLS: none (local example covers the fix)` for routine work. Choose references for
+    specific gaps using the [review of all 150 skills](skills/game-studio/references/skill-audit.md).
+  - Native briefs include worker limits, caps, tool slots and policy sections for standard
+    projects. Include task-specific decisions in the filled brief. Reinstall generated roles.
 - **1.26.0** (coordinator tools and desktop dashboard)
   - Use `ledger.py show ID` before accepting work. Check `codex_adapter.py lease audit --project .` before resuming.
   - Open Weekly in the dashboard or run `dashboard.py weekly` for targets, runtime coverage and role outcomes.
