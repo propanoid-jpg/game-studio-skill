@@ -96,6 +96,20 @@ class GateTests(unittest.TestCase):
         self.ledger("check", "pass", "1", "1", "--evidence", "strike.png")
         self.assertEqual(self.launch("art-owner", brief), {})
 
+    def test_queued_launch_obeys_personal_cap(self):
+        studio = Path(self.project, ".claude", "game-studio")
+        (studio / "project.md").write_text("Workers (<max_workers>): 3 with `max_workers_per_coordinator` 1")
+        self.ledger("row", "add", "1", "Row")
+        for name in ("first", "second"):
+            self.ledger("add", name, "--row", "1", "--check", "the noon capture shows no UV seams on either arm")
+        brief = "LEDGER: python ledger.py; your task 2 on scope row 1\nEvidence folder: ev/a/b/"
+        self.ledger("start", "1", "--owner", "art-owner")
+        self.assertIn("Worker cap reached", self.launch("art-owner", brief)["permissionDecisionReason"])
+        import sqlite3
+        with sqlite3.connect(studio / "ledger.db") as db:
+            db.execute("UPDATE tasks SET agent='antigravity' WHERE id=1")
+        self.assertEqual(self.launch("art-owner", brief), {})
+
     def test_retry_is_scoped_to_defect_and_requires_evidence(self):
         self.ledger("row", "add", "1", "Row")
         self.ledger("add", "build", "--row", "1", "--check", "the noon capture shows no UV seams on either arm")

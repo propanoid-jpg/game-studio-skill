@@ -745,10 +745,11 @@ def running_count(con, who=None):
 def capacity(con, d, rows):
     import codex_adapter
     project = d.parent.parent
-    cap = codex_adapter.caps(project)["max_workers"]
+    limits = codex_adapter.caps(project)
+    cap = limits["max_workers"]
     n = tally(con)
     running = running_count(con)
-    free = max(0, cap - running) if cap else None
+    free = codex_adapter.worker_slots(limits, running, n["running"]) if cap else None
     hold = (d / HOLD).exists()
     emit(d, "capacity", by=me(), running=running, cap=cap, ready=len(rows), hold=hold)
     print(f"Workers {running}/{cap or '?'} ({me() or 'all agents'}, {n['running']} running globally) | Ready {len(rows)} | "

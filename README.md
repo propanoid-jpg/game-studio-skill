@@ -375,6 +375,9 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.30.1** (combined worker budgets)
+  - To cap the studio as well, set <max_workers> to the shared total and add `max_workers_per_coordinator` 4
+    to the project limits. The smaller available budget governs launches.
 - **1.30.0** (shared ledger and art retries)
   - Count worker slots per coordinator. Engine limits and exclusive leases remain shared.
   - Track repeated defects with `check fail ID N --defect stable-id --note TEXT`. Require

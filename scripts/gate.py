@@ -144,13 +144,12 @@ def free_slots(data, root):
     if (data.get("stop_hook_active") or (d / ledger.HOLD).exists()
             or os.environ.get("CLAUDE_PLUGIN_OPTION_ENFORCE_LEDGER", "block").lower() == "warn"):
         return
-    cap = None
-    for name in (d / "project.md", root / ".claude" / "skills" / "game-studio" / "project.md"):
-        try:  # "(`<max_workers>`, user 2026-11-20): at most 16 at once"; the unfilled template has no number here
-            cap = re.search(r"<max_workers>`?[^)\n]*\)\s*:?\s*(?:at most\s+)?(\d+)", name.read_text(encoding="utf-8"))
-        except OSError:
-            continue
-        break
+    import codex_adapter
+    try:
+        limits = codex_adapter.caps(root)
+    except OSError:
+        return
+    cap = limits["max_workers"]
     if not cap:
         return
     session = str(data.get("session_id") or "")
@@ -163,12 +162,12 @@ def free_slots(data, root):
     if not con:
         return
     # Running tasks stand for running workers: a stale one only makes the check quieter.
-    free = int(cap.group(1)) - ledger.running_count(con, "claude")
+    free = codex_adapter.worker_slots(limits, ledger.running_count(con, "claude"), ledger.running_count(con, ""))
     if free <= 0:
         return
     rows = ledger.launchable(con, free)  # real work sorts first, and a nice-to-have launch is refused beside it
     ids = [str(r[0]) for r in [r for r in rows if "nice-to-have" not in r[3]] or rows]
-    head = f"game-studio: {free} of {cap.group(1)} worker slots are free (cap minus Claude running tasks; never pass the cap)"
+    head = f"game-studio: {free} of {cap} worker slots are free (within Claude and studio limits)"
     if ids:
         print(json.dumps({"decision": "block", "reason":
               f"{head} and {len(ids)} task(s) can launch now: {', '.join(ids)} (next {free}). Launch them in this "
@@ -294,6 +293,11 @@ def launch(event, data, root):
     if row[0] in ("done", "deferred", "blocked"):
         say(event, f"game-studio: launch refused. Ledger task {tid} is {row[0]}. New work on it is a new "
             "finding on its scope row; a blocked task is requeued first.", True)
+    if row[0] == "queued":
+        import codex_adapter
+        warning = codex_adapter.launch_capacity_warning(root, con, "claude")
+        if warning:
+            say(event, "game-studio: launch refused. " + warning, True)
     if not ledger.checks_left(con, tid)[0]:
         say(event, f"game-studio: launch refused. Ledger task {tid} has no acceptance check. Write what must be shown "
             f"for it to be done before work starts (check add {tid} \"<command to run or result to see>\"), and paste "

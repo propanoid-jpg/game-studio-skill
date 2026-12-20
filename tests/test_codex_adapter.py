@@ -246,6 +246,17 @@ class AdapterTests(unittest.TestCase):
         args.min_free_gib = 10**9
         self.assertFalse(a.preflight(args)["ok"])
 
+    def test_shared_studio_and_coordinator_caps(self):
+        config = self.project / ".claude/game-studio/project.md"
+        config.parent.mkdir(parents=True, exist_ok=True)
+        for setting in ("each coordinator keeps its own budget of 4 workers", "`max_workers_per_coordinator` 4"):
+            config.write_text("Workers (<max_workers>): at most 12 at once, " + setting)
+            cap = a.caps(self.project)
+            self.assertEqual(a.worker_slots(cap, 0, 8), 4)
+            self.assertEqual(a.worker_slots(cap, 4, 8), 0)
+            self.assertEqual(a.worker_slots(cap, 1, 11), 1)
+            self.assertEqual(a.worker_slots(cap, 2, 12), 0)
+
     def test_caps_come_from_the_project_file_and_the_hook_denies_at_the_cap(self):
         a.install(self.project, "antigravity")
         hooks = json.loads((self.project / ".agents/hooks.json").read_text(encoding="utf-8"))
@@ -423,7 +434,7 @@ class AdapterTests(unittest.TestCase):
     def test_release_versions_match(self):
         plugin = json.loads(a.read(a.ROOT / ".claude-plugin/plugin.json"))
         market = json.loads(a.read(a.ROOT / ".claude-plugin/marketplace.json"))
-        self.assertEqual(plugin["version"], "1.30.0")
+        self.assertEqual(plugin["version"], "1.30.1")
         self.assertEqual(market["plugins"][0]["version"], plugin["version"])
 
 

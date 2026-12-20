@@ -338,13 +338,13 @@ function operations(S) {
   const owners = [...new Set(S.ledger.running.map(t=>t.agent).filter(Boolean))];
   const slots = owners.map(agent => {
     const used = S.ledger.running.filter(t=>!t.agent || t.agent===agent).length;
-    return agent + " " + Math.max(0,C.cap-used) + " free";
+    return agent + " " + Math.max(0,Math.min(C.cap-used, C.studio ? C.studio-n.running : Infinity)) + " free";
   });
   const leases = C.leases.filter(l=>l.review);
   const quiet = S.workers.filter(w=>["lost","quiet"].includes(w.state));
   return h("div", {cls:"ops"},
     h("strong", {}, C.hold ? "Launches paused" : !C.cap | "Worker cap unknown" : [C.cap + " slots per coordinator", ...slots].join(" | ")),
-    h("span", {}, n.running + " running tasks"),
+    h("span", {}, n.running + (C.studio ? "/" + C.studio : "") + " running tasks"),
     h("span", {}, C.leases.length + " resource leases"),
     leases.length ? h("strong", {cls:"notice"}, leases.length + " to review") : null,
     quiet.length ? h("span", {}, "Check workers ", quiet.map(w=>w.task ? [idEl(w.task), " "] : w.role)) : null,

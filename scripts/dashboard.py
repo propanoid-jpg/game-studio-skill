@@ -669,12 +669,12 @@ def state(d, cache=None, engine=None):
     keep = ("ts", "kind", "id", "item", "sev", "row", "title", "was", "to", "owner", "role", "task", "n", "action",
             "background", "waiting", "model", "by")
     try:
-        cap_workers = codex_adapter.caps(project)["max_workers"]
+        limits = codex_adapter.caps(project)
         locks = codex_adapter.inspect_leases(project, True)["leases"]
     except (OSError, sqlite3.Error, ValueError) as exc:
-        cap_workers, locks = None, [{"error": str(exc), "review": True}]
+        limits, locks = {}, [{"error": str(exc), "review": True}]
     return {
-        "capacity": {"cap": cap_workers, "hold": (d / ledger.HOLD).is_file(), "leases": locks},
+        "capacity": {"cap": limits.get("max_workers"), "studio": limits.get("studio_workers"), "hold": (d / ledger.HOLD).is_file(), "leases": locks},
         "now": now, "project": str(project), "name": project.name, "version": VERSION, "stale": stale,
         "ledger": led, "has_sql": (d / "ledger.sql").is_file(), "saved": mtime(d / "ledger.sql") or None,
         "progress": progress,

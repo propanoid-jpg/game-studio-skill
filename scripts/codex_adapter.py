@@ -373,11 +373,32 @@ def caps(project):
     def find(pattern):
         match = re.search(pattern, text)
         return match.group(1) if match else ""
-    return {"max_workers": int(find(r"<max_workers>`?[^)\n]*\)\s*:?\s*(?:at most\s+)?(\d+)") or 0),  # as gate.py
+    workers = int(find(r"<max_workers>`?[^)\n]*\)\s*:?\s*(?:at most\s+)?(\d+)") or 0)
+    personal = int(find(r"(?:`max_workers_per_coordinator`|each coordinator keeps its own budget of)\s+(\d+)") or 0)
+    return {"max_workers": personal or workers,
+            **({"studio_workers": workers} if personal and workers else {}),
             "max_engine_runs": int(find(r"`max_engine_runs`\s+(\d+)") or 0),
             "engine_process": find(r"`engine_process`\s+`?([\w.-]+)"),
             "engine_launchers": find(r"`engine_launchers`\s+`([^`\n]+)`"),
             "external_review": find(r"`external_review`\s+`([^`\n]+)`")}
+
+
+def worker_slots(cap, running, total):
+    free = cap["max_workers"] - running
+    if cap.get("studio_workers"):
+        free = min(free, cap["studio_workers"] - total)
+    return max(0, free)
+
+
+def launch_capacity_warning(project, con, who):
+    limits = caps(project)
+    if not limits["max_workers"]:
+        return
+    ledger = studio()[0]
+    running, total = ledger.running_count(con, who), ledger.running_count(con, "")
+    if not worker_slots(limits, running, total):
+        return (f"Worker cap reached for {who} ({running}/{limits['max_workers']}, "
+                f"{total} running globally). Wait for a handoff.")
 
 
 def running_workers(project, who="antigravity"):
@@ -451,6 +472,10 @@ def review_warning(project, prompt, task_name="", role=""):
         return
     con = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)
     try:
+        if task_name and con.execute("SELECT 1 FROM tasks WHERE id=? AND status='queued'", (tid,)).fetchone():
+            warning = launch_capacity_warning(project, con, "codex")
+            if warning:
+                return warning
         return ledger.review_warning(con, tid, task, role.removeprefix("game-studio-"))
     finally:
         con.close()
@@ -716,6 +741,9 @@ def hook(args, data=None):
                         "processes you did not start."}
     elif call.get("name") == "invoke_subagent" and agy_arg(params.get("TypeName")).startswith("game-studio-"):
         count = running_workers(project) if cap["max_workers"] else 0
+        total = running_workers(project, "") if cap.get("studio_workers") else count
+        if cap.get("studio_workers") and total >= cap["studio_workers"]:
+            return {"decision": "deny", "reason": f"game-studio: studio cap reached ({total} running). Wait for a handoff."}
         if cap["max_workers"] and count >= cap["max_workers"]:
             return {"decision": "deny", "reason": f"game-studio: {count} workers are running (cap "
                     f"{cap['max_workers']}, Antigravity running tasks). Wait for a handoff. Another session may own "
@@ -757,7 +785,10 @@ def preflight(args):
     problems = []
     if free < args.min_free_gib * 1024**3:
         problems.append("Free disk below minimum")
-    if args.active_workers >= args.max_workers:
+    total = running_workers(project, "") if cap.get("studio_workers") else args.active_workers
+    cap["max_workers"] = min(cap["max_workers"] or args.max_workers, args.max_workers)
+    slots = worker_slots(cap, args.active_workers, total)
+    if not slots:
         problems.append("Worker cap reached")
     count = None
     if args.engine_process and args.max_engine_runs:
@@ -768,7 +799,7 @@ def preflight(args):
                "Worker cap reached": "Review returns and wait for a free worker slot.",
                "Engine process cap reached": "Wait for an engine slot. Never terminate another worker's process."}
     return {"ok": not problems, "actions": [actions[p] for p in problems],
-            "active_workers": args.active_workers, "free_slots": max(0, args.max_workers - args.active_workers),
+            "active_workers": args.active_workers, "free_slots": slots,
             "free_bytes": free, "engine_processes": count, "problems": problems}
 
 
