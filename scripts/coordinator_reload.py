@@ -157,7 +157,7 @@ def main():
         if data.get("hook_event_name") == "PreToolUse":
             params = data.get("tool_input", {})
             warning = adapter.review_warning(project, params.get("message") or params.get("prompt") or "",
-                                             params.get("task_name") or "")
+                                             params.get("task_name") or "", params.get("agent_type") or "")
             if warning:
                 print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
                     "permissionDecision": "deny", "permissionDecisionReason": warning}}))

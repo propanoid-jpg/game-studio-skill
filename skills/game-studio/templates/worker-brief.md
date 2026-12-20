@@ -26,9 +26,13 @@ ROLE: <Feature/system worker | Art owner | Prep worker | Integration/validation 
        Release manager>  (definitions: <skill_dir>/references/roles.md)
 Work autonomously. Do not ask questions, do not talk to the user, do not launch sub-workers.
 
-After two failed reviews of one check include a ROOT CAUSE line here. Give evidence and a
-different approach, explain a new defect, or commission diagnosis only. After a failed
-corrective pass cite the final designer ruling before rebuilding.
+For art batches require a targeted frame and visual verdict before full coverage.
+For retries copy DEFECT: 1 mage-hood (check number and recorded ID). After two failures
+use ROOT CAUSE: to be found by this worker for diagnosis only. For repairs put each
+field on its own line starting in column one. ROOT CAUSE: diagnosis, EVIDENCE: file path,
+CHANGE: different approach. After three failures only a designer may take
+ROOT CAUSE: to be ruled by this worker. The fix needs RULING: file path.
+After a failed ruled fix stop and report. Resuming requires NEW EVIDENCE: fresh file path.
 
 GOAL
 <one sentence: the outcome, not the steps>
@@ -81,7 +85,7 @@ HANDOFF
 - Next owner after you: <role and what it does next | none>.
 - Docs to update: <paths | none>.
 - Vault: <pages for a knowledge-keeper update brief | "none: no decision or system fact introduced">. Report any vault gap as a finding; never file a routine lookup to the vault yourself.
-- Acceptance checks (paste `LEDGER check list <id>` here): run open and affected checks within VERIFY. Reuse unaffected passes. Record results with `LEDGER check pass <id> <N> --evidence <path>` or `LEDGER check fail <id> <N> --note "<what you saw>"`. Flag stale evidence and leave unmet checks open.
+- Acceptance checks (paste `LEDGER check list <id>` here): run open and affected checks within VERIFY. Reuse unaffected passes. Record results with `LEDGER check pass <id> <N> --evidence <path>` or `LEDGER check fail <id> <N> --defect <stable-id> --note "<what you saw>"`. Flag stale evidence and leave unmet checks open.
 - Findings: record each gap you did not fix with `LEDGER finding "<what>" --from <your task ID> --row <key> --sev <S0-S3> --evidence <path>`; never label one out of scope or for later.
 - Return a report of 1,500 characters at most: status, files, decisions, numbers, test counts, image paths, finding IDs.
 ```

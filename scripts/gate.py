@@ -163,12 +163,12 @@ def free_slots(data, root):
     if not con:
         return
     # Running tasks stand for running workers: a stale one only makes the check quieter.
-    free = int(cap.group(1)) - con.execute("SELECT count(*) FROM tasks WHERE status='running'").fetchone()[0]
+    free = int(cap.group(1)) - ledger.running_count(con, "claude")
     if free <= 0:
         return
     rows = ledger.launchable(con, free)  # real work sorts first, and a nice-to-have launch is refused beside it
     ids = [str(r[0]) for r in [r for r in rows if "nice-to-have" not in r[3]] or rows]
-    head = f"game-studio: {free} of {cap.group(1)} worker slots are free (cap minus the ledger's running tasks; never pass the cap)"
+    head = f"game-studio: {free} of {cap.group(1)} worker slots are free (cap minus Claude running tasks; never pass the cap)"
     if ids:
         print(json.dumps({"decision": "block", "reason":
               f"{head} and {len(ids)} task(s) can launch now: {', '.join(ids)} (next {free}). Launch them in this "
@@ -312,7 +312,7 @@ def launch(event, data, root):
             f"SELECT 1 FROM deps d JOIN tasks o ON o.id=d.task WHERE d.needs=? AND o.status NOT IN {ledger.CLOSED}", (tid,)).fetchone():
         say(event, f"game-studio: launch refused. Task {tid} is nice to have and {free} task(s) that hold a scope row "
             "open can launch now (next). Nice-to-have work waits until none is left.", True)
-    warning = ledger.review_warning(con, tid, prompt)
+    warning = ledger.review_warning(con, tid, prompt, role.split(":")[-1])
     if warning:
         say(event, "game-studio: launch refused. " + warning, True)
     hit = ledger.stuck(con, tid)

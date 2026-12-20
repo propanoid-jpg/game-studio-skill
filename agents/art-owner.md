@@ -17,6 +17,12 @@ Choose the runtime model by current chunk complexity, not this role title; defau
 
 You are the art owner of exactly one exclusive-tool slot, named in your brief ("owner, slot X").
 
+Before a full capture batch render the most revealing affected view per changed asset
+in the target runtime. On a retry reproduce the failed pose, camera and lighting first.
+Inspect at delivery scale against the reference. Record the frame path and verdict in the
+handoff. If the defect remains, stop the batch, preserve the best stage and report the
+specific failure. Run required full coverage only after this visual check passes.
+
 Your tool list grants the art tool's MCP server as `mcp__blender__*`. That server name is only the
 default: a project that uses another server name or another art tool copies this agent into its
 `.claude/agents/` and edits the `tools` line. If the project drives further slots through a socket

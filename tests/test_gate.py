@@ -96,6 +96,35 @@ class GateTests(unittest.TestCase):
         self.ledger("check", "pass", "1", "1", "--evidence", "strike.png")
         self.assertEqual(self.launch("art-owner", brief), {})
 
+    def test_retry_is_scoped_to_defect_and_requires_evidence(self):
+        self.ledger("row", "add", "1", "Row")
+        self.ledger("add", "build", "--row", "1", "--check", "the noon capture shows no UV seams on either arm")
+        def fail(key):
+            self.ledger("check", "fail", "1", "1", "--defect", key, "--note", "seam")
+        brief = "LEDGER: python ledger.py; your task 1 on scope row 1\nEvidence folder: ev/a/b/\nDEFECT: 1 left"
+        fail("left")
+        fail("right")
+        self.assertEqual(self.launch("art-owner", brief), {})
+        fail("left")
+        self.assertEqual(self.launch("art-owner", brief.replace("left", "right")), {})
+        fix = brief + "\nROOT CAUSE: bad UV unwrap\nCHANGE: move the island\nEVIDENCE: view.png"
+        self.assertIn("EVIDENCE", self.launch("art-owner", fix)["permissionDecisionReason"])
+        Path(self.project, "view.png").write_bytes(b"frame")
+        self.assertEqual(self.launch("art-owner", fix), {})
+        fail("left")
+        self.assertIn("designer ruling", self.launch("art-owner", fix)["permissionDecisionReason"])
+        Path(self.project, "decision.md").write_text("use a continuous island")
+        fix += "\nRULING: decision.md"
+        self.assertEqual(self.launch("art-owner", fix), {})
+        fail("left")
+        self.assertIn("Stop retries", self.launch("art-owner", fix)["permissionDecisionReason"])
+        fresh = Path(self.project, "new.png")
+        fresh.write_bytes(b"corrected reference")
+        os.utime(fresh, (fresh.stat().st_mtime + 1,) * 2)
+        self.assertEqual(self.launch("art-owner", fix + "\nNEW EVIDENCE: new.png"), {})
+        self.ledger("check", "pass", "1", "1", "--evidence", "view.png")
+        self.assertEqual(self.launch("art-owner", brief), {})
+
     def test_a_pile_of_open_follow_ups_needs_a_root_cause_brief(self):
         brief = "GOAL x\nLEDGER: python ledger.py; your task 1 on scope row 1\nEvidence folder: ev/a/b/"
         self.ledger("row", "add", "1", "Row")

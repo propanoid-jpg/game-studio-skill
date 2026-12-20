@@ -247,8 +247,10 @@ corpus integration, or `model: "gpt-6-luna"` for an exact named-test run. Claude
    another pass. Identify the cause from evidence, including faulty implementation, stale
    constraints, missing ownership, tooling, measurement or capability. Compare the two failing
    views or logs. Route to a specialist or a stronger model when the evidence warrants it.
-   Include a ROOT CAUSE line in the brief with evidence, diagnosis and a different approach
-   (or identify a genuinely new defect on the same check). Correct the brief
+   Record each distinct failure with a stable lowercase --defect ID across passes. One
+   report per defect per review. Scope each retry to one recorded ID using the exact
+   lines in templates/worker-brief.md. Older unlabelled failures count by check.
+   For art, inspect the failed view before any full capture batch. Correct the brief
    or prerequisite before another build pass. If that pass
    fails too, the item gets one **final ruling** from a `designer` on the top tier, never a
    question to the user. The ruling names the binding requirement, evidence and a distinct
@@ -273,7 +275,7 @@ corpus integration, or `model: "gpt-6-luna"` for an exact named-test run. Claude
    launched (after checking there is no unsaved work). Never close what you did not start. Confirm
    the worker pruned its evidence folder to the disk budget.
 6. **Fill every free slot now**, not just one: launch all ledger tasks (`next`) that do not depend on a
-   running worker, up to the caps (not while paused or when the user said to hold launches: run the ledger `hold` then, and `hold --off` after; without it a hook refuses to end a turn with free slots and launchable tasks). Only a task that edits a file a running worker is editing, or needs its result, waits for it: `dep ID --after <running task> --why "<the file or the result>"` (refused without the reason), never a silent skip and never a way to empty `next`; `hold` is for a pause or the user's word only. Refill a freed exclusive-tool slot first. A task waiting for
+   running worker, up to the caps (worker slots per coordinator, engine and resource leases shared) (not while paused or when the user said to hold launches: run the ledger `hold` then, and `hold --off` after; without it a hook refuses to end a turn with free slots and launchable tasks). Only a task that edits a file a running worker is editing, or needs its result, waits for it: `dep ID --after <running task> --why "<the file or the result>"` (refused without the reason), never a silent skip and never a way to empty `next`; `hold` is for a pause or the user's word only. Refill a freed exclusive-tool slot first. A task waiting for
    a busy tool or slot never holds back the other launches.
 
 ### Quality without the user
@@ -322,7 +324,7 @@ queue: what is open, what runs, who owns it, where the evidence is.
 | `finding TITLE --from ID --row KEY --sev S0-S3 --evidence PATH` | a gap or defect; workers run this themselves (same `--pri`, `--after`). `--from` is the task it came out of (or `none`); that task cannot be `done` while the finding is open, unless it is S3. A third generation of follow-ups is not a new item: it is written on the first task of the chain, which opens again |
 | `pri ID 0-3`, `dep ID --after IDS`, `dep ID --drop IDS` | change a priority; add or remove a dependency (loops are refused) |
 | `add ... --check TEXT`, `check add ID TEXT`, `check list ID` | acceptance checks: the command to run or the result to see that proves the task done. A task with none cannot launch |
-| `check pass ID N --evidence PATH`, `check fail ID N --note TEXT` | record a check's result (workers run these); `done` is refused until every check has passed. `check fail` on a done task opens it again: a review's verdict goes on the built task's checks, not into a new finding |
+| `check pass ID N --evidence PATH`, `check fail ID N --defect stable-id --note TEXT` | record a check's result (workers run these); `done` is refused until every check has passed. `check fail` on a done task opens it again: a review's verdict goes on the built task's checks, not into a new finding |
 | `check replace ID N TEXT --why REASON` | the only way to change a check: the old text stays on record |
 | nice to have | set by the ledger, never by a worker: an S2/S3 finding recorded `--from` a review task (run by `visual-review` and created with `add --from X --after X`), or past 10 follow-ups on its first task, is listed last and holds neither its row nor its task. S0/S1 are never nice to have. `status` counts them |
 | `reword ID [--title T] [--evidence PATH] --why W` | coordinator only. Rewrite what an OPEN task asks for, or point it at its direction file, when its text is wrong, stale or too vague to build from; the old text goes to the event log. A closed task is a record and is not reworded |

@@ -347,7 +347,7 @@ def completion_problem(con, tid):
                  f"what must be shown (check add {tid} \"<command or result>\"), then pass it with evidence."))
 
 
-def review_warning(con, tid, brief=""):
+def review_warning(con, tid, brief="", role=""):
     """A repeated failure of one open check warrants triage. Separate checks often share a review."""
     if not tid:
         return
@@ -371,25 +371,56 @@ def review_warning(con, tid, brief=""):
                 if not isinstance(n, int) or n not in active:
                     continue
                 if event.get("action") == "fail":
-                    failures[n] = failures.get(n, 0) + 1
+                    key = (n, event.get("defect") or "")
+                    failures.setdefault(key, []).append(event.get("ts", 0))
                 else:
-                    failures.pop(n, None)
+                    failures = {key: times for key, times in failures.items() if key[0] != n}
     except FileNotFoundError:
         return
-    if not failures or max(failures.values()) < 2:
+    if not failures:
         return
-    check = max(failures, key=failures.get)
-    count = failures[check]
-    cause = re.search(r"^[ \t]*ROOT CAUSE:[ \t]*(\S.*)$", brief, re.M)
-    if cause and len(cause[1].strip()) >= 8 and not cause[1].startswith("<"):
+    target = re.search(r"^DEFECT: *(\d+) +([\w.-]+) *$", brief, re.M)
+    key = (int(target[1]), target[2]) if target else max(failures, key=lambda k: len(failures[k]))
+    if key not in failures:
+        return "DEFECT must match an open failure. Use DEFECT: check-number defect-id from check list."
+    check, defect = key
+    count = len(failures[key])
+    if count < 2:
         return
-    action = ("Diagnose first with a specialist or stronger model if needed. Use ROOT CAUSE: to be found by "
-              "this worker for diagnosis only." if count == 2 else
-              "For the same defect after diagnosis, get a top-tier designer ruling and cite it. "
-              "Use ROOT CAUSE: to be ruled by this worker for that ruling. If the ruled fix failed, stop and report.")
-    return (f"Task {tid} check {check} failed {count} times since its last pass. {action} "
-            "Before another fix include ROOT CAUSE: evidence, cause and changed approach. "
-            "For a different defect under the same check, explain the difference on that line.")
+    prefix = f"Task {tid} check {check} failed {count} times" + (f" for {defect}" if defect else "") + ". "
+    if defect and not target:
+        return prefix + f"Scope this brief to one recorded failure, e.g. DEFECT: {check} {defect}"
+    cause = re.search(r"^ROOT CAUSE:[ \t]*(.+)$", brief, re.M)
+    cause = cause[1].strip() if cause else ""
+    if count == 2 and cause == "to be found by this worker":
+        return
+    # Paths are relative to the game, including when a hook runs from the plugin directory.
+    def evidence(label, since=0):
+        line = re.search(rf"^{label}:[ \t]*(.+)$", brief, re.M)
+        if not line:
+            return False
+        path = Path(line[1].strip().strip('"'))
+        if str(path).startswith(("//", "\\\\")):
+            return False
+        root = db.parents[2]
+        try:
+            path = (root / path).resolve()
+            return path.is_relative_to(root) and path.is_file() and path.stat().st_size > 0 and path.stat().st_mtime >= since
+        except (OSError, ValueError):
+            return False
+
+    if count >= 4 and not evidence("NEW EVIDENCE", failures[key][-1]):
+        return prefix + "Stop retries. Keep the safest version and report. Resume only with NEW EVIDENCE: path created or updated after the failure."
+    if count >= 3 and cause == "to be ruled by this worker" and role == "designer":
+        return
+    if count >= 3 and not evidence("RULING"):
+        return prefix + "Get a final designer ruling (designer only: ROOT CAUSE: to be ruled by this worker). Cite RULING: path on the fix."
+    change = re.search(r"^CHANGE:[ \t]*(.+)$", brief, re.M)
+    if (cause and not cause.startswith(("<", "to be ")) and change and change[1].strip() and not change[1].strip().startswith("<")
+            and change[1].strip().casefold() != cause.casefold() and evidence("EVIDENCE")):
+        return
+    return prefix + ("Diagnosis only: ROOT CAUSE: to be found by this worker. " if count == 2 else "") + (
+        "For a fix supply separate lines ROOT CAUSE: diagnosis, EVIDENCE: file path, CHANGE: different approach.")
 
 
 def detail(con, tid):
@@ -704,15 +735,23 @@ def launchable(con, n, who=None):
     return rank(con, rows)[:n]
 
 
+def running_count(con, who=None):
+    """Named coordinators have separate slots. Legacy unassigned work counts conservatively."""
+    who = me() if who is None else who
+    return con.execute("SELECT count(*) FROM tasks WHERE status='running' AND (?='' OR agent IN ('',?))",
+                       (who, who)).fetchone()[0]
+
+
 def capacity(con, d, rows):
     import codex_adapter
     project = d.parent.parent
     cap = codex_adapter.caps(project)["max_workers"]
     n = tally(con)
-    free = max(0, cap - n["running"]) if cap else None
+    running = running_count(con)
+    free = max(0, cap - running) if cap else None
     hold = (d / HOLD).exists()
-    emit(d, "capacity", by=me(), running=n["running"], cap=cap, ready=len(rows), hold=hold)
-    print(f"Workers {n['running']}/{cap or '?'} (running tasks) | Ready {len(rows)} | "
+    emit(d, "capacity", by=me(), running=running, cap=cap, ready=len(rows), hold=hold)
+    print(f"Workers {running}/{cap or '?'} ({me() or 'all agents'}, {n['running']} running globally) | Ready {len(rows)} | "
           f"Waiting {n['waiting']} | Blocked {n['blocked']} | Free slots {free if cap else '?'}")
     if any((project / ".codex/game-studio/locks").glob("*/")):
         print(f'Check resource conflicts before launch: codex_adapter.py lease list --project "{project}"')
@@ -922,6 +961,7 @@ def main(argv=None):
     s.add_argument("args", nargs="*", help="add: TEXT...; pass, fail: N; replace: N TEXT")
     s.add_argument("--evidence", default="", help="pass: the log, capture or handoff that shows it")
     s.add_argument("--note", default="", help="fail: what was seen")
+    s.add_argument("--defect", help="fail: stable defect ID within this check")
     s.add_argument("--why", default="", help="replace: why the old check was wrong")
 
     for name, hlp in (("start", "mark running"), ("done", "accept: mark done"),
@@ -1118,6 +1158,10 @@ def main(argv=None):
         print(f"task {a.id} " + (f"waits for {waits}" if waits else "waits for nothing open"))
     elif a.cmd == "check":
         need_task(con, a.id)
+        if a.defect is not None:
+            if a.action != "fail" or not re.fullmatch(r"[a-z0-9][a-z0-9_.-]*", a.defect):
+                sys.exit("ledger: --defect requires check fail and a lowercase ID (e.g. mage-hood).")
+            a.note = f"[{a.defect}] {a.note}"
         if a.action == "list":
             show(con.execute("SELECT n, state, text, evidence, note FROM checks WHERE task=? ORDER BY n", (a.id,)).fetchall())
         elif a.action == "add":
@@ -1155,7 +1199,7 @@ def main(argv=None):
                 write(con, "UPDATE checks SET state='replaced', note=?, updated=? WHERE task=? AND n=?",
                       (a.why, now(), a.id, n))
                 add_checks(con, a.id, a.args[1:])
-            emit(con, "check", id=a.id, n=n, action=a.action, by=me(), note=a.note or a.why or "")
+            emit(con, "check", id=a.id, n=n, action=a.action, by=me(), note=a.note or a.why or "", defect=a.defect)
         total, open_ = checks_left(con, a.id)
         if a.action != "list":
             print(f"task {a.id}: {total} check(s), " + (f"not passed: {', '.join(open_)}" if open_ else "all passed"))

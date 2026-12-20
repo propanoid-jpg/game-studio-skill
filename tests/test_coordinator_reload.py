@@ -104,4 +104,6 @@ class ReloadTests(unittest.TestCase):
         call = {"toolCall":{"name":"invoke_subagent", "args":params}}
         self.assertIn("designer ruling", adapter.hook(args, call)["reason"])
         params["Prompt"] += "\nROOT CAUSE: to be ruled by this worker"
+        self.assertIn("designer ruling", adapter.hook(args, call)["reason"])
+        params["TypeName"] = "game-studio-designer"
         self.assertEqual(adapter.hook(args, call), {})

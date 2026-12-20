@@ -84,7 +84,7 @@ which reads the caps from the studio project file and denies the call at the cap
 
 - an engine launch (the command names `engine_process` or matches `engine_launchers`) while
   `max_engine_runs` engine runs are live; a Windows `_console` launcher is not counted as a second run;
-- a `game-studio-<role>` launch while the ledger has `<max_workers>` running tasks.
+- a `game-studio-<role>` launch when Antigravity reaches `<max_workers>` including unassigned running tasks.
 
 The project file must carry the numbers in this form: `` `engine_process` Godot ``,
 `` `max_engine_runs` 24 ``, optionally ``` `engine_launchers` `run_tests|e2e` ```, and the
@@ -105,8 +105,9 @@ On a coordinator's launch the same hook does the work of the Claude Code worker-
 
 - it refuses the launch once when the tree has changes and the last local commit is over 60 minutes old;
   the reason says to run `ledger.py snapshot`;
-- it refuses the launch once when a running ledger task's worker has written nothing to its transcript
-  for 30 minutes; the reason names the task and says to look at the worker and requeue the task;
+- it warns once after 30 minutes of worker silence. Coordinator commands and manage_subagents
+  also check every five minutes during activity. While waiting, poll at least every five minutes.
+  Retry the interrupted call and inspect the worker and evidence before any requeue.
 - it records the finished workers in `ledger.db.runs` (role, model, minutes at work, tool calls, tokens),
   so the estimates learn from Antigravity runs. The tier of a Gemini or GPT worker is the model family
   (`neon`, `helium`, `hydrogen`), not opus or sonnet.

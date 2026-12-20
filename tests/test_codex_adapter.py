@@ -301,7 +301,7 @@ class AdapterTests(unittest.TestCase):
             self.assertEqual(a.hook(args, call("invoke_subagent", TypeName='"helper"', Prompt="game-studio-skill")), {})
             a.running_workers = lambda project: 4
             self.assertEqual(a.hook(args, call("invoke_subagent", TypeName='"helper"', Prompt="game-studio-skill")), {})
-            a.running_workers = lambda project: 3
+            a.running_workers = lambda project, who=None: 3
             flags = SimpleNamespace(project=self.project, min_free_gib=0, max_workers=None, active_workers=None,
                                     engine_process=None, max_engine_runs=None)
             self.assertTrue(a.preflight(flags)["ok"])
@@ -360,6 +360,13 @@ class AdapterTests(unittest.TestCase):
                             [(7, "running"), (8, "done")])
         finally:
             con.close()
+        con = a.studio()[0].connect(d)
+        con.execute("UPDATE tasks SET agent='claude',status='running' WHERE id=8")
+        self.assertEqual(a.running_workers(self.project), 1)
+        self.assertEqual(a.running_workers(self.project, "claude"), 2)
+        self.assertEqual(a.running_workers(self.project, ""), 2)
+        con.execute("UPDATE tasks SET status='done' WHERE id=8")
+        con.close()
         brain, root = self.project / "brain", "11111111-1111-1111-1111-111111111111"
         step = lambda **kw: json.dumps({"created_at": "2026-12-13T08:00:00Z", **kw}) + "\n"
 
@@ -395,6 +402,10 @@ class AdapterTests(unittest.TestCase):
         try:
             a.studio()[0].detach = lambda argv: None
             args = SimpleNamespace(project=self.project)
+            poll = {**data, "toolCall": {"name": "manage_subagents"}}
+            self.assertIn("task 7 is running", a.hook(args, poll)["reason"])
+            self.assertEqual(a.hook(args, poll), {})
+            (d / "ledger.db.agy").unlink()
             first = a.hook(args, data)
             self.assertEqual(first["decision"], "deny")
             self.assertIn("task 7 is running", first["reason"])
@@ -412,7 +423,7 @@ class AdapterTests(unittest.TestCase):
     def test_release_versions_match(self):
         plugin = json.loads(a.read(a.ROOT / ".claude-plugin/plugin.json"))
         market = json.loads(a.read(a.ROOT / ".claude-plugin/marketplace.json"))
-        self.assertEqual(plugin["version"], "1.29.0")
+        self.assertEqual(plugin["version"], "1.30.0")
         self.assertEqual(market["plugins"][0]["version"], plugin["version"])
 
 

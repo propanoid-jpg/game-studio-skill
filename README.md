@@ -260,7 +260,7 @@ Hooks are advisory and never block, except the delegation check when `enforce_de
   uncommitted work and the last local commit is over an hour old. Silent on typed prompts and outside studio projects. (A SubagentStop
   hook is deliberately not used: its context goes to the finishing worker.)
 - **Stop:** refuses, once per stop, to let the coordinator end a turn while worker slots are free
-  (`<max_workers>` in `project.md` minus the ledger's running tasks) and ledger tasks can launch,
+  (`<max_workers>` in `project.md` minus Claude and unassigned running tasks) and ledger tasks can launch,
   and names the slots and the tasks. Silent in a session that launched no worker, while the ledger
   is on `hold` (a pause, or the user said to start nothing), when `project.md` gives no cap, and
   with `enforce_ledger` set to `warn`.
@@ -375,6 +375,12 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.30.0** (shared ledger and art retries)
+  - Count worker slots per coordinator. Engine limits and exclusive leases remain shared.
+  - Track repeated defects with `check fail ID N --defect stable-id --note TEXT`. Require
+    evidence for corrective passes, a final designer ruling and fresh evidence after failure.
+  - Inspect targeted frames before full art batches. Antigravity also checks for silent
+    workers during commands and status polls.
 - **1.29.0** (review and recovery)
   - Art owners inspect rendered defects before handoff. After two failures of one open check,
     worker briefs need a ROOT CAUSE line. The gate uses local check events since the last pass.

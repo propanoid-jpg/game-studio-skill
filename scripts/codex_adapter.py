@@ -302,7 +302,7 @@ def brief(args):
     if re.search(r"<[a-zA-Z_][^>\n]*>", task):
         raise ValueError("Task brief contains unfilled template placeholders")
     config = project_config(project)
-    warning = review_warning(project, task, args.task_name)
+    warning = review_warning(project, task, args.task_name, args.role)
     if warning:
         raise ValueError(warning)
     if not config:
@@ -380,14 +380,18 @@ def caps(project):
             "external_review": find(r"`external_review`\s+`([^`\n]+)`")}
 
 
-def running_workers(project):
+def running_workers(project, who="antigravity"):
     """The ledger's running tasks stand for running workers, as in gate.py."""
     d = project / ".claude/game-studio"
     if not (d / "ledger.db").exists() and not (d / "ledger.sql").exists():
         return 0
     sys.path.insert(0, str(ROOT / "scripts"))
     import ledger
-    return ledger.connect(d).execute("SELECT count(*) FROM tasks WHERE status='running'").fetchone()[0]
+    con = ledger.connect(d)
+    try:
+        return ledger.running_count(con, who)
+    finally:
+        con.close()
 
 
 def engine_runs(name):
@@ -435,8 +439,10 @@ def agy_briefs(brain, root):
             yield path, head.split("sender=" + root, 1)[1].split("content=", 1)[-1]
 
 
-def review_warning(project, prompt, task_name=""):
+def review_warning(project, prompt, task_name="", role=""):
     ledger, estimate = studio()
+    if not role and prompt.startswith("CODEX RUNTIME: You are a fresh designer worker,"):
+        role = "designer"
     task = prompt.rsplit("\nTASK BRIEF\n", 1)[-1]
     match = re.match(r"task_(\d+)(?:_|$)", task_name)
     tid = int(match[1]) if match else estimate.brief_features(task)["task"]
@@ -445,7 +451,7 @@ def review_warning(project, prompt, task_name=""):
         return
     con = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)
     try:
-        return ledger.review_warning(con, tid, task)
+        return ledger.review_warning(con, tid, task, role.removeprefix("game-studio-"))
     finally:
         con.close()
 
@@ -456,7 +462,7 @@ def running_tasks(project):
         return {}  # connect would create an empty ledger
     con = ledger.connect(d)
     try:
-        return dict(con.execute("SELECT id,updated FROM tasks WHERE status='running'"))
+        return dict(con.execute("SELECT id,updated FROM tasks WHERE status='running' AND agent IN ('','antigravity')"))
     finally:
         con.close()
 
@@ -487,11 +493,18 @@ def silent_workers(project, brain, root, now=None):
             if now - at > STALL_MIN * 60}
 
 
-def reminders(project, data):
+def reminders(project, data, *, poll=False):
     """What the worker-return hook says in Claude Code, for the coordinator's next launch. Each one is given
     once per AGAIN_MIN minutes, so a launch is never refused twice in a row for the same reason."""
     notes, now = {}, time.time()
-    age = snapshot_age(project)
+    state = project / ".claude/game-studio/ledger.db.agy"
+    try:
+        told = json.loads(read(state))
+    except (OSError, ValueError):
+        told = {}
+    if poll and now - told.get("poll", 0) < 300:
+        return []
+    age = 0 if poll else snapshot_age(project)
     if age:
         notes["snapshot"] = (f"uncommitted work and the last local commit is {age} minutes old: run " +
                              'python "' + str(ROOT / "scripts/ledger.py") + '" snapshot (no other arguments; a local '
@@ -499,16 +512,12 @@ def reminders(project, data):
     brain, root = Path(str(data.get("transcriptPath") or "")).parents[3], str(data.get("rootConversationId") or "")
     for task, minutes in sorted(silent_workers(project, brain, root, now).items()) if root else ():
         notes[f"silent {task}"] = (f"task {task} is running but its worker has written nothing for {minutes} minutes: "
-                                   "look at it with manage_subagents and its evidence folder, then requeue the task "
+                                   "check manage_subagents and evidence, confirm exit before requeueing "
                                    "and brief a fresh worker, or message the worker if it is alive")
-    state = project / ".claude/game-studio/ledger.db.agy"  # ignored by git with ledger.db*
-    try:
-        told = json.loads(read(state))
-    except (OSError, ValueError):
-        told = {}
     due = {key: text for key, text in notes.items() if now - told.get(key, 0) > AGAIN_MIN * 60}
-    if due:
-        state.write_text(json.dumps({**{k: v for k, v in told.items() if k in notes}, **dict.fromkeys(due, now)}), encoding="utf-8")
+    if due or poll:
+        recent = {k: v for k, v in told.items() if now - v <= AGAIN_MIN * 60}
+        state.write_text(json.dumps({**recent, **dict.fromkeys(due, now), "poll": now}), encoding="utf-8")
     return list(due.values())
 
 
@@ -680,6 +689,14 @@ def hook(args, data=None):
             reason = coordinator_reload.guard(project, data, "antigravity", call.get("name") == "invoke_subagent")
             if reason:
                 return {"decision": "deny", "reason": reason}
+            if call.get("name") in ("manage_subagents", "run_command"):
+                try:
+                    due = reminders(project, data, poll=True)
+                except (OSError, ValueError, IndexError, sqlite3.Error):
+                    due = []
+                if due:
+                    return {"decision": "deny", "reason": "game-studio: " + "; ".join(due) +
+                            ". Retry this call to continue."}
     if call.get("name") == "run_command":
         text = agy_arg(params.get("CommandLine"))
         if unsafe_window_launch(project, agy_arg(params.get("Cwd")), text):
@@ -701,13 +718,13 @@ def hook(args, data=None):
         count = running_workers(project) if cap["max_workers"] else 0
         if cap["max_workers"] and count >= cap["max_workers"]:
             return {"decision": "deny", "reason": f"game-studio: {count} workers are running (cap "
-                    f"{cap['max_workers']}, the ledger's running tasks). Wait for a handoff. Another session may own "
+                    f"{cap['max_workers']}, Antigravity running tasks). Wait for a handoff. Another session may own "
                     "those tasks: do not requeue or close a task you did not launch unless the user says so."}
         missing = missing_brief_fields(agy_arg(params["TypeName"]).removeprefix("game-studio-"), agy_arg(params.get("Prompt")))
         if missing:
             return {"decision": "deny", "reason": "game-studio: refill templates/worker-brief.md and retry. Missing "
                     + "; ".join(missing) + ". Include the project's run limits and private desktop launcher for captures."}
-        warning = review_warning(project, agy_arg(params.get("Prompt")))
+        warning = review_warning(project, agy_arg(params.get("Prompt")), role=agy_arg(params["TypeName"]))
         if warning:
             return {"decision": "deny", "reason": "game-studio: " + warning}
         try:  # the housekeeping must never cost a launch because of its own fault
@@ -734,7 +751,7 @@ def preflight(args):
         if getattr(args, key, None) is None:
             setattr(args, key, cap[key])
     if getattr(args, "active_workers", None) is None:
-        args.active_workers = running_workers(project)
+        args.active_workers = running_workers(project, studio()[0].me() or "codex")
     if args.min_free_gib < 0 or args.max_workers < 1 or args.active_workers < 0 or args.max_engine_runs < 0:
         raise ValueError("Invalid resource cap. Set --max-workers >= 1 or configure project.md. Other caps must be nonnegative.")
     problems = []
