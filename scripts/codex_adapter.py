@@ -141,8 +141,9 @@ def antigravity_rule():
         "Run LEDGER show ID before launch and acceptance. For failures use COMMAND --help. "
         "Audit leases before resume with codex_adapter.py lease audit --project . and respect all locks. "
         "Launch a worker by invoking the custom subagent game-studio-<role> with a brief filled from "
-        "templates/worker-brief.md. The only studio hook here denies a launch at the worker or engine cap of "
-        "the project file; do by hand what the other hooks do in Claude Code: launch only a ledger task that has an acceptance check, and name it in the brief's LEDGER "
+        "templates/worker-brief.md. The hook checks briefs and resource caps. Where tools/window_lock.sh "
+        "and tools/isolated_desktop.py exist, use tools/window_lock.sh run -- for all windowed Godot commands "
+        "including generated scripts. Launch only a ledger task that has an acceptance check, and name it in the brief's LEDGER "
         "line; right after the launch run LEDGER start <id> --owner <role> --evidence <folder>; review the "
         "handoff evidence against the review checklist before LEDGER done <id>, then refill the free slot "
         "from LEDGER next. Other coordinators may share this ledger: LEDGER whoami names you (antigravity) by "
@@ -265,9 +266,22 @@ def install(project, runtime="codex"):
     if runtime == "antigravity":  # merged, not replaced: the file may hold the user's own hooks
         hooks = project / ".agents/hooks.json"
         merged = json.loads(read(hooks)) if hooks.exists() else {}
-        merged["game-studio-caps"] = {"PreToolUse": [{"matcher": "run_command|invoke_subagent", "hooks": [
+        merged["game-studio-caps"] = {"PreToolUse": [{"matcher": "run_command|invoke_subagent|write_file|edit_file|manage_subagents|send_message", "hooks": [
             {"type": "command", "timeout": 20, "command": 'python "' + str(ROOT / "scripts/codex_adapter.py") +
              '" hook --project "' + str(project) + '"'}]}]}
+        changes[hooks] = json.dumps(merged, indent=2) + "\n"
+    else:
+        hooks = project / ".codex/hooks.json"
+        merged = json.loads(read(hooks)) if hooks.exists() else {}
+        starts = merged.setdefault("hooks", {}).setdefault("SessionStart", [])
+        command = 'python "' + str(ROOT / "scripts/coordinator_reload.py") + '" codex'
+        if not any(h.get("command") == command for group in starts for h in group.get("hooks", [])):
+            starts.append({"matcher": "^compact$", "hooks": [
+                {"type": "command", "command": command, "timeout": 20, "additionalContextLimit": 200000}]})
+        launches = merged["hooks"].setdefault("PreToolUse", [])
+        if not any(h.get("command") == command for group in launches for h in group.get("hooks", [])):
+            launches.append({"matcher": "^(Agent|spawn_agent)$", "hooks": [
+                {"type": "command", "command": command, "timeout": 20}]})
         changes[hooks] = json.dumps(merged, indent=2) + "\n"
     for path, content in changes.items():
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -287,9 +301,10 @@ def brief(args):
     task = read(args.task_file)
     if re.search(r"<[a-zA-Z_][^>\n]*>", task):
         raise ValueError("Task brief contains unfilled template placeholders")
-    configs = [project / p for p in (".codex/game-studio/project.md", ".claude/game-studio/project.md",
-                                   ".claude/skills/game-studio/project.md")]
-    config = next((p for p in configs if p.exists()), None)
+    config = project_config(project)
+    warning = review_warning(project, task, args.task_name)
+    if warning:
+        raise ValueError(warning)
     if not config:
         raise ValueError("Missing studio project.md; install and configure first")
     rules = read(ROOT / "skills/game-studio/references/worker-rules.md")
@@ -346,10 +361,15 @@ def review(args):
     return {"verdict": verdict[-1], "tool": " ".join(command), "out": str(out)}
 
 
+def project_config(project):
+    return next((project / p for p in (".codex/game-studio/project.md", ".claude/game-studio/project.md",
+                                        ".claude/skills/game-studio/project.md") if (project / p).is_file()), None)
+
+
 def caps(project):
     """Worker and engine caps from the studio project file, so every runtime obeys the same numbers."""
-    text = next((read(project / p) for p in (".codex/game-studio/project.md", ".claude/game-studio/project.md",
-                                             ".claude/skills/game-studio/project.md") if (project / p).exists()), "")
+    config = project_config(project)
+    text = read(config) if config else ""
     def find(pattern):
         match = re.search(pattern, text)
         return match.group(1) if match else ""
@@ -411,16 +431,32 @@ def agy_briefs(brain, root):
         except (OSError, ValueError, AttributeError):
             continue
         if "sender=" + root in head:
-            yield path, head
+            # A field such as LEDGER can be the very first line of the message.
+            yield path, head.split("sender=" + root, 1)[1].split("content=", 1)[-1]
+
+
+def review_warning(project, prompt, task_name=""):
+    ledger, estimate = studio()
+    task = prompt.rsplit("\nTASK BRIEF\n", 1)[-1]
+    match = re.match(r"task_(\d+)(?:_|$)", task_name)
+    tid = int(match[1]) if match else estimate.brief_features(task)["task"]
+    db = project / ".claude/game-studio/ledger.db"
+    if not tid or not db.is_file():
+        return
+    con = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)
+    try:
+        return ledger.review_warning(con, tid, task)
+    finally:
+        con.close()
 
 
 def running_tasks(project):
     ledger, d = studio()[0], project / ".claude/game-studio"
     if not (d / "ledger.db").exists() and not (d / "ledger.sql").exists():
-        return set()  # connect would create an empty ledger
+        return {}  # connect would create an empty ledger
     con = ledger.connect(d)
     try:
-        return {r[0] for r in con.execute("SELECT id FROM tasks WHERE status='running'")}
+        return dict(con.execute("SELECT id,updated FROM tasks WHERE status='running'"))
     finally:
         con.close()
 
@@ -430,11 +466,25 @@ def silent_workers(project, brain, root, now=None):
     Measured on agy 1.5.30 over 159 workers: no live worker left a gap over 30 minutes, a 26-minute engine walk included."""
     _, estimate = studio()
     running, last, now = running_tasks(project), {}, now or time.time()
+    # A coordinator may have just re-started a task before the replacement transcript exists.
+    # Old attempts must not trigger a stall warning during that gap.
+    started = {}
+    for task, updated in running.items():
+        try:
+            started[task] = time.mktime(time.strptime(updated, "%Y-%m-%d %H:%M"))
+        except ValueError:
+            continue
     for path, head in agy_briefs(brain, root):
         task = estimate.brief_features(head)["task"]
         if task in running:
-            last[task] = max(last.get(task, 0), path.stat().st_mtime)
-    return {task: int((now - at) / 60) for task, at in last.items() if now - at > STALL_MIN * 60}
+            try:
+                modified = path.stat().st_mtime
+            except FileNotFoundError:
+                continue
+            if modified >= started.get(task, 0):
+                last[task] = max(last.get(task, 0), modified)
+    return {task: int((now - at) / 60) for task, at in last.items()
+            if now - at > STALL_MIN * 60}
 
 
 def reminders(project, data):
@@ -543,15 +593,99 @@ def record_agy_runs(d, project, brain, root):
     return {"recorded": len(rows)}
 
 
+def agy_arg(value):
+    """AGY can supply either a plain string or a JSON-encoded string."""
+    text = str(value or "")
+    if text.startswith('"'):
+        try:
+            return json.loads(text)
+        except ValueError:
+            pass  # e.g. a quoted executable followed by arguments
+    return text
+
+
+def missing_brief_fields(role, prompt):
+    prompt = prompt.rsplit("\nTASK BRIEF\n", 1)[-1]
+    estimate = studio()[1]
+    missing = []
+    upkeep = role in {"surveyor", "knowledge-keeper", "coordinator-helper"}
+    if not upkeep:
+        head = "\n".join([line for line in prompt.splitlines() if line.strip()][:8])
+        if not (re.search(r"^\s*SKILLS:[ \t]*none[ \t]+\([^)]+\)", head, re.M)
+                or 1 <= estimate.brief_features(head)["skills"] <= 2):
+            missing.append("SKILLS: one or two skill names or none (reason) in the first eight lines")
+    if not re.search(r"^\s*CHUNK MODEL:[ \t]*\w.*\breason:[ \t]*\S", prompt, re.M | re.I):
+        missing.append("CHUNK MODEL: model; complexity: level; reason: why")
+    if not estimate.brief_features(prompt)["budget"]:
+        missing.append("BUDGET: N tool calls")
+    ledger = re.search(r"^[ \t]*LEDGER:.*$", prompt, re.M)
+    if not ledger or not (estimate.brief_features(ledger[0])["task"]
+                          or (upkeep and re.search(r":\s*(none|vault-sync)\b", ledger[0]))):
+        missing.append("LEDGER: #ID and ledger command")
+    if not re.search(r"^\s*LONG RUNS:[ \t]*\S", prompt, re.M):
+        missing.append("LONG RUNS: none or authorized runs")
+    return missing
+
+
+def unsafe_window_launch(project, cwd, command):
+    """Catch direct Godot runs and project scripts like PowerShell -File capture.ps1.
+    This is a launch guard, not a shell interpreter or process sandbox."""
+    if not all((project / "tools" / name).is_file() for name in ("window_lock.sh", "isolated_desktop.py")):
+        return False
+    if re.search(r"""MM_SHOW_WINDOW['"]?\s*=\s*['"]?1\b""", command, re.I):
+        return True
+    command = re.sub(r"[\\`]\r?\n", " ", command)
+    for part in re.split(r";|\r?\n|&&|\|\|", command):
+        if re.match(r"\s*(?:\$godot\s*=|(?:echo|Write-Output)\s)", part, re.I):
+            continue
+        if re.search(r"""(?:^|[/\\\s'"])window_lock\.sh['"]?\s+run\s+.*?--\s+""", part, re.I):
+            continue
+        if (re.search(r"""(?:^|&|Start-Process\s+(?:-FilePath\s+)?|timeout\s+\d+s?\s+)\s*"""
+                      r"""(?:['"](?:[^'"]*[\\/])?|(?:[^\s'"]*[\\/])?)\$?godot(?:[_-]v?\d[\w.-]*|_console)?"""
+                      r"""(?:\.exe)?['"]?(?=\s|$)""", part, re.I)
+                and not re.search(r"--headless\b", part)):
+            return True
+        scripts = re.finditer(
+            r"""(?:^\s*|(?:^|\s)(?:-File|python3?|bash|pwsh|powershell|&)\s+)"""
+            r"""(?:"([^"]+\.(?:ps1|py|sh))"|'([^']+\.(?:ps1|py|sh))'|([^\s'"]+\.(?:ps1|py|sh)))(?=\s|$)""",
+            part, re.I)
+        for match in scripts:
+            path = Path(next(group for group in match.groups() if group))
+            try:
+                path = (project / cwd / path).resolve()
+                if not path.is_relative_to(project) or not path.is_file() or path.stat().st_size > 1_000_000:
+                    continue
+                source = path.read_text(encoding="utf-8-sig", errors="replace")
+            except (OSError, ValueError):
+                continue
+            if (re.search(r"\bgodot\b|\bgodot[_\d]", source, re.I)
+                    and re.search(r"--(?:path|position|script|windowed)\b", source)
+                    and "window_lock.sh" not in source
+                    and ("--headless" not in source or re.search(r"--(?:position|windowed)\b", source))):
+                return True
+    return False
+
+
 def hook(args, data=None):
-    """Antigravity PreToolUse hook: deny an engine launch or a studio worker launch at the project's cap."""
+    """Antigravity PreToolUse hook for launches, worker briefs and reminders."""
     project, data = Path(args.project).resolve(), json.load(sys.stdin) if data is None else data
     if not isinstance(data, dict) or not isinstance(data.get("toolCall") or {}, dict):
         raise ValueError("Supply the Antigravity PreToolUse JSON object on stdin with a toolCall object")
     call, cap = data.get("toolCall") or {}, caps(project)
-    text = json.dumps(call.get("args") or {})
+    params = call.get("args") or {}
+    if data.get("rootConversationId") and data["rootConversationId"] == data.get("conversationId"):
+        studio()
+        import coordinator_reload
+        if not (call.get("name") == "run_command" and coordinator_reload.emergency(agy_arg(params.get("CommandLine")))):
+            reason = coordinator_reload.guard(project, data, "antigravity", call.get("name") == "invoke_subagent")
+            if reason:
+                return {"decision": "deny", "reason": reason}
     if call.get("name") == "run_command":
-        text = str((call.get("args") or {}).get("CommandLine") or text)
+        text = agy_arg(params.get("CommandLine"))
+        if unsafe_window_launch(project, agy_arg(params.get("Cwd")), text):
+            return {"decision": "deny", "reason": "game-studio: run windowed Godot on the private desktop. "
+                    "Use Git Bash and wrap the entire command or script with tools/window_lock.sh run --timeout 240 -- "
+                    "<command and arguments>. Do not set MM_SHOW_WINDOW=1. Use --headless for non-rendering checks."}
         # A launch is the engine binary followed by a flag, or a launcher script: a command that only names
         # the engine (a count, a grep, project.godot) must pass at the cap, or nobody can poll for a slot.
         starts = "|".join(filter(None, (
@@ -563,12 +697,19 @@ def hook(args, data=None):
                 return {"decision": "deny", "reason": f"game-studio: {count} {cap['engine_process']} runs are live "
                         f"(cap {cap['max_engine_runs']} across all workers). Wait for a free slot; never kill "
                         "processes you did not start."}
-    elif call.get("name") == "invoke_subagent" and "game-studio-" in str((call.get("args") or {}).get("TypeName") or ""):
+    elif call.get("name") == "invoke_subagent" and agy_arg(params.get("TypeName")).startswith("game-studio-"):
         count = running_workers(project) if cap["max_workers"] else 0
         if cap["max_workers"] and count >= cap["max_workers"]:
             return {"decision": "deny", "reason": f"game-studio: {count} workers are running (cap "
                     f"{cap['max_workers']}, the ledger's running tasks). Wait for a handoff. Another session may own "
                     "those tasks: do not requeue or close a task you did not launch unless the user says so."}
+        missing = missing_brief_fields(agy_arg(params["TypeName"]).removeprefix("game-studio-"), agy_arg(params.get("Prompt")))
+        if missing:
+            return {"decision": "deny", "reason": "game-studio: refill templates/worker-brief.md and retry. Missing "
+                    + "; ".join(missing) + ". Include the project's run limits and private desktop launcher for captures."}
+        warning = review_warning(project, agy_arg(params.get("Prompt")))
+        if warning:
+            return {"decision": "deny", "reason": "game-studio: " + warning}
         try:  # the housekeeping must never cost a launch because of its own fault
             root = str(data.get("rootConversationId") or "")
             if not root or root != str(data.get("conversationId") or ""):

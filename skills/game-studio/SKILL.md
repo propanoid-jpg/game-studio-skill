@@ -245,7 +245,10 @@ corpus integration, or `model: "gpt-6-luna"` for an exact named-test run. Claude
    Local iterations during a build do not count as independent review failures.
    **Pass cap:** when the same item has failed review twice, the third chunk is a diagnosis, not
    another pass. Identify the cause from evidence, including faulty implementation, stale
-   constraints, missing ownership, tooling, measurement or capability. Correct the brief
+   constraints, missing ownership, tooling, measurement or capability. Compare the two failing
+   views or logs. Route to a specialist or a stronger model when the evidence warrants it.
+   Include a ROOT CAUSE line in the brief with evidence, diagnosis and a different approach
+   (or identify a genuinely new defect on the same check). Correct the brief
    or prerequisite before another build pass. If that pass
    fails too, the item gets one **final ruling** from a `designer` on the top tier, never a
    question to the user. The ruling names the binding requirement, evidence and a distinct

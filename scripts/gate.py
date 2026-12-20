@@ -312,6 +312,9 @@ def launch(event, data, root):
             f"SELECT 1 FROM deps d JOIN tasks o ON o.id=d.task WHERE d.needs=? AND o.status NOT IN {ledger.CLOSED}", (tid,)).fetchone():
         say(event, f"game-studio: launch refused. Task {tid} is nice to have and {free} task(s) that hold a scope row "
             "open can launch now (next). Nice-to-have work waits until none is left.", True)
+    warning = ledger.review_warning(con, tid, prompt)
+    if warning:
+        say(event, "game-studio: launch refused. " + warning, True)
     hit = ledger.stuck(con, tid)
     if hit and not re.search(r"^\s*ROOT CAUSE:\s*\S", prompt, re.M):
         first, total, open_ = hit[0]

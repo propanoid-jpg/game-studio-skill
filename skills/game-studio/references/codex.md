@@ -110,3 +110,7 @@ Coordinator delegation, role tool discipline, engine caps and the review loop ar
 plus explicit checks in this adapter, not automatic PreToolUse/PostToolUse hooks. Do not advertise
 Claude-level tool filtering or a hard engine cap in a brief-only runtime. If the host cannot enforce
 a required restriction, report that limitation and use its supported sandbox/control options.
+
+## After compression
+
+The project SessionStart hook on compact reloads the full studio skill, this reference, the worker brief template and the project configuration. Review the attached ledger and lease audit before launching workers. Check /hooks if this context is missing.

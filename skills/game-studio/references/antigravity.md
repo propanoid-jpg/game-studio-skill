@@ -91,6 +91,16 @@ The project file must carry the numbers in this form: `` `engine_process` Godot 
 `<max_workers>` line of the template. A cap that is not there is not enforced. A launch is an
 `invoke_subagent` call whose `TypeName` holds `game-studio-`.
 
+The hook also checks SKILLS, CHUNK MODEL with reason, LEDGER, BUDGET and LONG RUNS from
+the worker brief template, including after a checkpoint. Upkeep roles can omit SKILLS
+and use `LEDGER: none (reason)`.
+
+In projects with both tools/window_lock.sh and tools/isolated_desktop.py, run windowed Godot
+through `bash tools/window_lock.sh run --timeout 240 -- <command and arguments>`.
+This includes generated capture scripts. The guard checks direct calls and common script
+invocations. It cannot inspect every nested or dynamically constructed launch. Keep headless
+checks separate and leave MM_SHOW_WINDOW unset.
+
 On a coordinator's launch the same hook does the work of the Claude Code worker-return hook:
 
 - it refuses the launch once when the tree has changes and the last local commit is over 60 minutes old;
@@ -171,3 +181,7 @@ the ids, Claude models among them; checked with `claude-sonnet-5-5-medium`). Rol
   On agy 1.5.30 the original 150 descriptions left about two dozen skills listed by name only.
   The adapter now shortens domain discovery hints to 160 characters and links the full sources.
   Use `skill-catalogue.md` for selection even if other customizations crowd out a description.
+
+## After compression
+
+After CHECKPOINT, use read_file on the canonical studio SKILL.md, this reference, templates/worker-brief.md and the project configuration. Read every line in chunks of up to 80 lines. The first launch returns a ledger and lease audit. Reconcile it before retrying. The emergency ledger hold command remains available.

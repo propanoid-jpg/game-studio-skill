@@ -146,7 +146,7 @@ def read_ledger(d, want=()):
             "next": [dict(zip(("id", "row", "tag", "kind", "title"), r)) for r in ledger.launchable(con, 8, "")],
             "opened": tasks(con, "title<>'imported as done'", tail="ORDER BY created DESC, id DESC LIMIT 12"),
             "closed": tasks(con, f"status IN {closed} AND title<>'imported as done'",
-                            tail="ORDER BY updated DESC, id DESC LIMIT 12"),
+                            (max(8, n["closed"]),), "ORDER BY updated DESC, id DESC LIMIT ?"),
             "severity": dict(con.execute(f"SELECT sev, count(*) FROM tasks WHERE kind='finding' AND {holds} GROUP BY sev")),
             "open": [dict(zip(("id", "row", "title", "kind", "sev", "status", "since", "nice", "waits", "agent"), r))
                      for r in con.execute(
@@ -338,6 +338,27 @@ def engine_count():
         return len(subprocess.run(["pgrep", "-i", name], capture_output=True, text=True, timeout=15).stdout.split())
     except (OSError, subprocess.SubprocessError):
         return None
+
+
+def read_progress(events, now):
+    """Ledger milestones shared by the three runtimes. A check is one decision, not a whole review."""
+    day = time.localtime(now)[:3]
+    rows = []
+    for e in reversed(events):
+        if not isinstance(e.get("id"), int) or time.localtime(e["ts"])[:3] != day:
+            continue
+        if e["kind"] == "check" and e.get("action") in ("pass", "fail"):
+            kind = e["action"]
+        elif e["kind"] == "status" and e.get("to") == "done" and e.get("was") != "done":
+            kind = "done"  # accepted is also emitted for the same transition
+        elif (e["kind"] == "status" and e.get("was") == "running" and e.get("to") == "queued"
+              and str(e.get("note") or "").strip()):
+            kind = "handoff"
+        else:
+            continue
+        rows.append({"kind": kind, "id": e["id"], "ts": e["ts"], "n": e.get("n"),
+                     "note": str(e.get("note") or "")[:240]})
+    return sorted(rows, key=lambda row: row["ts"], reverse=True)
 
 
 def read_metrics(events, ws, now):
@@ -620,15 +641,18 @@ def state(d, cache=None, engine=None):
         except (ValueError, TypeError, KeyError, sqlite3.Error, OSError) as exc:
             cache["weekly"] = {"through": int(now), "error": str(exc)}
     ws = read_workers(events, cache, now)
+    progress = read_progress(events, now)
     stale = False
     try:
-        led = cache["ledger"] = read_ledger(d, {w["task"] for w in ws.values() if w["state"] != "old" and isinstance(w.get("task"), int)})
+        want = {w["task"] for w in ws.values() if w["state"] != "old" and isinstance(w.get("task"), int)}
+        led = cache["ledger"] = read_ledger(d, want | {row["id"] for row in progress})
     except sqlite3.Error:  # a writer holds it, or it is mid-restore: keep the last picture and say so
         led, stale = cache.get("ledger"), True
     if led:
         running, latest = {t["id"] for t in led["running"]}, {w.get("task"): a for a, w in ws.items()}
         for a, w in ws.items():
-            if w["state"] == "lost" and (w.get("task") not in running or latest[w.get("task")] != a):
+            if (w["state"] == "lost" or (w["state"] == "quiet" and isinstance(w.get("task"), int))) and (
+                    w.get("task") not in running or latest[w.get("task")] != a):
                 w["state"] = "old"  # its task was requeued, closed or launched again: nothing is left to do about it
     shown = [w for w in ws.values() if w["state"] != "old"]
     views = [w["view"] for w in shown][::-1]
@@ -653,6 +677,7 @@ def state(d, cache=None, engine=None):
         "capacity": {"cap": cap_workers, "hold": (d / ledger.HOLD).is_file(), "leases": locks},
         "now": now, "project": str(project), "name": project.name, "version": VERSION, "stale": stale,
         "ledger": led, "has_sql": (d / "ledger.sql").is_file(), "saved": mtime(d / "ledger.sql") or None,
+        "progress": progress,
         "workers": views, "engine": {"runs": read_engine(events, ws, now), "count": engine,
                                      "cap": int(cap) if cap.isdigit() else 0,
                                      "name": os.environ.get("CLAUDE_PLUGIN_OPTION_ENGINE_PROCESS", "godot")},

@@ -33,6 +33,13 @@ client or CLI, use only your slot's address.
   move, rotate or resize parts, adjust attachment offsets and correct pose keys as needed.
   Inspect the failing view or frame before and after each local edit and check adjacent poses
   for clipping or lost contact. Iterate in the art tool within budget before handing off.
+  Before requesting review, compare actual renders to each acceptance check and the reference.
+  Inspect silhouette and scale at play distance, joins and material scale up close, then
+  motion extremes and adjacent frames for penetration, slipping, spikes and lost volume.
+  Use existing captures and local previews within the assigned budget. Fix visible defects
+  in owned sources and inspect the changed views again. In the handoff name the worst frame
+  and evidence for each affected check. Missing views or unresolved defects mean PARTIAL
+  with the exact gap and next action. Independent review still decides acceptance.
   If a locked value or unassigned file blocks the fix, show the conflict and name the needed
   change and owner. Keep validation intact.
 - Scope: build, export through the project's pipeline (keep editable sources, export fresh runtime

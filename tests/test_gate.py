@@ -82,6 +82,20 @@ class GateTests(unittest.TestCase):
         self.ledger("done", "1")
         self.assertIn("is done", self.launch("feature-dev", brief % 1)["permissionDecisionReason"])
 
+    def test_repeated_failed_check_requires_diagnosis(self):
+        brief = "LEDGER: python ledger.py; your task 1 on scope row 1\nEvidence folder: ev/a/b/"
+        self.ledger("row", "add", "1", "Row")
+        self.ledger("add", "build", "--row", "1", "--check", "the strike capture shows the arm clear of the chest",
+                    "--check", "the noon capture shows no UV seams on the arm")
+        for n in ("1", "2"):
+            self.ledger("check", "fail", "1", n, "--note", "review shows a seam")
+        self.assertEqual(self.launch("art-owner", brief), {})
+        self.ledger("check", "fail", "1", "1", "--note", "seam remains in strike")
+        self.assertIn("check 1 failed 2 times", self.launch("art-owner", brief)["permissionDecisionReason"])
+        self.assertEqual(self.launch("art-owner", brief + "\nROOT CAUSE: to be found by this worker"), {})
+        self.ledger("check", "pass", "1", "1", "--evidence", "strike.png")
+        self.assertEqual(self.launch("art-owner", brief), {})
+
     def test_a_pile_of_open_follow_ups_needs_a_root_cause_brief(self):
         brief = "GOAL x\nLEDGER: python ledger.py; your task 1 on scope row 1\nEvidence folder: ev/a/b/"
         self.ledger("row", "add", "1", "Row")

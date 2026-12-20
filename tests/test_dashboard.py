@@ -91,6 +91,42 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual([e["action"] for e in self.events("check")], ["pass"])
         ledger.emit(self.dir / "no" / "such" / "folder", "opened", id=9)  # nowhere to write: silently skipped
 
+    def test_progress_distinguishes_handoff_check_and_final_closure(self):
+        now = time.time()
+        events = [
+            dict(kind="status", was="running", to="queued", note="pass 2 awaiting review"),
+            dict(kind="status", was="running", to="queued", note=""),
+            dict(kind="check", action="fail", n=1),
+            dict(kind="check", action="pass", n=1),
+            dict(kind="status", was="queued", to="done"),
+            dict(kind="accepted"),
+            dict(kind="status", was="done", to="done"),
+            dict(kind="status", was="queued", to="deferred")]
+        log = [dict(event, ts=now, id=7) for event in events]
+        log.append(dict(log[0], ts=now-90000))
+        rows = dashboard.read_progress(log, now)
+        self.assertEqual([r["kind"] for r in rows], ["done", "pass", "fail", "handoff"])
+        self.assertEqual(rows[-1]["note"], "pass 2 awaiting review")
+        self.assertEqual(rows[1]["n"], 1)
+
+    def test_all_today_closures_and_no_stale_quiet_worker(self):
+        self.launch()
+        transcript = self.project / "s/subagents/agent-a1.jsonl"
+        transcript.parent.mkdir(parents=True)
+        transcript.write_text("{}\n")
+        os.utime(transcript, (100, 100))
+        con = ledger.connect(self.dir)
+        with con:
+            con.execute("UPDATE tasks SET status='done'")
+            for i in range(15):
+                con.execute("INSERT INTO tasks(row,title,kind,status,created,updated) "
+                            "SELECT row,?,kind,status,created,updated FROM tasks WHERE id=1", (str(i),))
+        con.close()
+        state = self.state()
+        self.assertEqual(len(state["ledger"]["closed"]), 16)
+        self.assertEqual(state["ledger"]["closed"][0]["id"], 16)
+        self.assertFalse(state["workers"])
+
     def test_rows_get_a_milestone_after_the_fact(self):
         self.ledger("row", "add", "2", "Boss", "--milestone", "beta")
         self.assertIn("1 rows now belong to milestone alpha 0.6", self.ledger("row", "milestone", "alpha 0.6"))

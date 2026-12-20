@@ -142,13 +142,20 @@ def tier(model):
 
 
 def brief_features(brief):
-    task = re.search(r"your task (\d+)", brief) or re.search(r"^\s*LEDGER.*?tasks?\s+#?(\d+)", brief, re.M)
+    task = (re.search(r"^\s*LEDGER:[ \t]*#(\d+)\b", brief, re.M | re.I)
+            or re.search(r"your task #?(\d+)", brief, re.I)
+            or re.search(r"^\s*LEDGER.*?\btasks?\s+#?(\d+)", brief, re.M | re.I))
     budget = re.search(r"^\s*BUDGET[^\d\n]{0,40}(\d+)", brief, re.M)
-    skills = re.search(r"^\s*SKILLS.*$", brief, re.M)
+    skills = re.search(r"^\s*SKILLS:[ \t]*(.*)$", brief, re.M)
+    names = []
+    if skills and not re.match(r"none\b", skills[1], re.I):
+        # Native workers name installed skills without a plugin prefix. Ignore rationale and instructions.
+        selection = re.split(r"\s*(?:\(|<-|;)", skills[1])[0]
+        names = re.findall(r"(?:[\w-]+:)?[\w-]+", re.sub(r"\band\b", "", selection))
     return {"task": int(task.group(1)) if task else None, "budget": int(budget.group(1)) if budget else 0,
             "brief_len": len(brief), "steps": len(re.findall(r"^\s*\d+\.\s", brief, re.M)),
             "rework": int(bool(re.search(r"check \d+ failed|failed on review|ROOT CAUSE", brief))),
-            "skills": len(re.findall(r"[\w-]+:[\w-]+", skills.group(0))) if skills else 0}
+            "skills": len(names)}
 
 
 def outcome(path):

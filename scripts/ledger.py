@@ -347,6 +347,51 @@ def completion_problem(con, tid):
                  f"what must be shown (check add {tid} \"<command or result>\"), then pass it with evidence."))
 
 
+def review_warning(con, tid, brief=""):
+    """A repeated failure of one open check warrants triage. Separate checks often share a review."""
+    if not tid:
+        return
+    active = {row[0] for row in con.execute("SELECT n FROM checks WHERE task=? AND state='open'", (tid,))}
+    if not active:
+        return
+    db = Path(con.execute("PRAGMA database_list").fetchone()[2])
+    failures = {}
+    try:
+        with (db.parent / EVENTS).open("rb") as log:
+            for raw in log:
+                if b'"check"' not in raw:
+                    continue
+                try:
+                    event = json.loads(raw)
+                except ValueError:
+                    continue
+                if not isinstance(event, dict) or event.get("kind") != "check" or event.get("id") != tid:
+                    continue
+                n = event.get("n")
+                if not isinstance(n, int) or n not in active:
+                    continue
+                if event.get("action") == "fail":
+                    failures[n] = failures.get(n, 0) + 1
+                else:
+                    failures.pop(n, None)
+    except FileNotFoundError:
+        return
+    if not failures or max(failures.values()) < 2:
+        return
+    check = max(failures, key=failures.get)
+    count = failures[check]
+    cause = re.search(r"^[ \t]*ROOT CAUSE:[ \t]*(\S.*)$", brief, re.M)
+    if cause and len(cause[1].strip()) >= 8 and not cause[1].startswith("<"):
+        return
+    action = ("Diagnose first with a specialist or stronger model if needed. Use ROOT CAUSE: to be found by "
+              "this worker for diagnosis only." if count == 2 else
+              "For the same defect after diagnosis, get a top-tier designer ruling and cite it. "
+              "Use ROOT CAUSE: to be ruled by this worker for that ruling. If the ruled fix failed, stop and report.")
+    return (f"Task {tid} check {check} failed {count} times since its last pass. {action} "
+            "Before another fix include ROOT CAUSE: evidence, cause and changed approach. "
+            "For a different defect under the same check, explain the difference on that line.")
+
+
 def detail(con, tid):
     need_task(con, tid)
     title, row, st, pri, agent, owner, note, evidence, parent, waits = con.execute(
@@ -361,6 +406,9 @@ def detail(con, tid):
         print("Closed. Record new work with finding --from", tid)
         return
     problem = completion_problem(con, tid)
+    warning = review_warning(con, tid)
+    if warning:
+        print(warning)
     print(problem or "Acceptance requirements met. Verify the evidence before accepting.")
     total, pending = checks_left(con, tid)
     if foreign(con, tid):

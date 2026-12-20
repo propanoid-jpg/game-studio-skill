@@ -1,3 +1,4 @@
+from contextlib import closing
 import os
 import importlib.util
 import json
@@ -20,6 +21,9 @@ spec.loader.exec_module(a)
 
 
 class AdapterTests(unittest.TestCase):
+    brief = ("SKILLS: none (local checks)\nCHUNK MODEL: pro; complexity: medium; reason: verifies rendering\n"
+             "LEDGER: #7\nLONG RUNS: none\nBUDGET: 80 tool calls")
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -292,7 +296,7 @@ class AdapterTests(unittest.TestCase):
             self.assertEqual(a.hook(args, call("invoke_subagent", TypeName='"game-studio-qa"', Prompt="x"))["decision"], "deny")
             a.engine_runs, a.running_workers = lambda name: 23, lambda project: 3
             self.assertEqual(a.hook(args, call("run_command", CommandLine="godot --headless")), {})
-            self.assertEqual(a.hook(args, call("invoke_subagent", TypeName='"game-studio-qa"', Prompt="x")), {})
+            self.assertEqual(a.hook(args, call("invoke_subagent", TypeName='"game-studio-qa"', Prompt=self.brief)), {})
             # a brief names the clone path (game-studio-skill): only TypeName makes a studio launch
             self.assertEqual(a.hook(args, call("invoke_subagent", TypeName='"helper"', Prompt="game-studio-skill")), {})
             a.running_workers = lambda project: 4
@@ -304,6 +308,45 @@ class AdapterTests(unittest.TestCase):
             self.assertEqual((flags.max_workers, flags.max_engine_runs, flags.active_workers), (4, 24, 3))
         finally:
             a.engine_runs, a.running_workers = runs, workers
+
+    def test_overnight_briefs(self):
+        def launch(prompt, role="art-owner"):
+            return a.hook(SimpleNamespace(project=self.project), {"toolCall": {"name": "invoke_subagent",
+                "args": {"TypeName": json.dumps("game-studio-" + role), "Prompt": json.dumps(prompt)}}})
+        self.assertEqual(launch(self.brief), {})
+        self.assertEqual(launch(self.brief.replace("none (local checks)", "one, two, three"))["decision"], "deny")
+        for line in self.brief.splitlines():
+            self.assertIn(line.split(":")[0], launch(self.brief.replace(line, ""))["reason"])
+        self.assertEqual(launch(self.brief.split("\n", 1)[1], "surveyor"), {})
+        self.assertEqual(launch(self.brief.replace("#7", "none (vault upkeep)"), "knowledge-keeper"), {})
+        self.assertEqual(launch("RULES\n" * 20 + "\nTASK BRIEF\n" + self.brief), {})
+        features = a.studio()[1].brief_features
+        for ledger in ("#4259 (row SHRINE_WP)", "task #4259", "python ledger.py; your task 4259"):
+            for names, count in (("none (reason)", 0), ("blender-core, blender-asset-qa", 2),
+                                 ("game-studio:godot-ui (HUD) <- FIRST ACTION", 1)):
+                row = features(f"LEDGER: {ledger}\nSKILLS: {names}")
+                self.assertEqual((row["task"], row["skills"]), (4259, count))
+
+    def test_private_desktop_guard(self):
+        def run(cmd):
+            return a.hook(SimpleNamespace(project=self.project), {"toolCall": {"name": "run_command",
+                "args": {"CommandLine": json.dumps(cmd), "Cwd": json.dumps(str(self.project))}}})
+        self.assertEqual(run("godot --path mm"), {})
+        (self.project / "tools").mkdir()
+        for name in ("window_lock.sh", "isolated_desktop.py"):
+            (self.project / "tools" / name).touch()
+        script = self.project / "capture test.ps1"
+        script.write_text('$godot="Godot_v4.exe"\n$args=@("--path","mm")\n& $godot @args')
+        launch = f'powershell -ExecutionPolicy Bypass -File "{script}"'
+        wrapper = "bash tools/window_lock.sh run --timeout 240 -- "
+        for command in (launch, "python prep.py; " + launch, "godot --path mm", '& ".\\Godot_v4.exe" --position -2400,0',
+                        "$env:MM_SHOW_WINDOW='1'; " + wrapper + launch, wrapper + launch + "; godot --path mm"):
+            self.assertEqual(run(command).get("decision"), "deny", command)
+        for command in (wrapper + launch, wrapper + "godot --path mm", "godot --headless --path mm",
+                        f'Get-Content "{script}"', "tasklist | grep -i godot", "Get-ChildItem 'assets/godot'",
+                        "bash tools/godot_runs.sh", '$godot = "C:\\game\\Godot_v4.exe"',
+                        'Write-Output "=== DISK & GODOT ==="', 'Start-Process -FilePath godot `\n --headless'):
+            self.assertEqual(run(command), {}, command)
 
     def test_antigravity_reminders_and_run_records(self):
         """A coordinator launch is refused once for a silent worker, then passes; finished workers are recorded."""
@@ -323,13 +366,18 @@ class AdapterTests(unittest.TestCase):
         def worker(name, task, age_min):
             log = brain / name / ".system_generated/logs/transcript.jsonl"
             log.parent.mkdir(parents=True)
-            log.write_text(step(content=f"sender={root} content=TASK x\nLEDGER: task #{task} (ledger)") +
+            log.write_text(step(content=f"sender={root} content=LEDGER: #{task} (ledger)") +
                            step(model="gemini-helium-tiered-xhigh", input_tokens=10, output_tokens=5, tool_calls=[{"name": "read_file"}]) +
                            json.dumps({"created_at": "2026-12-13T08:04:00Z"}) + "\n", encoding="utf-8")
             os.utime(log, (time.time() - age_min * 60,) * 2)
             return log
         done = "22222222-2222-2222-2222-222222222222"
         worker("w-old", 7, 90), worker(done, 8, 50)
+        with closing(sqlite3.connect(d / "ledger.db")) as db, db:
+            db.execute("UPDATE tasks SET updated=? WHERE id=7", (time.strftime("%Y-%m-%d %H:%M"),))
+        self.assertEqual(a.silent_workers(self.project, brain, root), {})
+        with closing(sqlite3.connect(d / "ledger.db")) as db, db:
+            db.execute("UPDATE tasks SET updated='2026-01-01 00:00' WHERE id=7")
         own = brain / root / ".system_generated/logs/transcript.jsonl"
         own.parent.mkdir(parents=True)
         launch = lambda role: step(tool_calls=[{"name": "invoke_subagent", "args": {"TypeName": f'"game-studio-{role}"'}}])
@@ -341,7 +389,7 @@ class AdapterTests(unittest.TestCase):
         worker("w-new", 7, 5)  # a fresh worker on the same task: the old transcript no longer counts
         self.assertEqual(a.silent_workers(self.project, brain, root), {})
         (brain / "w-new/.system_generated/logs/transcript.jsonl").unlink()
-        data = {"toolCall": {"name": "invoke_subagent", "args": {"TypeName": '"game-studio-qa"'}},
+        data = {"toolCall": {"name": "invoke_subagent", "args": {"TypeName": '"game-studio-qa"', "Prompt": self.brief}},
                 "conversationId": root, "rootConversationId": root, "transcriptPath": str(own)}
         detach = a.studio()[0].detach
         try:
@@ -364,7 +412,7 @@ class AdapterTests(unittest.TestCase):
     def test_release_versions_match(self):
         plugin = json.loads(a.read(a.ROOT / ".claude-plugin/plugin.json"))
         market = json.loads(a.read(a.ROOT / ".claude-plugin/marketplace.json"))
-        self.assertEqual(plugin["version"], "1.27.0")
+        self.assertEqual(plugin["version"], "1.29.0")
         self.assertEqual(market["plugins"][0]["version"], plugin["version"])
 
 

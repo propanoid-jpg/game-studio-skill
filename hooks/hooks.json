@@ -25,6 +25,16 @@
     ],
     "PreToolUse": [
       {
+        "matcher": "^(Bash|PowerShell|Agent|Task|Write|Edit|MultiEdit|NotebookEdit|SendMessage|mcp__.*(write|edit|create|delete|update).*)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"${CLAUDE_PLUGIN_ROOT}/scripts/coordinator_reload.py\" claude",
+            "timeout": 20
+          }
+        ]
+      },
+      {
         "matcher": "Bash|PowerShell",
         "hooks": [
           {

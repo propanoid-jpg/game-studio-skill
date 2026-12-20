@@ -26,6 +26,10 @@ ROLE: <Feature/system worker | Art owner | Prep worker | Integration/validation 
        Release manager>  (definitions: <skill_dir>/references/roles.md)
 Work autonomously. Do not ask questions, do not talk to the user, do not launch sub-workers.
 
+After two failed reviews of one check include a ROOT CAUSE line here. Give evidence and a
+different approach, explain a new defect, or commission diagnosis only. After a failed
+corrective pass cite the final designer ruling before rebuilding.
+
 GOAL
 <one sentence: the outcome, not the steps>
 

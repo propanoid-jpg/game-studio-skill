@@ -168,6 +168,24 @@ header nav button:hover, header nav button:focus-visible { background:var(--wash
 [data-panel=weekly] .link { padding:2px; }
 [data-panel=weekly] tbody tr:last-child th { border:none; }
 [data-panel=weekly] .sec { margin:14px 0 7px; }
+.stages { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin:10px 0; }
+.stages button { display:grid; grid-template-columns:auto 1fr; align-items:center; gap:0 10px;
+  text-align:left; padding:9px 12px; border-left:3px solid var(--tone); min-width:0; white-space:normal; }
+.stages b { grid-row:span 2; font-size:23px; font-weight:600; }
+.stages small { color:var(--ink2); font-size:12px; }
+.stages [aria-pressed=true] { background:var(--wash); outline:1px solid var(--tone); }
+.stage-log { max-height:205px; overflow:auto; font-size:13px; border-bottom:1px solid var(--grid); margin-bottom:9px; }
+.stage-log .item { display:grid; grid-template-columns:46px 106px 60px 1fr; align-items:baseline; gap:6px; }
+.stage-log strong { font-size:12px; border-left:3px solid var(--tone); padding-left:7px; }
+.stage-log .detail { overflow-wrap:anywhere; min-width:0; }
+.stage-log .item[hidden] { display:none; }
+@media(max-width:900px) {
+  .stages { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .stages button { padding:6px; gap:0 6px; }
+  .stages b { font-size:19px; }
+  .stage-log .item { grid-template-columns:46px 106px 1fr; }
+  .stage-log .detail { grid-column:1/-1; }
+}
 .work-tag { color:var(--ink2); font-size:11px; margin-left:6px; }
 body.open header .path { display:none; }
 body.open header nav { flex-wrap:wrap; }
@@ -311,7 +329,7 @@ function jump(key) {
   if (!el.hasAttribute("tabindex")) el.tabIndex = -1;
   el.focus({preventScroll:true});
 }
-const sections = { tiles:"Overview", workers:"Workers", blockers:"Blockers", next:"Queue", weekly:"Weekly", learning:"Estimates" };
+const sections = { tiles:"Overview", progress:"Progress", workers:"Workers", blockers:"Blockers", next:"Queue", weekly:"Weekly", learning:"Estimates" };
 const nav = document.querySelector("header nav");
 for (const [key, label] of Object.entries(sections)) nav.append(h("button", {onclick:()=>jump(key), "data-go":key}, label));
 
@@ -509,11 +527,52 @@ function nextUp(S) {
       h("div", { cls: "sec" }, "row " + t.row + " · " + t.tag + " · " + t.kind.trim()))) : empty("Nothing can launch: every queued task waits, or the queue is empty."));
 }
 
-// Both lists hold the same number of rows, so the pair keeps one height and nothing below it moves.
+let stage = "";
+function progress(S) {
+  const rows = S.progress, labels = {
+    handoff:["Handoffs", "Handoff", "series-1"], pass:["Checks passed", "Passed", "good"],
+    fail:["Checks failed", "Failed", "critical"], done:["Tasks done", "Done", "ink2"]
+  };
+  const list = h("div", {cls:"stage-log", tabindex:"0", role:"region", "aria-label":"Today's progress, newest first"});
+  const buttons = h("div", {cls:"stages", role:"group", "aria-label":"Filter progress by outcome"});
+  const status = h("div", {cls:"sec", role:"status"});
+  function select(key) {
+    stage = key;
+    for (const button of buttons.children) button.setAttribute("aria-pressed", String(button.dataset.kind === key));
+    const visible = rows.filter(e => !key || e.kind === key);
+    status.textContent = key ? labels[key][0] + " · Select again to show all" : "All outcomes · Newest first";
+    list.replaceChildren(...visible.map(e => {
+      const [,label,tone] = labels[e.kind], title = S.ledger.titles[e.id]?.title || "Task #" + e.id;
+      return h("div", {cls:"item fr", style:"--tone:var(--" + tone + ")"},
+        h("span", {cls:"id", title:clockS(e.ts)}, clock(e.ts)),
+        h("strong", {}, label + (e.n ? " · " + e.n : "")), idEl(e.id),
+        h("div", {cls:"detail"}, e.note || title));
+    }));
+    if (!visible.length) list.append(empty("No matching activity today."));
+    list.scrollTop = 0;
+    if (list.isConnected) filter();
+  }
+  for (const [key,[label,,tone]] of Object.entries(labels)) {
+    const group = rows.filter(e => e.kind === key);
+    buttons.append(h("button", {"data-kind":key, style:"--tone:var(--" + tone + ")",
+      onclick:()=>select(stage === key ? "" : key)}, h("b", {}, group.length), h("span", {}, label),
+      h("small", {}, group.length ? "Latest " + clock(group[0].ts) : "None today")));
+  }
+  select(stage);
+  const done = rows.find(e => e.kind === "done");
+  const since = done ? rows.filter(e => e.ts > done.ts && e.kind === "handoff").length : 0;
+  return card("w12", "Today's progress", since ? since + " handoff" + (since === 1 ? "" : "s") +
+    " since the last task closed at " + clock(done.ts) + "." : "Select an outcome to filter the timeline.",
+    buttons, status, list, h("div", {cls:"sec"}, "Handoffs count running tasks returned to the queue with notes. Each check is counted separately. Done excludes deferrals."));
+}
+
 function recent(title, sub, list, when, none) {
-  return card("w6", title, sub, list.length ? h("table", {}, h("tbody", {}, list.slice(0, 8).map(t => h("tr", { cls: "fr", ...K("r:" + t.id, t.status) },
+  const table = items => h("table", {}, h("tbody", {}, items.map(t => h("tr", { cls: "fr", ...K("r:" + t.id, t.status) },
     h("td", { cls: "id", style: { whiteSpace: "nowrap" } }, ledgerTime(t[when])), h("td", {}, idEl(t.id), " ", t.title, h("div", { cls: "sec" }, [t.row && "row " + t.row, t.agent && "@" + t.agent, t.owner, t.status !== "done" && t.status !== "queued" && t.status].filter(Boolean).join(" · "))),
-    h("td", { style: { textAlign: "right", paddingRight: 0 } }, kindBadge(t)))))) : empty(none));
+    h("td", { style: { textAlign: "right", paddingRight: 0 } }, kindBadge(t))))));
+  return card("w6", title, sub, list.length ? table(list.slice(0, 8)) : empty(none),
+    list.length > 8 && h("details", {}, h("summary", {}, "Show " + (list.length - 8) + " more"),
+      h("div", { style: { maxHeight: "55vh", overflow: "auto" } }, table(list.slice(8)))));
 }
 
 // Cumulative flow: how many items sit in each status over time. A band that keeps widening is where work piles up.
@@ -859,6 +918,7 @@ function render(S) {
   if (S.error) els.push(panel("error", S.error, () => h("div", { cls: "banner", role: "alert" }, h("span", { cls: "ic critical", "aria-hidden": "true" }, "✕"), "The dashboard could not read the studio: " + S.error)));
   if (S.stale) els.push(panel("stale", 1, () => h("div", { cls: "banner" }, h("span", { cls: "ic warning" }, "⚠"), "The ledger is being written right now; this is the last picture that could be read.")));
   if (L) els.push(panel("tiles", [L.tally, L.severity, S.effort, S.engine.count, S.engine.cap, S.workers.map(w => w.state), S.history], () => tiles(S)));
+  if (L && S.progress) els.push(panel("progress", [S.progress, L.titles], () => progress(S)));
   if (!L && !S.error) els.push(panel("none", S.has_sql, () => h("div", { cls: "banner" }, h("span", { cls: "ic muted" }, "○"),
     S.has_sql ? "The ledger exists only as its text copy (ledger.sql). It is rebuilt by the first ledger command; the page fills in then." : "The ledger is empty: no scope rows yet. The page fills in as soon as rows are imported.")));
   if (L && S.capacity) els.push(panel("operations", [S.capacity, L.tally, S.weekly?.attribution, S.workers.map(w=>[w.state,w.task])], () => operations(S)));
@@ -872,7 +932,7 @@ function render(S) {
   if (S.workers) els.push(panel("engine", [S.engine.runs, L && L.titles], () => engine(S)));
   if (L) els.push(panel("severity", L.severity, () => severity(S)),
     panel("opened", L.opened, () => recent("Recently opened", "Newest tasks and findings (ledger time, to the minute)", L.opened, "created", "Nothing has been opened yet.")),
-    panel("closed", L.closed, () => recent("Recently closed", "Latest items done, or deferred by you", L.closed, "updated", "Nothing has been closed yet.")),
+    panel("closed", [L.closed, L.tally.closed], () => recent("Recently closed", L.tally.closed + " closed today · Done or deferred, newest first", L.closed, "updated", "Nothing has been closed yet.")),
     panel("flow", [S.history, L.tally.opened, L.tally.closed], () => flow(S)),
     panel("ageing", [L.open, S.metrics && S.metrics.usual, Math.floor(minute / 5)], () => ageing(S)));
   if (S.weekly) els.push(panel("weekly", S.weekly, () => weeklyReport(S.weekly)));

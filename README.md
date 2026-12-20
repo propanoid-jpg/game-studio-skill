@@ -375,6 +375,23 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.29.0** (review and recovery)
+  - Art owners inspect rendered defects before handoff. After two failures of one open check,
+    worker briefs need a ROOT CAUSE line. The gate uses local check events since the last pass.
+    A new defect on the same check needs an explanation. Independent review stays mandatory.
+  - AGY ignores stale transcripts from previous assignments when checking for silent workers.
+- **1.28.1** (studio dashboard)
+  - Today's progress separates handoffs, passed checks, failed checks and completed tasks.
+    Select a count to filter the timeline and a task number to inspect the evidence.
+- **1.28.0** (coordinator recovery after context compression)
+  - AGY and Claude Code require fresh coordinator reads after a transcript checkpoint.
+    The next worker launch returns current ledger status and a lease audit for review before retry.
+    Read the canonical skill, worker brief template, project configuration and AGY reference
+    (in AGY) in complete chunks. Workers and emergency ledger hold are exempt.
+  - Codex receives those files with its own runtime reference and the live checks directly via
+    a project SessionStart hook on compact. Reinstall native adapters and review new hooks in the host.
+  - Studio can expand the latest closures to show the whole day. AGY checks worker briefs,
+    guards private desktop captures and recognizes abbreviated task and skill names.
 - **1.27.0** (repair authority and targeted skill selection)
   - Separate required results from inherited implementation choices. Assign dependent sources
     together, iterate locally, recheck changed inputs and keep unmet requirements open.
