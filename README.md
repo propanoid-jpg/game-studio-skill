@@ -58,6 +58,16 @@ In Claude Code: `/plugin marketplace update game-studio`, then update `game-stud
 **Skill only (no plugin):** copy `skills/game-studio/` into `<project>/.claude/skills/game-studio/`
 or `~/.claude/skills/game-studio/`. You get the process, without agents, commands, hooks or options.
 
+### Direct mode
+
+To work directly while tracking changes in the shared ledger, put
+`<!-- game-studio:direct -->` on its own line outside the generated block in
+`AGENTS.md`, then rerun the adapters you use. Request Studio mode explicitly
+for coordinated work. Remove the marker and reinstall to restore coordinator defaults.
+The marker controls project instructions and context reloads. It does not disable agent tools.
+For Claude Code, import `@AGENTS.md` in `CLAUDE.md`, remove the project coordinator
+selection and disable the project plugin to avoid automatic coordinator hooks.
+
 ### Codex installation
 
 From a persistent clone of this repository (Python 3.11+):
@@ -375,6 +385,9 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.31.0** (optional direct mode)
+  - Codex and Antigravity preserve direct work and ledger tracking across adapter updates.
+    Codex restores the project mode after compaction.
 - **1.30.1** (combined worker budgets)
   - To cap the studio as well, set <max_workers> to the shared total and add `max_workers_per_coordinator` 4
     to the project limits. The smaller available budget governs launches.

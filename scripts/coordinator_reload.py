@@ -43,6 +43,10 @@ def reconcile(project):
 
 
 def codex_context(project):
+    agents = project / "AGENTS.md"
+    if agents.exists() and adapter.DIRECT in adapter.read(agents).splitlines():
+        return ("Re-read AGENTS.md. Preserve any explicit Studio request or worker assignment. "
+                "Otherwise continue in direct mode. Check the existing ledger task before resuming.")
     sections = [f"## {p}\n{adapter.read(p)}" for p in required(project, "codex")]
     return "\n\n".join(["Game Studio coordinator reload after compression.", *sections, reconcile(project)])
 

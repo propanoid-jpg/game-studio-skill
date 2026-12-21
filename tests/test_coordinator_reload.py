@@ -68,6 +68,23 @@ class ReloadTests(unittest.TestCase):
         self.append(type="CHECKPOINT")
         self.assertIn("SKILL.md", check(False))
 
+    def test_direct_mode_survives_install_and_compaction(self):
+        agents = self.root / "AGENTS.md"
+        adapter.install(self.root)
+        agents.write_text(adapter.DIRECT + "\n" + adapter.read(agents), encoding="utf-8")
+        for _ in range(2):
+            adapter.install(self.root)
+        rules = adapter.read(agents)
+        self.assertEqual(rules.count(adapter.direct_block()), 1)
+        self.assertNotIn("explicitly delegate", rules)
+        context = reload.codex_context(self.root)
+        self.assertIn("direct mode", context)
+        self.assertIn("ledger", context)
+        self.assertNotIn("Lease audit", context)
+        adapter.install(self.root, "antigravity")
+        self.assertIn("direct mode", adapter.read(self.root / ".agents/rules/game-studio.md"))
+        self.assertIn("only for explicit Studio", adapter.read(self.root / ".agents/skills/game-studio/SKILL.md"))
+
     def test_codex_compact_context(self):
         hooks = self.root / ".codex/hooks.json"
         hooks.parent.mkdir()
