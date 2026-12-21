@@ -86,6 +86,23 @@ class LedgerTests(unittest.TestCase):
         (self.studio / "ledger.db").write_bytes(b"")  # an empty database does not hide the copy
         self.assertIn("1/3 scope rows done", self.run_ledger("status"))
 
+    def test_batch_groups_ready_tasks_without_claiming_them(self):
+        for key in ("a", "b"):
+            self.run_ledger("row", "add", key, "Row")
+        self.run_ledger("add", "fix", "--row", "a")
+        self.run_ledger("add", "waiting", "--row", "a", "--after", "1")
+        self.run_ledger("add", "other", "--row", "b")
+        self.run_ledger("add", "related", "--row", "a")
+        self.run_ledger("finding", "polish", "--from", "none", "--row", "a", "--sev", "S3")
+        self.run_ledger("nice", "5", "--cleanup")
+        def batch(*args):
+            output = self.run_ledger("next", "--batch", *args)
+            return [line.split(" | ")[0] for line in output.splitlines()]
+        self.assertEqual(batch(), ["1", "4"])
+        self.assertEqual(batch("--row", "b"), ["3"])
+        self.assertEqual(batch("1"), ["1"])
+        self.assertEqual(batch("--row", "missing"), [])
+
     def test_next_spreads_over_scope_rows(self):
         for key in ("1", "2", "3"):
             self.run_ledger("row", "add", key, "Row " + key)

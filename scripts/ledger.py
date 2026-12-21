@@ -742,7 +742,7 @@ def running_count(con, who=None):
                        (who, who)).fetchone()[0]
 
 
-def capacity(con, d, rows):
+def capacity(con, d, rows, *, batch=False):
     import codex_adapter
     project = d.parent.parent
     limits = codex_adapter.caps(project)
@@ -758,6 +758,8 @@ def capacity(con, d, rows):
         print(f'Check resource conflicts before launch: codex_adapter.py lease list --project "{project}"')
     if hold:
         print("Launches on hold. Only after resume is authorised: ledger.py hold --off")
+    elif batch:
+        print("Review the batch before starting work. Delegation is optional.")
     elif free == 0:
         print("At worker cap. Review a return before launching.")
     elif not rows:
@@ -1033,6 +1035,9 @@ def main(argv=None):
     s = sub.add_parser("next", help="launchable tasks (nothing they wait for is open), best first: S0, then "
                        "priority, then the one that frees most waiting work, then rows closest to done")
     s.add_argument("n", nargs="?", type=int, default=10, help="maximum task rows. Capacity guidance goes to stderr")
+
+    s.add_argument("--batch", action="store_true", help="suggest up to eight required tasks from one scope row")
+    s.add_argument("--row", help="limit candidates to this scope row")
 
     for name, command in sub.choices.items():
         command.epilog = "Example: ledger.py " + LEDGER[name]
@@ -1339,7 +1344,15 @@ def main(argv=None):
         if a.n < 1:
             p.error("Request at least one task with ledger.py next 1")
         eligible = launchable(con, None)
-        rows, notice, cost = eligible[:a.n], None, None
+        candidates = [r for r in eligible if a.row is None or r[1] == a.row]
+        if a.batch:
+            candidates = [r for r in candidates if "nice-to-have" not in r[3] or "frees " in r[2]]
+            if candidates:
+                scope = candidates[0][1]
+                # Unscoped tasks have no common outcome. Review one on its own.
+                candidates = ([r for r in candidates if r[1] == scope][:8]
+                              if scope != "NO ROW" else candidates[:1])
+        rows, notice, cost = candidates[:a.n], None, None
         try:
             if os.environ.get("GAME_STUDIO_ESTIMATES") == "off":
                 raise LookupError  # estimates are an extra: the list is printed without them if anything about them fails
@@ -1349,7 +1362,10 @@ def main(argv=None):
         ranked = rank(con, rows, cost)
         show(ranked)  # again: the estimates break ties
         with redirect_stdout(sys.stderr):  # keep next stdout parseable as rows
-            capacity(con, d, ranked + eligible[a.n:])
+            if a.batch or a.row is not None:
+                capacity(con, d, ranked, batch=True)
+            else:
+                capacity(con, d, ranked + eligible[a.n:])
         if notice:
             print(notice)
         for p in dep_problems(con):  # fix these first: they hide work from this list or let it out early

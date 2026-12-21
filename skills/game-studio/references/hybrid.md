@@ -1,0 +1,49 @@
+# Hybrid director workflow
+
+Apply to autonomous goals only. Explicit Studio requests use the full Studio workflow.
+Assigned workers execute their own scope and never coordinate the queue.
+
+## Plan a batch
+
+1. The current session owns design, architecture, integration and acceptance. Read the goal,
+   relevant project limits, existing decisions and the current roadmap. Check ledger status,
+   ownership, launch holds and leases. Resume only your own confirmed unfinished work.
+2. Use the ledger command from AGENTS.md with `next --batch` (add `--row KEY` for scoped work).
+   Respect the goal boundary. The ledger ranks critical findings and blockers first and
+   groups ready work by row. Inspect `show ID`, affected files, dependencies and checks.
+   Compare other rows with `next` when necessary. Skip occupied, blocked and deferred work.
+   Include optional cleanup only when it unblocks required work or the user requested it.
+3. Pick one testable outcome and usually 3?8 related tasks. Take fewer for risky or
+   isolated changes. Never pad a batch. State the outcome, IDs, constraints, owners
+   and integration check before execution. Start each task only when ready to work.
+   If a claim fails, refresh ownership and replan.
+
+## Execute
+
+- Keep cross-system design, ambiguous work and risky fixes with the director. Implement
+  directly whenever faster. Use the strongest available authorized reasoning model for
+  complex decisions. The host controls the running model.
+- Delegate only when permitted and worthwhile. Use a medium developer for bounded
+  features and debugging, a light worker for mechanical edits and focused tests.
+  Use the adapter's existing tier and role profiles where supported. If unavailable,
+  work directly. Never invent model IDs or bypass project or runtime limits.
+- Give each delegate IDs, allowed files, expected behavior, constraints and concrete
+  checks. Apply required worker hard limits and launch safeguards. Parallelize only
+  independent changes with disjoint writes and available resource leases. No extra
+  handoff document is required by Hybrid mode. Ask for changed paths and test evidence.
+- After a failure diagnose before retrying. After two failed attempts stop repeating
+  the assignment, take over or escalate to a stronger permitted model for root cause.
+  Preserve failed evidence. Record real blockers and continue independent work.
+
+## Review and resume
+
+Inspect diffs and evidence, verify the combined outcome with focused integration or
+gameplay checks and honor independent review gates. Only close tasks with verified
+checks. Record regressions as linked findings. Requeue unfinished work with a precise
+note and release resources after workers stop. Never close on a worker report alone.
+
+Use ledger milestones, rows, dependencies and task notes as the persistent roadmap.
+At each batch boundary update them with changed priorities, outstanding decisions and
+next steps. Report IDs, evidence and blockers briefly. Re-read live state and repeat
+until the requested outcome is met, paused or no in-scope work can proceed. Never
+expand the goal or resume a hold without authorization.

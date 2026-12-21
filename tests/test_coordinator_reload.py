@@ -85,6 +85,29 @@ class ReloadTests(unittest.TestCase):
         self.assertIn("direct mode", adapter.read(self.root / ".agents/rules/game-studio.md"))
         self.assertIn("only for explicit Studio", adapter.read(self.root / ".agents/skills/game-studio/SKILL.md"))
 
+    def test_hybrid_upgrade_reload_and_rollback(self):
+        agents = self.root / "AGENTS.md"
+        agents.write_text("Keep local rules")
+        adapter.install(self.root, mode="direct")
+        adapter.install(self.root, mode="hybrid")
+        adapter.install(self.root, "antigravity")
+        self.assertEqual(adapter.install(self.root)["mode"], "hybrid")
+        rules = adapter.read(agents)
+        self.assertIn("Keep local rules", rules)
+        self.assertIn("individual requests", rules)
+        self.assertIn("/goal", rules)
+        self.assertEqual(rules.count("hybrid.md"), 1)
+        self.assertNotIn(adapter.DIRECT, rules)
+        self.assertIn("hybrid mode", reload.codex_context(self.root))
+        rule = self.root / ".agents/rules/game-studio.md"
+        self.assertIn("hybrid mode", adapter.read(rule))
+        self.assertTrue((adapter.ROOT / "skills/game-studio/references/hybrid.md").is_file())
+        adapter.install(self.root, mode="direct")
+        self.assertIn("direct mode", adapter.read(rule))
+        adapter.install(self.root, mode="studio")
+        self.assertIn(adapter.coordinator_block().strip(), adapter.read(agents))
+        self.assertNotIn("direct mode", adapter.read(rule))
+
     def test_codex_compact_context(self):
         hooks = self.root / ".codex/hooks.json"
         hooks.parent.mkdir()

@@ -14,6 +14,9 @@ import codex_adapter as adapter
 
 def required(project, runtime):
     skill = adapter.ROOT / "skills/game-studio"
+    agents = project / "AGENTS.md"
+    if runtime == "antigravity" and agents.exists() and adapter.project_mode(adapter.read(agents)) == "hybrid":
+        return [agents, skill / "references/hybrid.md"]
     paths = [skill / "SKILL.md", skill / "templates/worker-brief.md"]
     if runtime != "claude":
         paths.append(skill / "references" / (runtime + ".md"))
@@ -44,7 +47,12 @@ def reconcile(project):
 
 def codex_context(project):
     agents = project / "AGENTS.md"
-    if agents.exists() and adapter.DIRECT in adapter.read(agents).splitlines():
+    mode = adapter.project_mode(adapter.read(agents)) if agents.exists() else "studio"
+    if mode == "hybrid":
+        return ("Re-read AGENTS.md. Preserve explicit Studio requests and worker assignments. "
+                "Resume autonomous goals in hybrid mode from the roadmap and live ledger. "
+                "Handle individual requests directly.")
+    if mode == "direct":
         return ("Re-read AGENTS.md. Preserve any explicit Studio request or worker assignment. "
                 "Otherwise continue in direct mode. Check the existing ledger task before resuming.")
     sections = [f"## {p}\n{adapter.read(p)}" for p in required(project, "codex")]

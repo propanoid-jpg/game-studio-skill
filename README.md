@@ -58,6 +58,21 @@ In Claude Code: `/plugin marketplace update game-studio`, then update `game-stud
 **Skill only (no plugin):** copy `skills/game-studio/` into `<project>/.claude/skills/game-studio/`
 or `~/.claude/skills/game-studio/`. You get the process, without agents, commands, hooks or options.
 
+### Hybrid mode
+
+Run `python scripts/codex_adapter.py install --project PATH --mode hybrid`.
+The project remembers the mode across Codex and Antigravity reinstalls.
+Use `--mode direct` or `--mode studio` to switch back. For Claude Code follow the
+project import and hook settings below.
+
+Individual requests run directly. For example, `/goal Finish the inventory ledger row`
+asks the current session to direct related work, delegate selectively and review
+integration before closure. Explicit Studio requests use full coordination.
+Run `ledger.py next --batch` from the game with the script path in AGENTS.md
+to preview up to eight ready candidates. Add `--row KEY` to focus the selection.
+See [the director workflow](skills/game-studio/references/hybrid.md).
+Model selection and delegation depend on the host runtime and permissions.
+
 ### Direct mode
 
 To work directly while tracking changes in the shared ledger, put
@@ -385,6 +400,8 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.32.0** (Hybrid mode)
+  - Added project mode switching, scoped ledger batches and director review for autonomous goals.
 - **1.31.0** (optional direct mode)
   - Codex and Antigravity preserve direct work and ledger tracking across adapter updates.
     Codex restores the project mode after compaction.
