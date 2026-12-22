@@ -109,7 +109,7 @@ def run(armature=None, meshes=None, method="auto", limit=4, clean=0.01, **_):
         kind = {"auto": "ARMATURE_AUTO", "envelope": "ARMATURE_ENVELOPE", "empty": "ARMATURE_NAME"}[method]
         _parent(obs, arm, kind)
     for ob in obs:
-        used = method
+        used = "heat" if method == "auto" else method
         if method == "proxy" or (method == "auto" and unweighted(ob, arm) > 0.02 * len(ob.data.vertices)):
             used = "proxy"
             _proxy_weights(ob, arm)
