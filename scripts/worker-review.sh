@@ -21,7 +21,7 @@ case "$model:$role" in
   *:) ;;
   fable:designer) ;;
   fable:*) above=1 ;;
-  opus:art-owner|opus:asset-gen|opus:audio-gen|opus:balance|opus:designer) ;;
+  opus:art-owner|opus:asset-gen|opus:audio-gen|opus:balance|opus:designer|opus:feature-dev|opus:ui-dev|opus:visual-review) ;;
   opus:*) above=1 ;;
   sonnet:knowledge-keeper|sonnet:surveyor) above=1 ;;
 esac

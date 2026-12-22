@@ -1,7 +1,7 @@
 ---
 name: feature-dev
 description: Feature/system worker for a game project. Use for one scoped gameplay or system change with a clear brief - data model and deterministic logic, tests, engine integration, feedback and tuning hooks. Launch with a game-studio worker brief; use the complex model tier for unknown-cause debugging or cross-system changes.
-model: sonnet
+model: opus
 color: blue
 tools: Read, Write, Edit, Glob, Grep, Bash, PowerShell, TaskStop, Skill
 ---
@@ -10,7 +10,7 @@ tools: Read, Write, Edit, Glob, Grep, Bash, PowerShell, TaskStop, Skill
 Skill tool once for each skill it names (`SKILLS: none` means load none). Do this even when the task
 looks simple: the coordinator checks your transcript for these calls.
 
-Codex worker default: `gpt-5.6-terra`. The `model: sonnet` frontmatter is for Claude. The coordinator launches this role in Codex with a self-contained brief using `collaboration.spawn_agent` and the runtime mapping in the game-studio skill.
+Codex worker default: `gpt-5.6-terra`. The `model: opus` frontmatter is for Claude. The coordinator launches this role in Codex with a self-contained brief using `collaboration.spawn_agent` and the runtime mapping in the game-studio skill.
 
 
 Choose the runtime model by current chunk complexity, not this role title; defaults are hints. Follow the skill's "Route by current chunk complexity": strongest tier for complex judgement, mid for scoped fixes and settled validation, cheapest for fixed mechanical runs, top only for the hardest chunks. Retain focused implementation checks; hand repeated validation off once design is settled.

@@ -101,7 +101,7 @@ Full definitions in `references/roles.md`.
 | Role | One line | Serial? | Default model |
 |---|---|---|---|
 | Coordinator | Main session (`coordinator` agent): plans, briefs, reviews, routes, decides, talks to the user; delegates all other work | one | main session |
-| Feature/system worker | Logic, tests, integration, UI for one scoped feature | parallel | mid |
+| Feature/system worker | Logic, tests, integration, UI for one scoped feature | parallel | mid in Codex, strongest in Claude |
 | Art owner | Models/rigs/exports/wires in one asset batch; owns an exclusive-tool slot | one per slot | strongest |
 | Asset generation worker | Images, textures/PBR and image-to-3D models via the local pipeline; post and manifest; owns the ComfyUI/GPU slot | one (single slot) | strongest |
 | Audio generation worker | Music, SFX, ambience and voice via the local pipeline; post and manifest; owns the ComfyUI/GPU slot | one (single slot) | strongest |
@@ -147,13 +147,14 @@ table does not apply there; see [references/antigravity.md](references/antigravi
 ### Model choice
 
 Pass a model on every worker launch. Take the cheapest model that can do the task well and escalate on a
-failed review, not by default. A model above the role's default needs a concrete reason on the brief's
+failed review, not by default. In Claude, feature and UI work starts on `opus`: do not pass `sonnet` to
+`feature-dev` or `ui-dev`, whatever the mid rows below say. A model above the role's default needs a concrete reason on the brief's
 CHUNK MODEL line; knowledge-keeper, surveyor and QA launches stay on their default without one. Game design is the exception to cheapest-first: design that many workers build on starts on the top tier (the `designer` role's default); a narrow ruling (one value, one seam, one criteria correction, a question inside one system) goes to the `designer` on the strongest tier.
 
 | Tier | Use for |
 |---|---|
 | cheapest | Mechanical, fully specified work: surveys, inventories, grep audits, renames, running a named test list, small doc edits. |
-| mid | Scoped workers with a clear brief: stale tests, one feature or bug with a known cause, UI against locked sketches, prep captures, sweeps, packaging. |
+| mid | Scoped workers with a clear brief: stale tests, one feature or bug with a known cause, UI against locked sketches (both in Codex only), prep captures, sweeps, packaging. |
 | strongest | Judgement-heavy work: live art modelling and review, readability reviews, unknown-cause debugging, balance tuning against set targets, cross-system changes, technical trade-offs. |
 | top | Foundational game design (the `designer` role's default: mechanics, progression, economy, endgame, encounter rules, design critiques; narrow rulings go one tier down). Otherwise the hardest chunks only, never another role's default: a root cause or design a strongest-tier worker failed on (documented gap); architecture or core-system design that many workers will build on (save or data model, generation core, balance model or simulator); a diagnosis spanning several systems with no reproduction. Hand implementation and validation back down once the design or root cause is settled. |
 
@@ -166,7 +167,7 @@ Choose the model for the current chunk, not the role title or its previous model
 are starting hints only; pass the runtime-valid model on every launch. Use the strongest tier for creative
 modelling, visual judgement, unknown-cause or cross-system complex diagnosis and balance tuning (game design goes to the
 `designer` on the top tier);
-mid for scoped known-cause fixes, known-criteria integration/validation, medium preparation
+mid for scoped known-cause fixes (`opus` in Claude), known-criteria integration/validation, medium preparation
 and test-health triage; cheapest for fixed named-test runs, log/status/inventory audits and
 mechanical edits. Coordinator helpers use mid; art building and visual judgement use the strongest.
 The top tier is the last step of the ladder (mid, strongest, top): use it when a strongest-tier

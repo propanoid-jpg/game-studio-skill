@@ -109,7 +109,7 @@ def markdown_role(name):
     # display name drops the agent), flash runs Gemini Hydrogen (high), pro runs Gemini Helium (xhigh),
     # flash_lite runs the older gemini-3.5-flash-lite (not used), inherit runs the session model
     # (Neon or Carbon), and invoke_subagent's Model parameter does not override the role file.
-    tier = "pro" if name == "visual-review" else {"haiku": "flash", "sonnet": "pro"}.get(metadata.get("model"), "inherit")
+    tier = "pro" if name in ("feature-dev", "ui-dev", "visual-review") else {"haiku": "flash", "sonnet": "pro"}.get(metadata.get("model"), "inherit")
     return ("---\n" + MARK + "\nname: game-studio-" + name + "\ndescription: " +
             json.dumps(metadata["description"], ensure_ascii=False) +  # a JSON string is a valid YAML scalar
             "\nsubagent: true\nmainAgent: false\nmodel: " + tier + "\ntools: [" + ", ".join(tools) + "]\n---\n\n" +

@@ -13,8 +13,8 @@ In Claude, with the `game-studio` plugin installed, each worker role has an agen
 
 | Role | Agent | Claude default | Codex default |
 |---|---|---|---|
-| Feature/system worker | `feature-dev` | sonnet (opus for unknown-cause debugging) | gpt-5.6-terra (gpt-6.1-sol for unknown-cause debugging) |
-| Feature worker on UI | `ui-dev` | sonnet | gpt-5.6-terra |
+| Feature/system worker | `feature-dev` | opus | gpt-5.6-terra (gpt-6.1-sol for unknown-cause debugging) |
+| Feature worker on UI | `ui-dev` | opus | gpt-5.6-terra |
 | Art owner (one per slot) | `art-owner` | opus | gpt-6.1-sol |
 | Asset generation worker | `asset-gen` | opus | gpt-6.1-sol |
 | Audio generation worker | `audio-gen` | opus | gpt-6.1-sol |

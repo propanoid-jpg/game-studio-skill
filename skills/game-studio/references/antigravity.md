@@ -53,8 +53,8 @@ makes the agent undiscoverable), and the `Model` parameter of `invoke_subagent` 
 | Claude model of the role | Role file | Runs on | Roles |
 |---|---|---|---|
 | haiku | `flash` | Gemini Hydrogen (high) | surveyor, knowledge-keeper |
-| sonnet | `pro` | Gemini Helium (xhigh) | feature-dev, ui-dev, integration, prep, qa, visual-review, release-manager, coordinator-helper |
-| opus, fable | `inherit` | the session model, one for all five (Neon is opus level, Carbon is fable level) | designer, art-owner, balance, asset-gen, audio-gen |
+| sonnet; opus for feature-dev, ui-dev, visual-review | `pro` | Gemini Helium (xhigh) | feature-dev, ui-dev, integration, prep, qa, visual-review, release-manager, coordinator-helper |
+| other opus roles, fable | `inherit` | the session model, one for all five (Neon is opus level, Carbon is fable level) | designer, art-owner, balance, asset-gen, audio-gen |
 
 Neon and Carbon reach a worker only through `inherit`, and all `inherit` roles share the one session
 model, so run the session on Gemini Neon or Carbon (`agy --model gemini-4-neon-high`, or `/model`).

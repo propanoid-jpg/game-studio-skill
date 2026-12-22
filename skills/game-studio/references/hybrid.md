@@ -29,8 +29,8 @@ Assigned workers execute their own scope and never coordinate the queue.
   `subagent_type`. Codex uses `agent_type` and Antigravity uses `TypeName`, both with
   `game-studio-<role>`. Use art-owner for Blender, feature-dev for game code, ui-dev for UI,
   prep for capture setup, integration for combined checks and visual-review for independent art review.
-  In Claude Code give art building, visual review and unknown-cause debugging to `opus`, bounded work with
-  a known cause and generation batches to `sonnet`, and call `fable` when `opus` has failed on the same cause.
+  In Claude Code give art building, generation, visual review, game code, UI and debugging to `opus`, preparation
+  and combined checks to `sonnet`, and call `fable` when `opus` has failed on the same cause.
 - A role file carries the worker rules and sends the worker to the project's hard limits. Keep the brief to
   the goal, target, owned files, worked example and lessons, and the check. Paste no rule blocks and set no
   limit on tool calls, images or rounds. The machine caps (engine runs, art slots, memory, disk) stay.

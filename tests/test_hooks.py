@@ -88,14 +88,14 @@ class HookTests(unittest.TestCase):
     def test_launch_above_role_default_needs_a_reason(self):
         def launch(role, model, prompt):
             return run("worker-review.sh", '{"tool_input":{"subagent_type":"game-studio:%s","model":"%s","prompt":"%s"}}' % (role, model, prompt))
-        self.assertIn("no CHUNK MODEL reason", launch("feature-dev", "opus", "fix it"))
+        self.assertIn("no CHUNK MODEL reason", launch("feature-dev", "fable", "fix it"))
         self.assertIn("no CHUNK MODEL reason", launch("knowledge-keeper", "sonnet", "sync"))
         self.assertIn("no CHUNK MODEL reason", launch("prep", "fable", "plan"))
-        self.assertIn("no CHUNK MODEL reason", launch("visual-review", "opus", "review"))
+        self.assertIn("no CHUNK MODEL reason", launch("visual-review", "fable", "review"))
         general = run("worker-review.sh", '{"tool_input":{"subagent_type":"general-purpose","model":"opus","prompt":"x"}}')
         self.assertNotIn("no CHUNK MODEL reason", general)
-        for role, model, prompt in (("feature-dev", "opus", "CHUNK MODEL: opus; reason: unknown cause"),
-                                    ("feature-dev", "sonnet", "fix it"), ("art-owner", "opus", "build"), ("visual-review", "sonnet", "review"),
+        for role, model, prompt in (("feature-dev", "fable", "CHUNK MODEL: fable; reason: opus failed on the cause"), ("ui-dev", "opus", "menu"),
+                                    ("feature-dev", "opus", "fix it"), ("art-owner", "opus", "build"), ("visual-review", "opus", "review"),
                                     ("designer", "fable", "design the endgame")):
             out = launch(role, model, prompt)
             self.assertIn("launched", out)

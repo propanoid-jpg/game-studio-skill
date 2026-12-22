@@ -244,8 +244,8 @@ table does not apply there; see [references/antigravity.md](skills/game-studio/r
 
 | Agent | Role | Model |
 |---|---|---|
-| `feature-dev` | One scoped feature or system change | sonnet (pass opus for unknown-cause debugging) |
-| `ui-dev` | Interface change against a sketch and locked criteria | sonnet |
+| `feature-dev` | One scoped feature or system change | opus |
+| `ui-dev` | Interface change against a sketch and locked criteria | opus |
 | `art-owner` | Live art-tool work on one exclusive slot; several may run in parallel | opus |
 | `asset-gen` | Image, texture/PBR and 3D generation on the single ComfyUI/GPU slot | opus |
 | `audio-gen` | Music, SFX, ambience and voice generation on the single ComfyUI/GPU slot | opus |
@@ -254,7 +254,7 @@ table does not apply there; see [references/antigravity.md](skills/game-studio/r
 | `qa` | Test sweeps (only when the user asks), stale and flaky tests | sonnet |
 | `designer` | Game design decisions and docs: mechanics, progression, economy, endgame, design critiques | fable |
 | `balance` | Probes, tuning, before/after tables | opus |
-| `visual-review` | Live-play readability review and presentation polish | sonnet |
+| `visual-review` | Live-play readability review and presentation polish | opus |
 | `knowledge-keeper` | Vault setup, sync, compile and lint | haiku |
 | `release-manager` | Release checklist and packaging, only on user approval | sonnet |
 | `surveyor` | Read-only inventories, grep audits, log summaries | haiku |
@@ -410,6 +410,8 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.34.2**: `feature-dev` and `ui-dev` run on opus in Claude (Codex and Antigravity keep their tiers), and the
+  launch reminder knows the opus default of `visual-review`.
 - **1.34.1**: the dashboard names the coordinators paused with `hold --mine`.
 - **1.34.0** (quality first for Hybrid mode)
   - No limits on tool calls, images or repair rounds. Workers go on until their checks pass and change the
