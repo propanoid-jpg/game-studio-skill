@@ -35,7 +35,7 @@ class VendorTests(unittest.TestCase):
                 self.assertRegex(front, r"(?m)^description:")
                 self.assertNotIn(name, seen, "defined twice")
                 seen[name] = folder
-        self.assertEqual(len(seen), 7 + 143)
+        self.assertEqual(len(seen), 7 + 122)
         audit = (ROOT / "skills/game-studio/references/skill-audit.md").read_text(encoding="utf-8")
         self.assertCountEqual(re.findall(r"^\| `([a-z0-9-]+)` \|", audit, re.M), seen.keys())
 

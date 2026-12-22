@@ -137,29 +137,5 @@
     "files": {
       "LICENSE": "LICENSE"
     }
-  },
-  "triz": {
-    "repo": "https://github.com/truinorva/triz-skills",
-    "commit": "11cdf716206bcf65b67802742afa9443c2e04bae",
-    "version": "1.2.0",
-    "licence": "MIT",
-    "skills": [
-      "technical-triz/skills/*"
-    ],
-    "skip": [
-      "patent-analyzer",
-      "innovation-checklist",
-      "sustainability-assessment"
-    ],
-    "files": {
-      "LICENSE": "technical-triz/LICENSE"
-    },
-    "preface": "> **Added by game-studio: worker use.** A worker that loads this skill from its brief has no user to talk to. Take the automatic mode, or run the whole procedure in one pass where the skill has no modes. Wherever the text says to ask the user, wait for a confirmation or send an opening message, answer from the brief and the project's docs yourself, carry on, and list each such assumption in the handoff. \"System\", \"component\" and \"product\" mean the game system the brief names: a mechanic, a feature, code, a pipeline or content. Write an export file only when the brief asks for one. The dialogue as written is for a user-driven main session only.",
-    "replace": [
-      [
-        "; contradictions extracted from patent texts to `patent-analyzer`.",
-        "."
-      ]
-    ]
   }
 }

@@ -5,7 +5,7 @@ Blocks, in studio projects only:
 - a game-studio worker launch whose brief names no open ledger task (LEDGER: ... task <id>);
 - a launch of a role with the Skill tool whose brief has no SKILLS line, or names a game-studio
   skill that does not exist;
-- an edit that grows the queue doc past 10 KB (tasks belong in the ledger);
+- an edit that grows a configured queue doc past 10 KB (tasks belong in the ledger);
 - a shell command that edits, appends to or overwrites an existing .md doc (sed -i, >, >>, tee,
   Set-Content, open(..., 'w')): docs are edited with the Edit tool.
 After an allowed launch it marks the task running. Plugin option enforce_ledger = warn turns
@@ -338,7 +338,7 @@ def launch(event, data, root):
 
 
 def queue_doc_growth(event, tool, tool_input, root):
-    queue = norm(os.environ.get("CLAUDE_PLUGIN_OPTION_QUEUE_DOC") or "docs/TODO.md").lstrip("./")
+    queue = norm(os.environ.get("CLAUDE_PLUGIN_OPTION_QUEUE_DOC") or "").lstrip("./")
     path = norm(tool_input.get("file_path", ""))
     if not queue or not (path == queue or path.endswith("/" + queue)):
         return
@@ -354,7 +354,7 @@ def queue_doc_growth(event, tool, tool_input, root):
                          - len(str(e.get("old_string", "")).encode("utf-8")) for e in edits)
     if new > size and new > QUEUE_LIMIT:
         say(event, f"game-studio: edit refused. The queue doc would grow to {new // 1024} KB (limit 10 KB). It "
-            "holds user directions, the PAUSED block and the pending lists only: tasks, status and findings "
+            "holds dated user directions only: tasks, checkpoints, status and findings "
             "go in the ledger. An edit that shrinks it is allowed.", True)
 
 

@@ -4,7 +4,7 @@ Save as `<project>/.claude/game-studio/project.md` (plugin install) or as `proje
 `SKILL.md` (skill copied into the project). The skill's `<placeholders>` resolve to the values here.
 
 Plugin options (`/config`, section game-studio) mirror some of these values for the hooks and
-agents: `queue_doc`, `decision_log` (the coordinator may edit both directly), `evidence_dir`,
+agents: `decision_log` (the coordinator may edit it directly), `evidence_dir`,
 `engine_process` (process-name substring counted by the engine-cap warning) and `max_engine_runs`
 (the total cap). `enforce_delegation` (`warn` or `block`) sets what the delegation check does when
 the main session writes other files. Keep them equal to the values below.
@@ -14,7 +14,7 @@ the main session writes other files. Keep them equal to the values below.
 - Name: <project>
 - Workspace root: <workspace_root>   Engine project root: <engine_root>
 - Instruction file: <e.g. AGENTS.md or CLAUDE.md>
-- Task queue doc (`<queue_doc>`): <path>   Decision log: <path or knowledge-base page>
+- Tasks, checkpoints and pauses: the ledger, no queue document.   Decision log: <path or knowledge-base page>
 - Evidence folder (`<evidence_dir>`): <path>/<stream>/<task>/
 - Art sources (`<art_source_dir>`): <path>   Runtime assets: <path>   Release output (`<release_dir>`): <path>
 
@@ -43,7 +43,7 @@ the main session writes other files. Keep them equal to the values below.
 | Tool | Slots | Address per slot | Launch / health check | Close rule |
 |---|---|---|---|---|
 | <e.g. art app> | <N, e.g. 4 parallel instances> | <ports/profiles> | <commands> | <save check first> |
-| ComfyUI / GPU | 1 (always exactly one) | <comfyui_url> | <health check command> | <one queue, one owner; lease named in queue doc> |
+| ComfyUI / GPU | 1 (always exactly one) | <comfyui_url> | <health check command> | <one queue, one owner; claimed with `codex_adapter.py lease claim`> |
 
 Shared single-owner sources: <files>
 
@@ -103,7 +103,7 @@ a missing vault with ad-hoc docs.
 - Lookup: read `<wiki_root>/wiki/index.md` first, then the relevant pages; cite the wiki page
   and the repo source path. Update only via knowledge-keeper briefs; sync and lint with
   `scripts/wiki-lint.py <wiki_root> --project-root <workspace_root>`.
-- Decision log / status page: <wiki page, e.g. [[decision-log]]>, or the queue doc if no vault
+- Decision log / status page: <wiki page, e.g. [[decision-log]]>, or a docs page if no vault
 
 ## Quality bar and worker cap
 

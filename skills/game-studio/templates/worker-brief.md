@@ -38,7 +38,7 @@ GOAL
 <one sentence: the outcome, not the steps>
 
 CONTEXT
-- User direction / queue lines: <quote or cite <queue_doc> section and date>
+- User direction / ledger lines: <quote, or cite the decision log entry or ledger task and its date>
 - Vault lookup (mandatory when a vault is configured; a pure code task is exempt unless it touches a documented system): <wiki/index.md, then pages consulted, or "vault does not answer: <question>" as a keeper finding>
 - Docs and prior handoffs: <paths>
 - Start points: <files with function names or line anchors, so the worker needs no orientation pass>

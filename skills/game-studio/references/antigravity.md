@@ -1,7 +1,7 @@
 # Antigravity adapter
 
 Use this reference when the studio runs in Google Antigravity (the `agy` CLI or the app). The
-process, the ledger, the queue doc and the evidence folders are the same as in Claude Code and
+process, the ledger and the evidence folders are the same as in Claude Code and
 Codex, so a session started with `agy` in the project continues the work the last session left.
 
 ## Install
@@ -35,7 +35,7 @@ the ledger commands.
 ## Continue the work
 
 Run `agy` from the project root. The rule tells the session to read the studio project file, the
-project's `CLAUDE.md` and the top of the queue doc, run `ledger.py status`, and follow the `studio-resume` skill. For running tasks, inspect
+project's `CLAUDE.md`, run `ledger.py status`, and follow the `studio-resume` skill. For running tasks, inspect
 `ledger.py show ID` and `codex_adapter.py lease audit --project .`. Verify ownership and worker exit.
 Review the evidence before accepting or requeueing your own work. Leave other active sessions alone.
 

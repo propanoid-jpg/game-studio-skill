@@ -174,29 +174,3 @@ first-pass acceptance, regressions, calls and time. Do not remove expertise base
 | Skill | Use | Selection guidance |
 | --- | --- | --- |
 | `blender-production` | Example | Use for multi-stage planning. Keep simple part edits local and preserve approved work. |
-
-## TRIZ
-
-| Skill | Use | Selection guidance |
-| --- | --- | --- |
-| `76-standard-solutions` | Method | For a clearly described physical interaction. Skip taxonomy for a known offset. |
-| `cause-effect-chain-analysis` | Method | For a recurring symptom with multiple plausible causes. Test the chain against evidence. |
-| `contradiction-solver` | Method | For two competing outcomes. Verify the conflict is real before generating options. |
-| `derivative-resources` | Method | For overlooked derivatives of available resources. Avoid speculative subsystems. |
-| `feature-transfer` | Method | Borrow a useful property of another solution within project constraints. |
-| `function-analysis` | Method | Map responsibilities when ownership is unclear. Skip for a single known owner. |
-| `function-analysis-advanced` | Method | Add temporal or spatial detail when a basic map misses the fault. |
-| `function-interaction-analysis` | Method | Trace a harmful interaction between components. Skip redundant system diagrams. |
-| `function-oriented-search` | Method | Explore how another domain performs the function. Check feasibility locally. |
-| `ideality` | Method | Clarify the desired result before cutting cost. Keep required behaviours explicit. |
-| `interactive-trimming` | Method | Use guided simplification only when alternatives matter. Worker mode skips interviews. |
-| `mpv-analysis` | Method | Prioritise quality factors from player evidence. Avoid invented preference scores. |
-| `physical-contradictions` | Method | Use when a parameter genuinely needs opposite values in different conditions. |
-| `problem-operator` | Method | Compare prevention, mitigation and recovery for repeated failures. |
-| `resource-analysis` | Method | Inventory available assets or tools when a dependency is missing. |
-| `root-cause-analysis` | Method | Use for an unexplained repeat failure. Direct reproduction suffices for a known cause. |
-| `root-conflict-analysis` | Method | Separate competing requirements from accidental implementation constraints. |
-| `smart-little-people` | Method | Optional analogy for ideation after conventional approaches stall. Verify physically. |
-| `system-description` | Method | Define boundaries for ambiguous multi-system work. Skip restating a complete brief. |
-| `system-operator` | Method | Explore changes across time or scale. Skip routine corrective work. |
-| `trimming` | Method | Remove redundant components only after assigning and testing their required functions. |

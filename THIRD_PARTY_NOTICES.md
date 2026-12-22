@@ -11,7 +11,6 @@ from it.
 | `vendor/blender-skills/` | [EL4CTEO/blender-skills](https://github.com/EL4CTEO/blender-skills) | 1.4.2, `9e2c3aa216bafc7561287b1dcd3a40a09e69f508` | MIT (`vendor/blender-skills/LICENSE`) | (c) 2026 EL4CTEO |
 | `vendor/awesome-gamedev/` | [gamedev-skills/awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) | `523eb36dee00ab9c4c1d7a5eff1406e49ea5bc10` | Apache-2.0 (`vendor/awesome-gamedev/LICENSE`, `NOTICE`) | (c) 2026 Abhishek Barali and the awesome-gamedev-agent-skills contributors |
 | `vendor/blender-production/` | [Randroids-Dojo/skills](https://github.com/Randroids-Dojo/skills) (`plugins/blender-production`), adapted from [per-simmons/blender-production](https://github.com/per-simmons/blender-production) | `27c2bfd6731642bac272aac80450d3839bb36175` | MIT (`vendor/blender-production/LICENSE` and `skills/blender-production/LICENSE`) | (c) 2025 Randroids Dojo; (c) 2026 Pat Simmons |
-| `vendor/triz/` | [truinorva/triz-skills](https://github.com/truinorva/triz-skills) (`technical-triz`) | 1.2.0, `11cdf716206bcf65b67802742afa9443c2e04bae` | MIT (`vendor/triz/LICENSE`) | (c) 2025-2026 truinorva and the individual authors named in the header comment of each SKILL.md |
 
 ## Changes made to the bundled files
 
@@ -29,12 +28,5 @@ from it.
 - **blender-skills:** no file content is changed.
 - **blender-production:** the `agents/` and `.claude-plugin/` folders are left out. No file content
   is changed.
-- **triz:** only the `technical-triz` plugin is bundled, without its `assets/` folder and without
-  three skills: `patent-analyzer` (works on uploaded patent documents), `innovation-checklist`
-  (an Excel questionnaire) and `sustainability-assessment` (production waste and emissions). Every
-  `SKILL.md` gets one added paragraph after its frontmatter, marked "Added by game-studio", that
-  tells a worker to run the method in one pass without asking the user (the `preface` entry in
-  `vendor/sources.json`). In `physical-contradictions` the clause that points to `patent-analyzer`
-  is removed.
 
 The exact replacement strings are the `replace` entries in `vendor/sources.json`.

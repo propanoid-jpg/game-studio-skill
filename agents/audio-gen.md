@@ -54,7 +54,7 @@ that run outside ComfyUI use their project-documented CLI through Bash, under th
 
 - Your brief is self-contained: it carries the project's worker hard limits and the queue lines
   that matter, and the project instruction file is already in your context. Do not read
-  `project.md` or the queue doc whole; Grep the one section you need. Skill files (`references/`,
+  `project.md` whole; Grep the one section you need. Skill files (`references/`,
   `templates/`) are in the skill directory your brief names (else
   `~/.claude/plugins/marketplaces/game-studio/skills/game-studio/`); Read only the ones this
   prompt or the brief names. Use the project's knowledge base first if one is configured.

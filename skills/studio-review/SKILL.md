@@ -27,7 +27,7 @@ Follows section 4 of the `game-studio` skill (`${CLAUDE_PLUGIN_ROOT}/skills/game
    Once complex design is settled, validation by corpus, bots or a long suite waits for the final check of the finished build (one QA task; never a new run per return), on a fresh mid-tier worker; fixed named runs go to the cheapest tier. A returned task keeps its short check and gets no long run.
 4. Mark the accepted task `done` in the ledger; check every gap the handoff or your review names
    is a ledger finding on its scope row and add any that is missing (`finding --from <task ID> --row`);
-   record decisions in the decision log; add knowledge-base updates to the queue doc's "Vault pending" list if a vault is configured (one knowledge-keeper brief per milestone or five lines; at once for a user decision). Launch S0 findings now; the rest come up through `next`. Never drop, park or rule out a finding: only the user defers. Take a `snapshot` after the batch.
+   record decisions in the decision log; add knowledge-base updates to the note of the queued "Vault updates" ledger task (`requeue ID --note`) if a vault is configured (one knowledge-keeper brief per milestone or five lines; at once for a user decision). Launch S0 findings now; the rest come up through `next`. Never drop, park or rule out a finding: only the user defers. Take a `snapshot` after the batch.
 5. Clean up the worker's background shells and monitors, then fill every free slot with independent
    ledger tasks (`next`), refilling a freed exclusive-tool slot first. Check the other running workers for
    stalls (no new evidence for `<stall_minutes>`) and relaunch any that are stuck.

@@ -12,7 +12,7 @@ Paths, tools and numbers come from `project.md`.
   install software or request user action.
 - The brief is self-contained (project hard limits and the queue lines that matter are in it).
   Read the project instruction file if it is not already in your context; do not read
-  `project.md` or `<queue_doc>` whole, Grep the one section you need. When a
+  `project.md` whole, Grep the one section you need. When a
   vault is configured, query it first for any knowledge question (`wiki/index.md`, then the
   relevant pages, per `references/knowledge-vault.md`) before grepping raw docs, and cite the
   wiki page and the repo source path. A pure code task that touches no documented system,

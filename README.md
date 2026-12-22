@@ -21,7 +21,7 @@ into a small game studio. It is engine- and art-pipeline-agnostic. It bundles:
 - **coordinator commands** for briefs, reviews, pause, resume, asset setup and vault setup;
 - **knowledge vault**: an Obsidian vault built by a one-time sweep of all project docs, then maintained by incremental sync, with a query-first rule for every worker and a deterministic lint script for dead links, orphans, index drift and source-hash drift (adapted llm-wiki method, no external plugin);
 - **hooks** (delegation check, engine-run cap warning, review reminder, session-start pointer);
-- **options** for the queue doc, decision log, evidence folder, engine-process cap and delegation
+- **options** for the decision log, evidence folder, engine-process cap and delegation
   enforcement.
 
 ## Install
@@ -122,7 +122,7 @@ python scripts/codex_adapter.py install --runtime antigravity --project /absolut
 This writes an always-on rule (`.agents/rules/game-studio.md`), 15 custom subagents
 (`.agents/agents/game-studio-<role>.md`) and skill pointers (`.agents/skills/`) into the project.
 Then run `agy` from the project: the session acts as the coordinator and continues from the
-ledger and the queue doc that Claude Code or Codex sessions left. `AGENTS.md` is not changed, and a
+ledger that Claude Code or Codex sessions left. `AGENTS.md` is not changed, and a
 Codex install can share the project. No studio hook runs in Antigravity and the model is fixed
 per role (run the session on Gemini Neon or Carbon); see [the Antigravity adapter reference](skills/game-studio/references/antigravity.md).
 
@@ -141,7 +141,7 @@ skills/studio-setup-wiki/         /game-studio:studio-setup-wiki — gated, resu
 agents/                           the coordinator and one agent per studio role
 settings.json                     runs the main session as game-studio:coordinator
 hooks/hooks.json, scripts/        hooks
-vendor/                           143 bundled third-party domain skills, one folder per source
+vendor/                           122 bundled third-party domain skills, one folder per source
 vendor/sources.json               the pinned source commits; scripts/vendor_skills.py rebuilds vendor/ from it
 THIRD_PARTY_NOTICES.md            sources, commits, licences and the changes made
 ```
@@ -156,7 +156,6 @@ The plugin ships the domain skills its workers need, so nothing else has to be i
 | [blender-skills](https://github.com/EL4CTEO/blender-skills) 1.4.2 | 28 | Blender modeling, materials, rigging, animation, QA, optimization and engine export | MIT |
 | [awesome-gamedev-agent-skills](https://github.com/gamedev-skills/awesome-gamedev-agent-skills) | 35 | engine-neutral design and technique (game feel, level design, AI, RPG, roguelike), plus a second Godot set | Apache-2.0 |
 | [blender-production](https://github.com/Randroids-Dojo/skills) | 1 | building and visually verifying production game assets in Blender | MIT |
-| [triz-skills](https://github.com/truinorva/triz-skills) (technical-triz) 1.2.0 | 21 | engine-neutral problem solving: contradictions and trade-offs, root causes, function analysis, trimming, resources | MIT |
 
 They are named `game-studio:<name>` (for example `game-studio:godot-ui`). The coordinator picks one
 or two per brief from `skills/game-studio/references/skill-catalogue.md`, which indexes them by
@@ -176,7 +175,7 @@ To update a source, set its new commit in `vendor/sources.json`, run
 The plugin's `settings.json` sets `"agent": "game-studio:coordinator"`, so every session in a
 project with the plugin enabled runs as the coordinator. Its tools are limited to managing:
 Agent, SendMessage, TaskStop and Monitor for workers; Read, Glob and Grep for review; Bash and
-PowerShell for read-only checks (load, logs, `git status`) and the ledger command; Edit only for the queue doc, the
+PowerShell for read-only checks (load, logs, `git status`) and the ledger command; Edit only for the
 decision log, its memory and `project.md`; Skill, WebFetch, WebSearch and AskUserQuestion. It has
 no Write, notebook or MCP tools (MCP tools cannot be split into read and write tools generically,
 so all are excluded). Everything else goes to a worker, however small; management questions
@@ -201,7 +200,7 @@ hard management problem (scoping a release, splitting a large goal, a stream tha
 review) the coordinator briefs a top-tier worker to write the plan and then executes it. Game
 design always goes to the top-tier `designer` worker, whatever the coordinator runs on.
 
-**Sessions.** Use one main session per goal or release. All state lives in files (the queue doc,
+**Sessions.** Use one main session per goal or release. All state lives in files (the ledger,
 the decision log, `project.md`, handoffs, the coordinator's memory), so a fresh session loses
 nothing, while a long one re-reads its whole history on every turn and drifts after
 compactions. At a goal boundary, or once a session has been compacted, let the running workers
@@ -283,7 +282,7 @@ Hooks are advisory and never block, except the delegation check when `enforce_de
   the evidence folder.
 - **PreToolUse and PostToolUse (the ledger gate, `scripts/gate.py`):** in studio projects it
   refuses a `game-studio:*` worker launch whose brief names no open ledger task, an edit that
-  grows the queue doc past 10 KB, and a shell command that edits, appends to or overwrites an
+  grows a configured queue doc past 10 KB, and a shell command that edits, appends to or overwrites an
   existing `.md` doc outside the evidence folder; after a launch it marks the task running.
   `enforce_ledger` = `warn` turns the refusals into warnings. It cannot see a write made from
   inside a script file.
@@ -301,7 +300,7 @@ Hooks are advisory and never block, except the delegation check when `enforce_de
   with `enforce_ledger` set to `warn`.
 - **SessionStart:** if the project has `.claude/game-studio/project.md` (or
   `.claude/skills/game-studio/project.md`) or the queue doc, adds a one-line reminder to read them,
-  and warns when the queue doc or the instruction file passes 10 KB. Prints the
+  and warns when the instruction file or a configured queue doc passes 10 KB. Prints the
   absolute ledger command and its status line, and a commit reminder when a snapshot is overdue
   or the project is not a git repository.
   Silent in other projects.
@@ -316,7 +315,7 @@ Set when the plugin is enabled, or later in `/config`:
 | `max_engine_runs` | `10` | engine-cap hook |
 | `engine_launchers` | empty | engine-cap hook: project scripts that start the engine, separated by `\|` (for example `run_tests\|capture`) |
 | `evidence_dir` | `evidence` | reference for agents and commands (`<evidence_dir>/<stream>/<task>/`) |
-| `queue_doc` | `docs/TODO.md` | session-start and delegation hooks; reference for agents and commands |
+| `queue_doc` | empty | optional doc for dated user directions, read by the session-start, delegation and size hooks; empty: no such doc |
 | `decision_log` | empty | delegation hook (the coordinator may edit it directly) |
 | `enforce_delegation` | `warn` | delegation hook: `warn` adds a warning, `block` denies the call |
 | `enforce_ledger` | `block` | ledger gate: `block` denies the call, `warn` adds a warning |
@@ -339,10 +338,11 @@ Set when the plugin is enabled, or later in `/config`:
 4. A runtime using the manual without an adapter reads the same skill files from the
    marketplace clone, `~/.claude/plugins/marketplaces/game-studio/skills/game-studio/`, which
    `claude plugin marketplace update game-studio` keeps current.
-5. The `art-owner` agent grants `mcp__blender__*`. For another art tool or server name, copy
-   `agents/art-owner.md` into `<project>/.claude/agents/`, give it a new `name`, and edit `tools`.
+5. The `art-owner` agent drives its slot through the slot client named in `project.md` and grants no
+   art-tool MCP server. To use an MCP server instead, copy `agents/art-owner.md` into
+   `<project>/.claude/agents/`, give it a new `name`, and add the server to `tools`.
    Any other role can be overridden the same way. The generation agents (`asset-gen`, `audio-gen`)
-   grant `mcp__comfyui__*` the same way; the server name is set in `project.md`.
+   grant `mcp__comfyui__*`; the server name is set in `project.md`.
 
 ## Example
 
@@ -410,6 +410,15 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.33.0** (ledger only, fewer skills)
+  - No queue document by default: `queue_doc` is empty. Pause, resume, design and vault notes live on ledger
+    tasks. A project that still uses one sets the option.
+  - `art-owner` drives its slot through the project's slot client and no longer grants `mcp__blender__*`.
+  - The 21 TRIZ skills are gone; 122 bundled skills remain. Reinstalling an adapter removes their pointers.
+  - `project.md` can give one coordinator its own worker cap: `max_workers_claude`, `max_workers_codex`,
+    `max_workers_antigravity`.
+  - The delegation rule says that it applies to Studio mode only. A project may keep one ledger task as its
+    release approval record.
 - **1.32.1** (Hybrid reliability)
   - Add standalone Claude specialists, atomic ownership checks and shared Blender slot aliases A-H.
   - Record execution method and external review results in the weekly dashboard.

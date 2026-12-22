@@ -160,10 +160,12 @@ class GateTests(unittest.TestCase):
     def test_queue_doc_cannot_grow_past_the_limit(self):
         todo = Path(self.project, "docs", "TODO.md")
         todo.write_text("x" * 12000, encoding="utf-8")
-        edit = lambda old, new: self.gate("Edit", {"file_path": str(todo), "old_string": old, "new_string": new})
+        on = {"CLAUDE_PLUGIN_OPTION_QUEUE_DOC": "docs/TODO.md"}
+        edit = lambda old, new, env=on: self.gate("Edit", {"file_path": str(todo), "old_string": old, "new_string": new}, env=env)
+        self.assertEqual(edit("x", "x" * 50, {"CLAUDE_PLUGIN_OPTION_QUEUE_DOC": ""}), {})             # no queue doc configured
         self.assertEqual(edit("x", "x" * 50)["permissionDecision"], "deny")
         self.assertEqual(edit("x" * 500, "x"), {})                                   # shrinking is allowed
-        self.assertEqual(self.gate("Write", {"file_path": str(todo), "content": "y" * 20000})["permissionDecision"], "deny")
+        self.assertEqual(self.gate("Write", {"file_path": str(todo), "content": "y" * 20000}, env=on)["permissionDecision"], "deny")
         other = str(Path(self.project, "docs", "design.md"))
         self.assertEqual(self.gate("Write", {"file_path": other, "content": "y" * 20000}), {})
         todo.write_text("short", encoding="utf-8")

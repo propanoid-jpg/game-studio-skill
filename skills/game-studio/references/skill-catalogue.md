@@ -91,31 +91,6 @@ Engine-neutral: `game-feel`, `level-design`, `rpg`, `roguelike`, `fps-shooter`, 
 
 (session) `godot-brainstorming`, `godot-grill`, `godot-mentor`.
 
-## Problem solving: trade-offs, root causes, simplification (designer, balance, feature-dev, integration, qa)
-
-Engine-neutral methods from TRIZ. Upstream they are dialogues with a user; the bundled copies open
-with a note that makes a worker run them in one pass and decide by itself. So the brief must carry
-what the dialogue would ask for: the system (a mechanic, feature, code path, pipeline or content
-set), the problem or goal in one sentence, and the constraints that must hold. The worker returns
-the analysis and ranked solution directions in its handoff; who decides does not change.
-
-| Chunk | Skills |
-| --- | --- |
-| Two requirements pull against each other: improving one worsens the other | `contradiction-solver` |
-| One value must be both high and low (fast and slow, dense and readable) | `physical-contradictions` |
-| Why a bug, defect or bad playtest result happens | `cause-effect-chain-analysis`; `root-cause-analysis` when the result is a fix plan and report |
-| A tangled problem whose causes also do something useful | `root-conflict-analysis` |
-| Write down a system and its problem before any analysis | `system-description` |
-| What each part of a system does to which other part | `function-analysis`, `function-interaction-analysis`; `function-analysis-advanced` for timing and place |
-| Cut parts, scope or cost and keep the function | `trimming`, `interactive-trimming`, `ideality` |
-| Solve it with what the game already has | `resource-analysis`, `derivative-resources` |
-| Borrow a solution from another game, genre or field | `feature-transfer`, `function-oriented-search` |
-| A problem that keeps coming back: prevent, soften, recover | `problem-operator` |
-| Where a system is heading across versions | `system-operator` |
-| What players value most, where to improve first | `mpv-analysis` |
-| A harmful or too weak interaction between two parts | `76-standard-solutions` |
-| A fresh view when the obvious ideas are used up | `smart-little-people` |
-
 ## Art in Blender (art-owner, prep, asset-gen)
 
 ### Moving model stages

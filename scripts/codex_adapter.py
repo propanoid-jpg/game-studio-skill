@@ -140,12 +140,11 @@ def antigravity_rule(mode="studio"):
         str(ROOT / "skills/game-studio/references/antigravity.md") + ". In the studio's skill texts "
         "${CLAUDE_PLUGIN_ROOT} means " + str(ROOT) + ". Any Codex block in AGENTS.md is for Codex only.\n"
         "At the start of a session read the studio project file (.codex/game-studio/project.md, else "
-        ".claude/game-studio/project.md, else .claude/skills/game-studio/project.md), then the top of the "
-        "queue doc it names (docs/TODO.md if it names none; PAUSED block, latest user directions), and "
+        ".claude/game-studio/project.md, else .claude/skills/game-studio/project.md), then "
         "CLAUDE.md in the project root if present: it holds the project's standing instructions and "
         "Antigravity does not load it. LEDGER command = " + ledger +
         " (run it from the project root; put this line in every brief). Run LEDGER status, then follow the "
-        "studio-resume skill: the ledger, the queue doc and the evidence folders are shared with Claude Code "
+        "studio-resume skill: the ledger and the evidence folders are shared with Claude Code "
         "and Codex sessions, so work continues from where the last session stopped. A task that LEDGER "
         "list --status running shows may belong to another active session. Verify ownership and worker exit before you "
         "accept it (done) with verified evidence or requeue it.\n"
@@ -314,6 +313,8 @@ def install(project, runtime="codex", mode=None):
             ("Outside Claude Code also read the runtime reference in " + str(ROOT / "skills/game-studio/references") +
              ": codex.md in Codex, antigravity.md in Antigravity.\n" if own else "") +
             "Resolve its references and templates against that canonical skill directory.\n")
+    # Pointers to skills this plugin no longer ships. Only files this adapter wrote, never a user's own skill.
+    stale = [p for p in (project / ".agents/skills").glob("*/SKILL.md") if p not in changes and MARK in read(p)]
     if previous.count(BEGIN) != previous.count(END) or previous.count(BEGIN) > 1:
         raise ValueError("Malformed adapter block in AGENTS.md; no files changed")
     if BEGIN in previous and previous.index(END) < previous.index(BEGIN):
@@ -360,6 +361,10 @@ def install(project, runtime="codex", mode=None):
         # Generated files are LF (CRLF frontmatter may not parse); the user's AGENTS.md keeps its own line ends.
         crlf = path == agents and path.exists() and b"\r\n" in path.read_bytes()
         path.write_text(content, encoding="utf-8", newline="\r\n" if crlf else "\n")
+    for path in stale:
+        path.unlink()
+        if not any(path.parent.iterdir()):
+            path.parent.rmdir()
     return {"project": str(project), "mode": mode, "workers": len(roles()), "files": len(changes),
             "next": "Fill project.md paths/caps, then " + (
                 "run agy from the project and ask it to list its custom subagents (game-studio-<role>). "
@@ -472,7 +477,10 @@ def caps(project):
         match = re.search(pattern, text)
         return match.group(1) if match else ""
     workers = int(find(r"<max_workers>`?[^)\n]*\)\s*:?\s*(?:at most\s+)?(\d+)") or 0)
-    personal = int(find(r"(?:`max_workers_per_coordinator`|each coordinator keeps its own budget of)\s+(\d+)") or 0)
+    # `max_workers_claude` 12 gives one coordinator its own number; the shared per-coordinator number is the fallback.
+    who = studio()[0].me()
+    personal = int((who and find(rf"`max_workers_{who}`\s+(\d+)")) or
+                   find(r"(?:`max_workers_per_coordinator`|each coordinator keeps its own budget of)\s+(\d+)") or 0)
     return {"max_workers": personal or workers,
             **({"studio_workers": workers} if personal and workers else {}),
             "max_engine_runs": int(find(r"`max_engine_runs`\s+(\d+)") or 0),

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PreToolUse (file-writing tools, write-like MCP tools): the coordinator delegates. When the MAIN
-# session (not a subagent) writes a file other than the queue doc, the decision log, project.md or
+# session (not a subagent) writes a file other than the decision log, project.md, a configured queue doc or
 # its memory/plan files, or calls a write-like MCP tool, add a warning; with the plugin option
 # enforce_delegation=block, deny the call instead. Subagent calls carry agent_id and pass silently.
 input=$(cat 2>/dev/null)
@@ -20,7 +20,7 @@ p=$(norm "$path")
 
 allowed=0
 if [ -n "$p" ]; then
-  queue=$(norm "${CLAUDE_PLUGIN_OPTION_QUEUE_DOC:-docs/TODO.md}")
+  queue=$(norm "${CLAUDE_PLUGIN_OPTION_QUEUE_DOC-}")
   dlog=$(norm "${CLAUDE_PLUGIN_OPTION_DECISION_LOG-}")
   for suffix in "$queue" "$dlog" ".claude/game-studio/project.md" ".claude/skills/game-studio/project.md"; do
     suffix=${suffix#./}
@@ -37,7 +37,7 @@ fi
 tool=$(printf '%s' "$tool" | tr -d '\042\134')
 what="$tool"
 [ -n "$path" ] && what="$tool on $(printf '%s' "$path" | sed 's/\\\\/\//g; s/\\/\//g' | tr -d '\042\134')"
-msg="Coordinator: delegate this to a worker. The main session only edits the queue doc, the decision log, project.md and its memory; $what is a worker task (launch a game-studio role agent with a brief)."
+msg="Coordinator: delegate this to a worker. The main session only edits the decision log, project.md, its memory and a configured queue doc; $what is a worker task (launch a game-studio role agent with a brief)."
 
 mode=$(printf '%s' "${CLAUDE_PLUGIN_OPTION_ENFORCE_DELEGATION:-warn}" | tr '[:upper:]' '[:lower:]')
 if [ "$mode" = "block" ]; then

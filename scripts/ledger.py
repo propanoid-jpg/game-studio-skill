@@ -139,7 +139,8 @@ _studio = []  # the studio folder of the ledger this process opened
 def in_temp():
     """The ledger in use is a throwaway one under the system temp folder: only there do the tests name the harness."""
     import tempfile
-    return bool(_studio) and Path(tempfile.gettempdir()).resolve() in _studio[0].resolve().parents
+    folder = _studio[0] if _studio else os.environ.get("GAME_STUDIO_DIR")  # an adapter call opens no ledger first
+    return bool(folder) and Path(tempfile.gettempdir()).resolve() in Path(folder).resolve().parents
 
 
 def me():

@@ -1,8 +1,8 @@
 {
   "name": "game-studio",
   "displayName": "Game Studio",
-  "version": "1.32.1",
-  "description": "Run a game project as a small studio: a coordinator main session that delegates every task to fresh role agents (feature, UI, art owner, prep, integration, QA, game designer, balance, visual review, knowledge keeper, release, local asset and audio generation), with briefs, handoffs, review, pause/resume and safety hooks. Includes local generation pipelines (ComfyUI images, textures, 3D models and audio, with licence gating and manifests) and design guides (audio design, skill animation, boss encounters, fun profile), and an Obsidian knowledge vault with a query-first rule. Bundles 143 third-party domain skills (Godot, Blender, engine-neutral game development, TRIZ problem solving; see THIRD_PARTY_NOTICES.md) that workers load by name from their brief. The studio workflow is engine-agnostic.",
+  "version": "1.33.0",
+  "description": "Run a game project as a small studio: a coordinator main session that delegates every task to fresh role agents (feature, UI, art owner, prep, integration, QA, game designer, balance, visual review, knowledge keeper, release, local asset and audio generation), with briefs, handoffs, review, pause/resume and safety hooks. Includes local generation pipelines (ComfyUI images, textures, 3D models and audio, with licence gating and manifests) and design guides (audio design, skill animation, boss encounters, fun profile), and an Obsidian knowledge vault with a query-first rule. Bundles 122 third-party domain skills (Godot, Blender, engine-neutral game development; see THIRD_PARTY_NOTICES.md) that workers load by name from their brief. The studio workflow is engine-agnostic.",
   "author": {
     "name": "propanoid-jpg",
     "url": "https://github.com/propanoid-jpg"
@@ -14,8 +14,7 @@
     "./vendor/godot-prompter/skills",
     "./vendor/blender-skills/skills",
     "./vendor/awesome-gamedev/skills",
-    "./vendor/blender-production/skills",
-    "./vendor/triz/skills"
+    "./vendor/blender-production/skills"
   ],
   "keywords": [
     "gamedev",
@@ -62,13 +61,13 @@
     "queue_doc": {
       "type": "string",
       "title": "Task queue document",
-      "description": "Project-relative path of the coordinator notes doc: user directions, the PAUSED block and pending lists. Tasks and scope rows live in the ledger (.claude/game-studio/ledger.db).",
-      "default": "docs/TODO.md"
+      "description": "Optional project-relative path of a coordinator notes doc for dated user directions. Empty (default): no such doc; tasks, checkpoints and pauses live in the ledger (.claude/game-studio/ledger.db) and directions in the decision log.",
+      "default": ""
     },
     "decision_log": {
       "type": "string",
       "title": "Decision log",
-      "description": "Project-relative path of the decision log the coordinator may edit directly. Empty if decisions live in the queue doc.",
+      "description": "Project-relative path of the decision log the coordinator may edit directly. Empty if the project keeps none.",
       "default": ""
     },
     "enforce_delegation": {

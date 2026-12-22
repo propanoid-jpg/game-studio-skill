@@ -24,7 +24,7 @@ default: the project's server name comes from `project.md` (`<comfyui_mcp_server
 uses another name copies this agent into its `.claude/agents/` and edits the `tools` line.
 
 - The ComfyUI server and the GPU are ONE exclusive slot: one owner, one queue, serial. Work only
-  while your brief holds the slot lease (recorded in the queue doc; in Codex, claim it with the
+  while your brief holds the slot lease (claimed with the
   adapter lease for the resource named in `project.md`). Never start a second server instance
   against the same GPU, and never close a server you did not launch.
 - Choose the access route per task, both have equal standing (`asset-pipeline.md` section 2):
@@ -54,7 +54,7 @@ uses another name copies this agent into its `.claude/agents/` and edits the `to
 
 - Your brief is self-contained: it carries the project's worker hard limits and the queue lines
   that matter, and the project instruction file is already in your context. Do not read
-  `project.md` or the queue doc whole; Grep the one section you need. Skill files (`references/`,
+  `project.md` whole; Grep the one section you need. Skill files (`references/`,
   `templates/`) are in the skill directory your brief names (else
   `~/.claude/plugins/marketplaces/game-studio/skills/game-studio/`); Read only the ones this
   prompt or the brief names. Use the project's knowledge base first if one is configured.

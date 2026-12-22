@@ -12,8 +12,9 @@ approval. Commands, presets and output paths come from `project.md`.
 
 ## 1. Readiness
 
-- [ ] The user called this release (their word is the approval; record its date and scope in `<queue_doc>`).
-      A release is never a scope row or a ledger task.
+- [ ] The user called this release (their word is the approval; record its date and scope in the decision log,
+      or on the ledger task the project's rules name for it).
+      Otherwise a release is never a scope row or a ledger task.
 - [ ] Release cleanup: every open nice-to-have item noted `cleanup: runs with the release` (`list`) is done in
       one pass. A deletion the permission system denies is listed for the user in the release summary, once.
 - [ ] Every planned stream is COMPLETE or explicitly deferred by the user; open S0/S1 items are

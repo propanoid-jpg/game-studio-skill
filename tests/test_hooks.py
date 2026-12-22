@@ -81,7 +81,9 @@ class HookTests(unittest.TestCase):
         os.makedirs(os.path.join(self.project, "docs"))
         with open(os.path.join(self.project, "docs", "TODO.md"), "w") as f:
             f.write("x" * 40000)
-        self.assertIn("TODO.md is 39 KB", run("session-start.sh", '{"source":"startup"}', CLAUDE_PROJECT_DIR=self.project))
+        start = lambda **env: run("session-start.sh", '{"source":"startup"}', CLAUDE_PROJECT_DIR=self.project, **env)
+        self.assertIn("TODO.md is 39 KB", start(CLAUDE_PLUGIN_OPTION_QUEUE_DOC="docs/TODO.md"))
+        self.assertNotIn("TODO.md", start(CLAUDE_PLUGIN_OPTION_QUEUE_DOC=""))
 
     def test_launch_above_role_default_needs_a_reason(self):
         def launch(role, model, prompt):

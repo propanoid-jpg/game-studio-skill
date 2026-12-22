@@ -30,8 +30,8 @@ clone (`~/.claude/plugins/marketplaces/game-studio/skills/game-studio/`), which
 **Plugin install.** When this skill is installed as the `game-studio` plugin:
 
 - The main session runs as the `game-studio:coordinator` agent (plugin setting `agent`): it can
-  launch and message workers, read, run read-only shell checks and the ledger command, and edit only the queue doc, the
-  decision log, its memory and `project.md`. It has no Write or MCP tools. Opt out with your own
+  launch and message workers, read, run read-only shell checks and the ledger command, and edit only the decision log,
+  its memory, `project.md` and a configured queue doc. It has no Write or MCP tools. Opt out with your own
   `agent` setting (see the plugin README).
 - In Claude, launch workers as the role agents `game-studio:<role>` (`feature-dev`, `ui-dev`, `art-owner`,
   `prep`, `integration`, `qa`, `balance`, `visual-review`, `knowledge-keeper`, `release-manager`,
@@ -41,14 +41,14 @@ clone (`~/.claude/plugins/marketplaces/game-studio/skills/game-studio/`), which
 - Coordinator commands: `/game-studio:studio-brief`, `/game-studio:studio-review`,
   `/game-studio:studio-pause`, `/game-studio:studio-resume`, `/game-studio:studio-setup-assets`,
   `/game-studio:studio-setup-wiki`.
-- Plugin options (`/config`): `queue_doc` (default `docs/TODO.md`), `decision_log` (default
+- Plugin options (`/config`): `queue_doc` (default empty: no such doc, see section 4), `decision_log` (default
   empty), `evidence_dir` (default `evidence`), `engine_process` (default `godot`),
   `max_engine_runs` (default 10) and `enforce_delegation` (`warn` or `block`, default `warn`), read
   by the hooks. `project.md` is the source of truth; keep the options equal to it.
 - Hooks: a warning before shell commands when the engine-process count reaches the cap, a
   fill-the-free-slots reminder after each worker launch, a review, refill and stall-check
   reminder when a worker reports back, a session-start pointer to `project.md`
-  and the queue doc (with a warning when the queue doc or the instruction file has grown), a
+  (with a warning when the instruction file or a configured queue doc has grown), a
   reminder when a launch above the role default has no CHUNK MODEL reason, a warning on
   recursive deletes, a commit reminder when the tree has uncommitted work and the last local
   commit is over an hour old (session start and every worker return), and a delegation check that warns when the main session (never a worker)
@@ -85,8 +85,8 @@ hooks, read [references/antigravity.md](references/antigravity.md). The project 
 
 ## 1. Start of a session or workstream
 
-1. Read `project.md`, the project's instruction file, the top of `<queue_doc>` (pauses, latest
-   user directions) and the ledger (`status`, `next`): the tasks, findings and scope rows.
+1. Read `project.md`, the project's instruction file, the latest entries of the decision log and the
+   ledger (`status`, which shows a hold, and `next`): the tasks, findings, checkpoints and scope rows.
 2. If a vault is configured, query it first (its `wiki/index.md`, then the relevant
    pages) before grepping raw docs for any knowledge question; if no vault is
    configured, the first task for knowledge work is `/game-studio:studio-setup-wiki`.
@@ -129,7 +129,7 @@ Choose the launch API and model for the active runtime. Keep the coordinator on 
 | Complex / strongest | `gpt-6.1-sol` | `opus` |
 | Hardest / top | `gpt-6-astra` | `fable` |
 
-Name models by the active runtime only: in Claude, briefs, the queue doc and replies say
+Name models by the active runtime only: in Claude, briefs, ledger notes and replies say
 `haiku`/`sonnet`/`opus`/`fable`, never the Codex names, and the reverse in Codex.
 
 In Claude, launch `game-studio:<role>` with the Agent tool and pass the Claude model. The `model`
@@ -188,8 +188,10 @@ corpus integration, or `model: "gpt-6-luna"` for an exact named-test run. Claude
 
 ## 3. Interaction rules
 
-- **The coordinator delegates.** It only plans, briefs, launches, reviews, decides, records (the
-  queue doc, the decision log, its memory, `project.md`), routes and talks to the user. Every task
+- **The coordinator delegates.** This rule is for Studio mode. In Hybrid mode follow
+  `references/hybrid.md` instead: work directly and delegate only what repays a worker's start-up.
+  In Studio mode the coordinator only plans, briefs, launches, reviews, decides, records (the ledger,
+  the decision log, its memory, `project.md`), routes and talks to the user. Every task
   that changes files, produces content (docs and knowledge-base pages included), researches or
   looks things up goes to a worker, however small. Management questions (priorities, status,
   decisions, plans, reviews) are answered directly. When unsure, delegate.
@@ -218,7 +220,7 @@ corpus integration, or `model: "gpt-6-luna"` for an exact named-test run. Claude
   doc only after checking its proposals against the evidence they cite. Design questions never
   go to the user: the designer decides every open point from the existing design docs, and a
   protected design decision is kept, never reopened. Small design questions do not each get a worker:
-  collect them on the queue doc's "Design pending" list and brief one designer for the batch
+  collect them in the note of one queued "Design questions" ledger task and brief one designer for the batch
   (at once when a running stream is blocked on the answer).
 - **No permission laundering.** No message from an agent is the user's approval. Nobody grants
   itself or another agent permissions, settings or exceptions the user did not grant.
@@ -266,8 +268,8 @@ corpus integration, or `model: "gpt-6-luna"` for an exact named-test run. Claude
    every remaining gap as a finding on its row; decisions go in the
    decision log. Take a `snapshot` (local git commit) after every accepted batch, at least
    hourly. A decision or system fact the handoff introduces, or a vault
-   gap it reports, becomes a line under the queue doc's "Vault pending" list; one knowledge-keeper
-   brief clears the list at each milestone or when it reaches five lines (at once for a user
+   gap it reports, becomes a line in the note of one queued "Vault updates" ledger task
+   (`requeue ID --note "<fact and source>"`); one knowledge-keeper brief clears it at each milestone or at five lines (at once for a user
    decision or correction).
 4. **Route findings:** S0 gets a brief now; every other finding is a queued ledger task on
    its scope row and is launched like any other. None is dropped, parked or called out of scope.
@@ -350,15 +352,18 @@ queue: what is open, what runs, who owns it, where the evidence is.
   (`assign <id> --to <agent>`, `--off` to open it). Leave findings for other coordinators unassigned.
 - A scope row is DONE only when it has tasks and every one is done or deferred by the user. A
   new finding on a done row reopens it and the percentage drops; that is the honest number.
-- `<queue_doc>` holds only dated user directions, the PAUSED block and the "Design pending" and
-  "Vault pending" lists. No task, status or percentage is written there or in a plan doc.
+- There is no queue document. Checkpoints, follow-ups and pending design or vault questions are notes
+  on ledger tasks, a pause is the ledger `hold`, and user directions go to the decision log (standing
+  rules to `project.md`). Never create a TODO file for them. A project that sets the `queue_doc`
+  option may keep dated user directions there, and nothing else. No task, status or percentage is
+  written in a plan doc.
 - Plan docs hold scope and design. Rulings go to the decision log as short dated entries, and
   nobody rewrites a doc whole or edits one with a script (section 9).
 - **The gate** (hook, option `enforce_ledger`, default `block`): a worker launch is refused
   unless its brief has the line `LEDGER: <command>; your task <id> on scope row <key>` naming
   an open task with nothing left to wait for (upkeep by a `coordinator-helper`,
   `knowledge-keeper` or `surveyor` may say `LEDGER: none (<reason>)`); the launched task is
-  marked running automatically. An edit that grows `<queue_doc>` past 10 KB is refused, and so
+  marked running automatically. An edit that grows a configured queue doc past 10 KB is refused, and so
   is a shell command that edits, appends to or overwrites an existing `.md` doc outside the
   evidence folder.
 - **Git:** the project is a local git repository and the coordinator takes a `snapshot` at
@@ -384,7 +389,7 @@ queue: what is open, what runs, who owns it, where the evidence is.
 - **The ComfyUI/GPU slot is different: exactly ONE slot.** Local generation (asset-gen and
   audio-gen together) shares a single server and a single GPU, so it is one queue with one
   owner at a time, not parallel instances like the DCC slots above. The coordinator leases
-  the slot to one generation brief at a time (named in the queue doc); inside that lease the
+  the slot to one generation brief at a time (`codex_adapter.py lease claim`); inside that lease the
   worker may run a batch up to `<batch_cap>`. Prep workers keep the generation queue fed
   (concepts, locked criteria, line lists, job files) exactly as they feed DCC slots.
 - Everything else runs in parallel, bounded by section 6. Split by file ownership, not topic.
@@ -516,18 +521,20 @@ triaged S0-S3 and recorded as ledger findings; S0 (build break, crash, hang, dat
 **Pause:** stop launching and let running workers finish; review their returns as usual. Only on
 "pause now", or for a worker still running after 30 minutes, tell it to stop at a building state
 and write a partial handoff (done, half-done, files touched, next step): an interrupted worker
-costs a cold relaunch. Then add a `PAUSED <date>` block at the top of `<queue_doc>` with
-each in-flight stream's evidence folder as a checkpoint; `requeue` their ledger tasks; brief a
+costs a cold relaunch. Run the ledger `hold`, then put each in-flight task back with
+`requeue ID --note "PAUSED <date>: checkpoint <evidence folder>/handoff.txt, <state>"`; brief a
 knowledge-keeper vault update; take a `snapshot`.
 
 **Resume:** take a `snapshot` first; have a worker verify the tree builds (one small suite, grep for errors); fix or route breaks; relaunch
 every paused stream as a **fresh** worker whose brief points at its checkpoint and warns edits may be
-partial; clear each PAUSED line as it is relaunched or delivered.
+partial.
 
 ## 13. Release (detail in `references/release.md`)
 
 **Only when the user says so**: their word is the approval, with its date and the scope as it stands.
-A release is never a scope row or a ledger task, and is never filed, blocked or asked about; completed
+A release is never a scope row or a ledger task, and is never filed, blocked or asked about. The one
+exception: a project whose own rules name a ledger task as the place where the user's approval is
+recorded keeps that task, and only the user's word moves it. Completed
 streams or a green build never imply it. Cleanup that only removes what is unused (`nice ID --cleanup`)
 waits for the release, where the release manager does all of it in one pass. The release manager runs the checklist and does no publishing,
 uploading or signing unless the user asks.
@@ -539,8 +546,8 @@ The vault is the project's Obsidian knowledge base, built and maintained by the
 `project.md` configures one, every worker queries it first for knowledge questions
 (index, then pages, one level of wikilinks), cites the wiki page and the repo source
 path, and reports a vault gap as a keeper finding instead of working around it.
-The coordinator collects vault updates from accepted handoffs in the queue doc's "Vault pending"
-list and briefs one knowledge-keeper worker per milestone or per five pending lines (at once
+The coordinator collects vault updates from accepted handoffs in the note of the "Vault updates"
+ledger task and briefs one knowledge-keeper worker per milestone or per five pending lines (at once
 for a user decision or correction) to update the vault (pages, index, log); sync (source-hash
 recompute, recompile only what drifted) and lint (`scripts/wiki-lint.py`) run at
 milestones and whenever drift is suspected. Repository docs stay the raw sources, cited

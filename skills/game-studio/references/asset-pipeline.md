@@ -23,7 +23,7 @@ from `project.md`.
   at a time (see `worker-rules.md` and `roles.md`): the brief names the slot owner,
   other workers prepare inputs and criteria while they wait, and no worker launches a
   second server instance against the same GPU without a coordinator decision recorded
-  in `<queue_doc>`.
+  in the decision log.
 
 ## 2. Two access routes — equal standing, chosen per task
 

@@ -1,6 +1,6 @@
 ---
 name: studio-pause
-description: Pause the game studio cleanly - stop launching, let running workers finish (or, with "now", stop them at a building state with a partial handoff), then add a PAUSED block with checkpoints at the top of the queue doc. Use when the user says pause, stop for now or end of session.
+description: Pause the game studio cleanly - stop launching, let running workers finish (or, with "now", stop them at a building state with a partial handoff), then record each checkpoint on its ledger task and hold launches. Use when the user says pause, stop for now or end of session.
 argument-hint: "[now] [reason]"
 ---
 
@@ -24,15 +24,14 @@ review files before the owner releases a lease. Preserve all uncertain locks.
    mid-edit, exact next step); save and keep your exclusive-tool session open unless your brief says
    otherwise; then return." Wait for the reports. A worker that does not answer: stop it and note
    that its files may be mid-edit.
-3. Add at the TOP of the queue doc (named in `project.md`; plugin option `queue_doc`):
+3. Put each interrupted task back in the ledger with its checkpoint as the note (leave out workers
+   that finished; never write the pause to a TODO or queue document):
 
    ```text
-   PAUSED <YYYY-MM-DD> - <reason>
-   - <stream/task> - <role> - checkpoint: <evidence folder>/handoff.txt - state: <one line> - files mid-edit: <paths or none> - checks invalidated by edits: <names or none>
+   requeue ID --note "PAUSED <YYYY-MM-DD>, <reason>; checkpoint: <evidence folder>/handoff.txt; state: <one line>; files mid-edit: <paths or none>; checks invalidated by edits: <names or none>"
    ```
 
-   Leave out workers that finished. Put each interrupted task back with `requeue ID --note "checkpoint: <evidence folder>/handoff.txt"`,
-   then run the ledger `snapshot` (a local commit; it never pushes) so the paused state is in git.
+   Then run the ledger `snapshot` (a local commit; it never pushes) so the paused state is in git.
 4. Stop the background shells and monitors you started. Close only tools you launched, and only
    after checking there is no unsaved work. Never kill processes you did not start.
 5. If a knowledge base is configured, brief a knowledge-keeper worker to update its status page.

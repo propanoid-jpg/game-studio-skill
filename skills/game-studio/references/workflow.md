@@ -5,7 +5,7 @@ content, UI, art and tuning at any stage. Paths and tools come from `project.md`
 
 ## 1. From direction to queue (coordinator)
 
-1. Record the user's direction in `<queue_doc>` with its date. Latest explicit corrections override
+1. Record the user's direction in the decision log with its date (a standing rule in `project.md`). Latest explicit corrections override
    older plans within their scope; move superseded items to history rather than restoring them.
 2. Check the knowledge base (if any) for current state, owners and past decisions.
 3. If the direction needs a design decision nobody has made (a mechanic, rule, curve, economy or

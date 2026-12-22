@@ -29,8 +29,10 @@ In Claude, with the `game-studio` plugin installed, each worker role has an agen
 | Surveyor (mechanical read-only work) | `surveyor` | haiku | gpt-6-luna |
 | Coordinator helper (optional) | `coordinator-helper` | sonnet | gpt-5.6-terra |
 
-The art owner's tools include `mcp__blender__*`; a project using another art-tool MCP server copies
-`agents/art-owner.md` into its `.claude/agents/` under a new name and edits the `tools` line.
+The art owner drives its slot through the project's slot client (`project.md`), with the slot's address
+on every call. It has no art-tool MCP server: such tools reach one fixed instance, which may be another
+worker's. A project with a single instance and no client copies `agents/art-owner.md` into its
+`.claude/agents/` under a new name and adds its MCP server to the `tools` line.
 
 The generation workers' tools include `mcp__comfyui__*`; the server name comes from `project.md`
 (`<comfyui_mcp_server>`), and a project using another name copies the agent and edits the `tools`
@@ -55,7 +57,7 @@ WebFetch, WebSearch, AskUserQuestion; no Write and no MCP tools. A hook warns (o
 **Allowed:** launching and messaging workers, reviewing, read-only checks, deciding without asking
 except licence gates and what the user reserved by name in `project.md`. Design choices are never put to the user.
 
-**Owns (edits directly):** the ledger (through its command, `snapshot` included), the queue doc (user directions, PAUSED block, pending lists), the decision log, its memory and
+**Owns (edits directly):** the ledger (through its command, `snapshot` included), the decision log, its memory and
 `project.md`. The project instruction file (on user direction) and status or knowledge-base pages
 are edited by workers it briefs.
 

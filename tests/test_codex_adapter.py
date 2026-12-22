@@ -355,6 +355,25 @@ class AdapterTests(unittest.TestCase):
             self.assertEqual(a.worker_slots(cap, 1, 11), 1)
             self.assertEqual(a.worker_slots(cap, 2, 12), 0)
 
+    def test_a_coordinator_can_have_its_own_cap(self):
+        config = self.project / ".claude/game-studio/project.md"
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text("Workers (`<max_workers>`): at most 20 at once: `max_workers_claude` 12, `max_workers_codex` 4.")
+        for who, own in (("claude", 12), ("codex", 4), ("", 20), ("antigravity", 20)):
+            with patch.object(a.studio()[0], "me", return_value=who):
+                self.assertEqual(a.caps(self.project)["max_workers"], own, who)
+
+    def test_install_removes_only_its_own_pointers_to_dropped_skills(self):
+        a.install(self.project)
+        skills = self.project / ".agents/skills"
+        for name, text in (("dropped", "---\nname: dropped\n---\n" + a.MARK + "\n"), ("mine", "---\nname: mine\n---\nmy own\n")):
+            (skills / name).mkdir()
+            (skills / name / "SKILL.md").write_text(text, encoding="utf-8")
+        a.install(self.project)
+        self.assertFalse((skills / "dropped").exists())
+        self.assertTrue((skills / "mine/SKILL.md").exists())
+        self.assertTrue((skills / "game-studio/SKILL.md").exists())
+
     def test_caps_come_from_the_project_file_and_the_hook_denies_at_the_cap(self):
         a.install(self.project, "antigravity")
         hooks = json.loads((self.project / ".agents/hooks.json").read_text(encoding="utf-8"))
@@ -543,7 +562,7 @@ class AdapterTests(unittest.TestCase):
     def test_release_versions_match(self):
         plugin = json.loads(a.read(a.ROOT / ".claude-plugin/plugin.json"))
         market = json.loads(a.read(a.ROOT / ".claude-plugin/marketplace.json"))
-        self.assertEqual(plugin["version"], "1.32.1")
+        self.assertEqual(plugin["version"], "1.33.0")
         self.assertEqual(market["plugins"][0]["version"], plugin["version"])
 
 
