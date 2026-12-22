@@ -23,7 +23,7 @@ In Claude, with the `game-studio` plugin installed, each worker role has an agen
 | QA/test-health worker | `qa` | sonnet | gpt-5.6-terra |
 | Game designer | `designer` | fable | gpt-6-astra |
 | Balance worker | `balance` | opus | gpt-6.1-sol |
-| Visual polish/review worker | `visual-review` | sonnet | gpt-5.6-terra |
+| Visual polish/review worker | `visual-review` | opus | gpt-6.1-sol |
 | Knowledge keeper | `knowledge-keeper` | haiku | gpt-6-luna |
 | Release manager | `release-manager` | sonnet | gpt-5.6-terra |
 | Surveyor (mechanical read-only work) | `surveyor` | haiku | gpt-6-luna |

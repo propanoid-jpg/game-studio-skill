@@ -22,7 +22,7 @@ inspect the state before retrying. Use `COMMAND --help` and [the tool guide](ref
 Use the capacity advice from `next` alongside live worker limits and leases.
 
 **One copy.** Keep the skill in one place and update it from its git repository. Project rules go
-in `project.md` (its "Worker hard limits" section is pasted into every brief), never in an edited
+in `project.md` (its "Worker hard limits" section reaches every worker), never in an edited
 copy of the skill. A runtime without plugin support reads the same files from the marketplace
 clone (`~/.claude/plugins/marketplaces/game-studio/skills/game-studio/`), which
 `claude plugin marketplace update game-studio` keeps current.
@@ -60,7 +60,7 @@ clone (`~/.claude/plugins/marketplaces/game-studio/skills/game-studio/`), which
 | `project.md` | start of every session: the project's paths, tools, caps and policies |
 | `references/roles.md` | choosing a role, writing a brief, routing a finding |
 | `references/skill-catalogue.md` | filling a brief's SKILLS line: the bundled Godot, Blender, engine-neutral and problem-solving domain skills by chunk type |
-| `references/worker-rules.md` | CANONICAL worker rules; role agents carry the hard limits, so a brief pastes only `project.md` "Worker hard limits" (both blocks for Codex or general-purpose launches) |
+| `references/worker-rules.md` | CANONICAL worker rules; role agents carry the hard limits, and their workers read `project.md` "Worker hard limits" themselves (paste both blocks for Codex or general-purpose launches) |
 | `references/workflow.md` | planning or implementing a feature, UI/graphics or art change |
 | `references/qa.md` | testing, corpora, bots, balance tables, triage |
 | `references/proven-rules.md` | planning or checking code with one exact right answer (formulas, tables, state machines, generators): invariants over many seeds, and a Lean model as regression referee where Lean is set up |
@@ -110,7 +110,7 @@ Full definitions in `references/roles.md`.
 | QA/test-health worker | Suite sweep (only when asked); fixes stale tests; routes bugs | parallel | mid |
 | Game designer | Design decisions and docs: mechanics, progression, economy, endgame, encounter rules, design critiques | parallel | top |
 | Balance worker | Reusable probes; before/after tables against the designer's targets | parallel | strongest |
-| Visual polish/review worker | Live-play readability against locked criteria | parallel | mid (strongest to re-review a failed or disputed item) |
+| Visual polish/review worker | Live-play readability against locked criteria | parallel | strongest |
 | Knowledge keeper | Vault sync, compile and lint; owns the vault | parallel | cheapest |
 | Release manager | Packages a release, ONLY on explicit user approval | one | mid |
 | Surveyor | Read-only inventories, grep audits, log summaries | parallel | cheapest |
@@ -168,7 +168,7 @@ modelling, visual judgement, unknown-cause or cross-system complex diagnosis and
 `designer` on the top tier);
 mid for scoped known-cause fixes, known-criteria integration/validation, medium preparation
 and test-health triage; cheapest for fixed named-test runs, log/status/inventory audits and
-mechanical edits. Coordinator helpers use mid; visual judgement uses mid, and the strongest only to re-review an item a mid-tier review failed.
+mechanical edits. Coordinator helpers use mid; art building and visual judgement use the strongest.
 The top tier is the last step of the ladder (mid, strongest, top): use it when a strongest-tier
 handoff documents a gap it could not close, for game design, or for a foundational design named in "Model choice".
 One top-tier worker settles the design or root cause and writes it down; cheaper workers build it.
@@ -195,10 +195,11 @@ corpus integration, or `model: "gpt-6-luna"` for an exact named-test run. Claude
   that changes files, produces content (docs and knowledge-base pages included), researches or
   looks things up goes to a worker, however small. Management questions (priorities, status,
   decisions, plans, reviews) are answered directly. When unsure, delegate.
-- **Estimates.** `next` prints an estimate beside each task (`~12 min (up to 30)`), learned from this project's own finished runs. Launch in the order `next` gives: once the estimates have proved themselves it already puts first, among tasks of equal severity and priority, the ones that free the most waiting work per minute. When a line carries `BUDGET N`, write that number in the brief instead of 80. A notice under the list means the estimates are not yet reliable: read them as a hint, and the order and the budget of 80 are the fixed ones. Never run a setup step for this; it learns by itself.
+- **Estimates.** `next` prints an estimate beside each task (`~12 min (up to 30)`), learned from this project's own finished runs. Launch in the order `next` gives: once the estimates have proved themselves it already puts first, among tasks of equal severity and priority, the ones that free the most waiting work per minute. A notice under the list means the estimates are not yet reliable: read them as a hint, and the order is the fixed one. Never run a setup step for this; it learns by itself.
 - **Spread.** `next` orders by: S0 first; then the task that frees the most waiting work (`frees N`, nice-to-have or not: a blocker is never nice to have, give it the first slot and the strongest tier its work warrants); then side by side, one task per scope row first, rows with no running worker before the ones marked `row busy` (tasks of one row tend to touch the same files; a `row busy` task still launches when it does not touch the running worker's files); then your priority, severity, the shortest estimated run, the row closest to done, the oldest. Nice-to-have work that frees nothing comes last. Fill the slots from the top.
-- **Fresh worker per chunk**, with a self-contained brief sized for 80 tool calls (or the `BUDGET N` that `next` prints) (a worker's
-  cost grows with calls times context; never below 50, each fresh worker pays to orient). Name
+- **Fresh worker per chunk**, with a self-contained brief for one testable outcome. Set no limit on tool
+  calls, images or repair rounds: the worker goes on until its checks pass, and after two failures with
+  the same cause it changes the method. Name
   start points (files, functions, line anchors) so the worker does not spend its first calls searching. Workers have no access to the
   coordinator's memory: paths, decisions, limits and prior evidence go in the brief.
 - **Workers never talk to the user and never launch sub-workers.** They decide within scope and
@@ -294,7 +295,7 @@ the best already-shipped peer of the same class. The studio holds that bar itsel
 
 - **Independent acceptance review.** A builder never accepts its own visual work, and the
   coordinator's glance is a sanity check, not the gate. An art, area or UI item is accepted only
-  after a fresh `visual-review` worker (mid tier; one brief per batch of up to six
+  after a fresh `visual-review` worker (strongest tier; one brief per batch of up to six
   items of one class, never one worker per item; the strongest tier only to re-review an item
   that failed or whose verdict is disputed) has judged it. That brief carries the item, the reference set and the
   concept, and not the builder's verdict. The reviewer puts the item next to its reference at
@@ -339,7 +340,7 @@ queue: what is open, what runs, who owns it, where the evidence is.
 | `defer ID --user "WORDS, DATE"` | removed from this scope, on the user's own words only |
 | `status` | the one progress line; quote it, never count by hand |
 | `audit EVIDENCE_DIR` | where the ledger and the evidence folders disagree: finished work still marked running, handoffs with no task |
-| `hold`, `hold --off` | launches on hold (a pause, or the user said to start nothing) and lifted; `status` shows it |
+| `hold`, `hold --mine`, `hold --off` | launches on hold (a pause, or the user said to start nothing) for every coordinator, for this one only, and lifted; `status` shows it |
 | `snapshot` | write the text copy `ledger.sql` and commit the whole tree locally; never pushes |
 
 - Order is data, not memory: give every task its priority, and record "B needs A" as a
@@ -447,10 +448,10 @@ queue: what is open, what runs, who owns it, where the evidence is.
 ## 8. Standing rules (apply to every brief)
 
 - **Short checks only.** A task's checks are a build/parse check and one focused test or capture,
-  10 engine runs and 10 minutes of run time at most. Long verification (suites, corpus, bots, walks, playthroughs) runs
+  repeated after each real fix until it passes. Long verification (suites, corpus, bots, walks, playthroughs) runs
   once, as the final check of a finished build, on the brief whose `LONG RUNS` line names it.
-  Reuse unaffected passes. Recheck affected results after relevant changes within the brief
-  and project caps. Never raise a timeout to run again.
+  Reuse unaffected passes. Recheck affected results after relevant changes within the project's
+  machine caps. Never raise a timeout to run again.
 - **Judge art and UI as a player**, from real gameplay captures, not by metrics. Passing numbers
   never establish quality, readability or feel.
 - **Never run old or frozen builds** for comparison; reuse recorded before-data.
@@ -499,7 +500,7 @@ queue: what is open, what runs, who owns it, where the evidence is.
 
 | Layer | When | Owner |
 |---|---|---|
-| Short check: build/parse plus one focused test or capture, 10 engine runs and 10 minutes of run time at most | every change | implementing worker |
+| Short check: build/parse plus one focused test or capture, repeated after each real fix | every change | implementing worker |
 | Generation corpus | once, on the final check of a finished build with a procedural change | integration worker |
 | Campaign/playthrough bots | once, on the final check of a finished build with a progression, combat or balance change | integration/balance worker |
 | Full test-health sweep | ONLY when the user explicitly asks | QA worker |
@@ -521,7 +522,7 @@ triaged S0-S3 and recorded as ledger findings; S0 (build break, crash, hang, dat
 **Pause:** stop launching and let running workers finish; review their returns as usual. Only on
 "pause now", or for a worker still running after 30 minutes, tell it to stop at a building state
 and write a partial handoff (done, half-done, files touched, next step): an interrupted worker
-costs a cold relaunch. Run the ledger `hold`, then put each in-flight task back with
+costs a cold relaunch. Run the ledger `hold --mine` (`hold` when the user pauses every coordinator), then put each in-flight task back with
 `requeue ID --note "PAUSED <date>: checkpoint <evidence folder>/handoff.txt, <state>"`; brief a
 knowledge-keeper vault update; take a `snapshot`.
 
@@ -561,7 +562,7 @@ a keeper brief. Workers never delete a vault.
 
 Use `templates/worker-brief.md`. Every brief states: role, one-sentence goal, scope and non-goals;
 files owned and shared; inputs (queue lines, docs, prior handoffs, before-data); acceptance
-criteria; resource caps as numbers, the disk budget, exclusive-tool status, evidence folder; the
-"Worker hard limits" section of `project.md` (plus the worker-rule hard limits for a launch that
-is not a Claude role agent); the call budget, the image budget and the skill directory; the
-handoff format and the next owner.
+criteria; the worked example and lessons to reuse; exclusive-tool status, evidence folder; the skill directory; the
+handoff format and the next owner. A Claude role agent already carries the worker rules and reads the
+"Worker hard limits" section of `project.md` itself: do not paste them. Any other launch gets both blocks.
+Fill every number: a brief that still shows a `<placeholder>` is not ready.

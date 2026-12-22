@@ -24,7 +24,7 @@ spec.loader.exec_module(a)
 
 class AdapterTests(unittest.TestCase):
     brief = ("SKILLS: none (local checks)\nCHUNK MODEL: pro; complexity: medium; reason: verifies rendering\n"
-             "LEDGER: #7\nLONG RUNS: none\nBUDGET: 80 tool calls")
+             "LEDGER: #7\nLONG RUNS: none")
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -223,7 +223,13 @@ class AdapterTests(unittest.TestCase):
         for _ in range(2):
             self.assertEqual(a.install(self.project, "claude")["workers"], len(a.roles()))
         self.assertEqual(original, (self.project / "AGENTS.md").read_bytes())
-        self.assertFalse((self.project / ".claude/settings.json").exists())
+        settings = json.loads((self.project / ".claude/settings.json").read_text(encoding="utf-8"))
+        self.assertEqual({k: len(v) for k, v in settings["hooks"].items()},  # installed twice, registered once
+                         {"PreToolUse": 1, "PostToolUse": 1, "SubagentStop": 1})
+        own = {"matcher": "Bash", "hooks": [{"type": "command", "command": "mine"}]}
+        merged = json.loads(a.claude_hooks({"enabledPlugins": {"x@y": False}, "hooks": {"PreToolUse": [own], "Stop": [own]}}))
+        self.assertEqual((merged["enabledPlugins"], merged["hooks"]["PreToolUse"][0], merged["hooks"]["Stop"]),
+                         ({"x@y": False}, own, [own]))
         folder = self.project / ".claude/agents"
         for role in a.roles():
             body = (folder / f"game-studio-{role}.md").read_text(encoding="utf-8")
@@ -562,7 +568,7 @@ class AdapterTests(unittest.TestCase):
     def test_release_versions_match(self):
         plugin = json.loads(a.read(a.ROOT / ".claude-plugin/plugin.json"))
         market = json.loads(a.read(a.ROOT / ".claude-plugin/marketplace.json"))
-        self.assertEqual(plugin["version"], "1.33.0")
+        self.assertEqual(plugin["version"], "1.34.0")
         self.assertEqual(market["plugins"][0]["version"], plugin["version"])
 
 

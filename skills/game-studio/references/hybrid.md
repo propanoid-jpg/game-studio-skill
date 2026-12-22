@@ -29,6 +29,12 @@ Assigned workers execute their own scope and never coordinate the queue.
   `subagent_type`. Codex uses `agent_type` and Antigravity uses `TypeName`, both with
   `game-studio-<role>`. Use art-owner for Blender, feature-dev for game code, ui-dev for UI,
   prep for capture setup, integration for combined checks and visual-review for independent art review.
+  In Claude Code give art building, visual review and unknown-cause debugging to `opus`, bounded work with
+  a known cause and generation batches to `sonnet`, and call `fable` when `opus` has failed on the same cause.
+- A role file carries the worker rules and sends the worker to the project's hard limits. Keep the brief to
+  the goal, target, owned files, worked example and lessons, and the check. Paste no rule blocks and set no
+  limit on tool calls, images or rounds. The machine caps (engine runs, art slots, memory, disk) stay.
+- Before a launch check `show ID` for another coordinator's owner, for preparation work too.
   Never silently substitute general-purpose. If a role is unavailable, report it and do permitted
   work directly. Keep independent reviews separate from the builder.
 - Before a Blender launch, claim the slot with `codex_adapter.py lease claim --project . --resource
@@ -54,6 +60,14 @@ Assigned workers execute their own scope and never coordinate the queue.
 - After a failure diagnose before retrying. After two failed attempts stop repeating
   the assignment, take over or escalate to a stronger permitted model for root cause.
   Preserve failed evidence. Record real blockers and continue independent work.
+
+## Stop
+
+When the user says stop, finish or pause, run `ledger.py hold --mine` first. From then on launch nothing,
+reviewers and small follow-ups included. "Stop now": message the running workers to stop at a saved state.
+"Finish": let them return. Then commit accepted work, requeue the rest with resume notes, release leases,
+say what is unreviewed and end the turn. Use plain `hold` only when the user stops every coordinator.
+Lift it with `hold --off` when the user says to resume.
 
 ## Review and resume
 

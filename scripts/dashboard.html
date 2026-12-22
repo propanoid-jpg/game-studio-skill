@@ -739,7 +739,7 @@ function learning(S) {
     h("details", {}, h("summary", {}, "How it learns"),
       h("p", { cls: "sec" }, "Every estimate is stored at launch and checked against the real run. Two methods answer side by side, and the one with the smaller error on its own past answers is used. ",
         "An estimate is put to use once " + L.need + " of its answers have been checked, it is clearly closer than always answering the typical value (15% for time, calls and tokens), and its cautious figure holds about 85 times in 100. It is taken out of use again if that stops being true. ",
-        "One launch in " + L.one_in + " keeps the fixed order and the fixed budget of 80 calls (" + L.explored + " so far), so the studio keeps measuring what the old rule would have done.")));
+        "One launch in " + L.one_in + " keeps the fixed order (" + L.explored + " so far), so the studio keeps measuring what the old rule would have done.")));
 }
 function metrics(S) {
   const m = S.metrics, one = (label, value, note) => h("div", K("m:" + label, value), h("div", { cls: "label" }, label), h("div", { cls: "value" }, value), h("div", { cls: "note" }, note));

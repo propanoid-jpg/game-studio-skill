@@ -88,7 +88,7 @@ the signal to delegate.
    in a later item; a review that must be independent is added with the task, up front
    (`add --from ID --after ID`). **Long verification runs once, on the finished build.** A build task's checks are
    short and its own: a build/parse check and the one focused test or capture that shows this change
-   does what was asked, 10 engine runs and 10 minutes of run time at most. Never write on a build task: a regression list
+   does what was asked, repeated after each real fix until it passes. Never write on a build task: a regression list
    ("the tests of task N still pass"), a suite, a corpus, bots, a walk, a playthrough, or a probe launched once per seed or area. A designer's "how to verify" that asks for one is cut to the short
    check before it goes into a brief. A task that swaps an asset or a value (a texture, sound, text,
    number) gets a load/parse check and one focused check of its effect in the relevant medium.
@@ -111,9 +111,9 @@ the signal to delegate.
    (`/game-studio:studio-resume`, step 2). The ledger is the only task list and the only source of the percentage
    (`status`); checkpoints and pending questions are notes on its tasks, and no TODO file is kept.
 3. **Brief:** write one self-contained brief per task with `/game-studio:studio-brief` (the brief is
-   the Agent prompt; workers see none of your conversation). Size it for 80 tool calls and
-   name start points (files, functions, line anchors); role agents carry the hard limits, so paste
-   only the project's "Worker hard limits". Use `SKILLS: none (reason)` for routine work covered locally. Otherwise name one or two
+   the Agent prompt; workers see none of your conversation). Give it one testable outcome and
+   name start points (files, functions, line anchors). Role agents carry the hard limits and read the
+   project's "Worker hard limits" themselves, so paste neither, and set no limit on calls, images or rounds. Use `SKILLS: none (reason)` for routine work covered locally. Otherwise name one or two
    bundled domain skills that fill distinct gaps, by exact name (`game-studio:godot-ui`), picked from
    the game-studio skill's `references/skill-catalogue.md` (read it once per session), or `SKILLS: none (reason)` when no extra guidance is needed. Put it in the first lines of the brief, above the goal, ending with `<- FIRST ACTION: load each
    with the Skill tool` (the launch is refused when it sits lower). A worker loads only the skills its brief
@@ -121,7 +121,7 @@ the signal to delegate.
    `coordinator-helper`, which have no Skill tool). Pick the role and model tier (`haiku`, `sonnet`, `opus`; `fable` for foundational `designer` work and the hardest chunks, per
    the skill's "Model choice"), and name models by their Claude names everywhere.
 4. **Launch:** start the role agents in parallel within the caps (check load and free disk first); refill freed
-   exclusive-tool slots first. `next` prints an estimate beside each task (`~12 min (up to 30)`), learned from this project's own finished runs. Launch in the order `next` gives: once the estimates have proved themselves it already puts first, among tasks of equal severity and priority, the ones that free the most waiting work per minute. When a line carries `BUDGET N`, write that number in the brief instead of 80. A notice under the list means the estimates are not yet reliable: read them as a hint, and the order and the budget of 80 are the fixed ones. Never run a setup step for this; it learns by itself. `next` orders by: S0 first; then the task that frees the most waiting work (`frees N`, nice-to-have or not: a blocker is never nice to have, give it the first slot and the strongest tier its work warrants); then side by side, one task per scope row first, rows with no running worker before the ones marked `row busy` (tasks of one row tend to touch the same files; a `row busy` task still launches when it does not touch the running worker's files); then your priority, severity, the shortest estimated run, the row closest to done, the oldest. Nice-to-have work that frees nothing comes last. Fill the slots from the top.
+   exclusive-tool slots first. `next` prints an estimate beside each task (`~12 min (up to 30)`), learned from this project's own finished runs. Launch in the order `next` gives: once the estimates have proved themselves it already puts first, among tasks of equal severity and priority, the ones that free the most waiting work per minute. A notice under the list means the estimates are not yet reliable: read them as a hint, and the order is the fixed one. Never run a setup step for this; it learns by itself. `next` orders by: S0 first; then the task that frees the most waiting work (`frees N`, nice-to-have or not: a blocker is never nice to have, give it the first slot and the strongest tier its work warrants); then side by side, one task per scope row first, rows with no running worker before the ones marked `row busy` (tasks of one row tend to touch the same files; a `row busy` task still launches when it does not touch the running worker's files); then your priority, severity, the shortest estimated run, the row closest to done, the oldest. Nice-to-have work that frees nothing comes last. Fill the slots from the top.
    Take tasks from `next` (only tasks with nothing open to wait for: S0 first, then
    priority, then the rows closest to done). `next` ends with a `broken dependency:` line for every
    dependency that is wrong (it waits for a task that is gone, blocked on the user or deferred, or it

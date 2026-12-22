@@ -259,8 +259,6 @@ def with_estimates(d, rows):
     for r in rows:
         e = est[r[0]]
         text = f"~{e['minutes'][0]:.0f} min (up to {e['minutes'][1]:.0f})"
-        if trust["tools"]:
-            text += f", BUDGET {80 if e['explore'] else estimate.budget(e)}"
         out.append((r[0], r[1], f"{r[2]} | {text}", *r[3:]))
     runs = model.get("runs", 0)
     return out, (None if trust["minutes"] else f"{estimate.NOTICE} ({runs} runs so far); the order above is the fixed one."), cost
@@ -740,6 +738,11 @@ def launchable(con, n, who=None):
     return rank(con, rows)[:n]
 
 
+def on_hold(d):
+    """Launches are on hold for every coordinator (`hold`) or for this one (`hold --mine`)."""
+    return (d / HOLD).exists() or bool(me()) and (d / f"{HOLD}.{me()}").exists()
+
+
 def running_count(con, who=None):
     """Named coordinators have separate slots. Legacy unassigned work counts conservatively."""
     who = me() if who is None else who
@@ -755,7 +758,7 @@ def capacity(con, d, rows, *, batch=False):
     n = tally(con)
     running = running_count(con)
     free = codex_adapter.worker_slots(limits, running, n["running"]) if cap else None
-    hold = (d / HOLD).exists()
+    hold = on_hold(d)
     emit(d, "capacity", by=me(), running=running, cap=cap, ready=len(rows), hold=hold)
     print(f"Workers {running}/{cap or '?'} ({me() or 'all agents'}, {n['running']} running globally) | Ready {len(rows)} | "
           f"Waiting {n['waiting']} | Blocked {n['blocked']} | Free slots {free if cap else '?'}")
@@ -926,6 +929,7 @@ def main(argv=None):
     s = sub.add_parser("hold", help="launches are on hold (a pause, or the user said to start nothing): the free-slot "
                                     "check stays silent until hold --off")
     s.add_argument("--off", action="store_true", help="lift the hold")
+    s.add_argument("--mine", action="store_true", help="only this coordinator's launches")
     # Workers run `finding` only; every other command is the coordinator's.
     sub.add_parser("dump", help="write the tracked text copy ledger.sql")
     s = sub.add_parser("audit", help="list where the ledger and the evidence folders disagree")
@@ -1064,7 +1068,7 @@ def main(argv=None):
     if a.cmd == "init":
         print(f"ledger: ready at {d / 'ledger.db'}")
     elif a.cmd == "status":
-        print(status_line(con) + (" | LAUNCHES ON HOLD (hold --off lifts it)" if (d / HOLD).exists() else ""))
+        print(status_line(con) + (" | LAUNCHES ON HOLD (hold --off lifts it)" if on_hold(d) else ""))
         capacity(con, d, launchable(con, None))
     elif a.cmd == "show":
         try:
@@ -1081,9 +1085,14 @@ def main(argv=None):
                  unknown=sum(x.get("status", "unknown") == "unknown" for x in leases["leases"]))
             if leases["leases"]:
                 print("Resume lease audit:", json.dumps(leases), file=sys.stderr)
-            (d / HOLD).unlink(missing_ok=True)
+            if not a.mine:
+                (d / HOLD).unlink(missing_ok=True)
+            if me():
+                (d / f"{HOLD}.{me()}").unlink(missing_ok=True)
         else:
-            (d / HOLD).write_text(now() + "\n", encoding="utf-8")
+            if a.mine and not me():
+                sys.exit("ledger: hold --mine needs a known coordinator (whoami). Use hold to pause all of them.")
+            (d / (f"{HOLD}.{me()}" if a.mine else HOLD)).write_text(now() + "\n", encoding="utf-8")
         print("ledger: launches " + ("resume; fill the free slots from next" if a.off else
                                      "on hold; nothing new starts until hold --off"))
     elif a.cmd == "dump":

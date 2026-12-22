@@ -91,7 +91,7 @@ The project file must carry the numbers in this form: `` `engine_process` Godot 
 `<max_workers>` line of the template. A cap that is not there is not enforced. A launch is an
 `invoke_subagent` call whose `TypeName` holds `game-studio-`.
 
-The hook also checks SKILLS, CHUNK MODEL with reason, LEDGER, BUDGET and LONG RUNS from
+The hook also checks SKILLS, CHUNK MODEL with reason, LEDGER and LONG RUNS from
 the worker brief template, including after a checkpoint. Upkeep roles can omit SKILLS
 and use `LEDGER: none (reason)`.
 

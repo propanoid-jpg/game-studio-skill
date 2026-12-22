@@ -427,7 +427,7 @@ def predict(model, r):
 # ---- the loop: launch, stop, refit ----
 
 def explore(task):
-    """One launch in ten ignores the estimates (fixed order, fixed budget), so the studio keeps measuring
+    """One launch in ten ignores the estimates (fixed order), so the studio keeps measuring
     what the fixed rules would have done and a prediction cannot simply fulfil itself."""
     return task is not None and int(task) % EXPLORE == 0
 
@@ -589,11 +589,6 @@ def for_tasks(d, ids):
                     "again": p["again"]["p50"], "followups": p["followups"]["p50"], "explore": explore(tid),
                     "trusted": {k: v["trusted"] for k, v in p.items()}}
     return out, model
-
-
-def budget(est):
-    """Tool calls to write in the brief: the cautious figure, never under 30, in fives."""
-    return int(min(200, max(30, math.ceil(est["tools"][1] / 5) * 5)))
 
 
 def summary(d):

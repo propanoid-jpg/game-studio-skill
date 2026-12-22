@@ -1,8 +1,8 @@
 # Worker rules (canonical)
 
-The rules every worker follows. Claude role agents (`game-studio:<role>`) carry the "Hard limits"
-block in their own prompt, so their brief pastes only the project's "Worker hard limits" section
-from `project.md`. Any other launch (Codex, a general-purpose agent) gets both blocks pasted.
+The rules every worker follows. Claude role agents (`game-studio:<role>`, `game-studio-<role>`) carry the "Hard limits"
+block in their own prompt and read the project's "Worker hard limits" section of `project.md`
+themselves, so their brief pastes neither. Any other launch (Codex, a general-purpose agent) gets both blocks pasted.
 Paths, tools and numbers come from `project.md`.
 
 ## Hard limits (paste into every brief)
@@ -42,9 +42,9 @@ Paths, tools and numbers come from `project.md`.
   you did not run, and never reword one: a check that is wrong goes in the handoff.
 - Exclusive tools: only a worker whose brief names "owner, slot X" drives that tool, and only on
   that slot. Edit only the source files your brief assigns. Never close a session you did not launch.
-- Engine runs: every run under `<timeout>`; isolated user-data dirs (absolute paths) in your
-  evidence folder; at most `<per_worker_runs>` concurrent runs of yours (`<total_engine_runs>`
-  across all workers); windowed runs off-screen (not minimized), at most one at a time.
+- Engine runs: every run under the project's run timeout; isolated user-data dirs (absolute paths) in your
+  evidence folder; at most the project's per-worker number of concurrent runs, inside its total
+  across all workers; windowed runs off-screen (not minimized), at most one at a time.
 - Stop only processes you started and whose ID you recorded, never by name or from a process
   list (the user's own game may be running). Own every run you start until it exits; leave no
   windows, shells, monitors or orphan runs behind.
@@ -63,7 +63,7 @@ Paths, tools and numbers come from `project.md`.
   greps and status checks together in one message, and chain related shell steps in one command.
 - Keep output out of the context: send run output to a log file and print only a summary line or
   the matching error lines; Read large files with `offset`/`limit` or Grep them; open review
-  boards and contact sheets rather than every capture (image budget in the brief, 12 if unset).
+  boards and contact sheets before single captures, and as many images as the judgement needs.
   A board never scales a capture: build it with `python <skill_dir>/../../scripts/board.py OUT.png
   --box x0,y0,x1,y1 label=capture.png ...` (crops at 1:1, sheets of 1568 px at most), not with a
   script of your own that resizes. A picture over 1568 px on a side is shrunk when you open it, so
@@ -73,20 +73,23 @@ Paths, tools and numbers come from `project.md`.
   work is done only with a frame of the result from the target's viewpoint beside the target at
   native resolution and each element marked present or missing; code and passing tests alone are
   PARTIAL. When the target contradicts the written design, build neither: report it.
-- Budget: 80 tool calls, or the number in the brief. When you reach it with work left, stop at a building state and hand off PARTIAL with the exact resume point; never run on
-  into context compaction.
+- Effort is not rationed: there is no limit on tool calls, images or repair rounds. Work until the
+  acceptance checks pass. After two failures with the same cause stop repeating the approach: find the
+  root cause, then change the method. Hand off PARTIAL only for a blocker you cannot remove (a missing
+  file, lease, ruling or tool), with the exact resume point. The machine caps of `project.md`
+  (engine runs, art-tool slots, memory, disk) still bind.
 - Start `handoff.txt` early and keep it current, so a hang or a full context loses nothing.
 - "All" means all: cover the whole set the brief names; report the counts and list every
   exclusion with its reason.
-- Disk: keep your evidence folder under `<evidence_budget>` and capture only what the comparisons
+- Disk: keep your evidence folder under the project's evidence limit and capture only what the comparisons
   need. At handoff delete raw captures, comparison iterations except the final one, probe and
   scratch output, frame dumps and isolated user-data dirs; keep the handoff, current criteria,
   references and sketches, before-data, review boards and reusable scripts. Check free disk before
-  long batches; stop and report below `<min_free_disk>`.
+  long batches; stop and report below the project's minimum free disk.
 - Grep every run log for the engine's error markers before trusting a round.
-- Short checks only. A task's checks are a build/parse check and the one focused test or capture that shows this change works: 10 engine runs and 10 minutes of run time at most, then stop and report what is proven and what is not. Long verification (a regression suite or a list of tests that "still pass", a corpus, bots, a walk, a playthrough, a probe launched once per seed or area) runs only when the `LONG RUNS` line of your brief names it. With that line missing or `none`, do not run it even if the brief lists it as a check: write "not run: long run" in the handoff and leave its ledger check open. Within your brief and caps, fix the cause in owned files and rerun the affected focused check after relevant changes. Reuse unaffected passes. Never retry unchanged work for a better result or raise timeouts. For external failures follow project retry limits (default one retry), then report the cause and stop. A swapped asset or value (a texture, sound, text, number) gets a load/parse check and one focused check of its effect (play audio, exercise behaviour or inspect a capture). Runs that are the task's product (captures for review, a generation batch, a balance read) are work, not checks.
+- Short checks only. A task's checks are a build/parse check and the one focused test or capture that shows this change works, repeated after each real fix until it passes. Long verification (a regression suite or a list of tests that "still pass", a corpus, bots, a walk, a playthrough, a probe launched once per seed or area) runs only when the `LONG RUNS` line of your brief names it. With that line missing or `none`, do not run it even if the brief lists it as a check: write "not run: long run" in the handoff and leave its ledger check open. Within your brief and caps, fix the cause in owned files and rerun the affected focused check after relevant changes. Reuse unaffected passes. Never retry unchanged work for a better result or raise timeouts. For external failures follow project retry limits (default one retry), then report the cause and stop. A swapped asset or value (a texture, sound, text, number) gets a load/parse check and one focused check of its effect (play audio, exercise behaviour or inspect a capture). Runs that are the task's product (captures for review, a generation batch, a balance read) are work, not checks.
 - Generation batches are not test sweeps: a batch authorised in a brief (seed lists, variant
-  grids, per-line dialogue) is production work, bounded by `<batch_cap>` from `project.md` and
+  grids, per-line dialogue) is production work, bounded by the batch cap in `project.md` and
   the single ComfyUI/GPU slot lease. ComfyUI jobs do not count against the engine-run caps above.
 - Never run old or frozen builds; use recorded before-data. No A/B builds for the user.
 - Never search the whole disk; search the workspace or your evidence folder only.

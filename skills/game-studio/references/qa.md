@@ -3,7 +3,7 @@
 QA is layered; each layer has a trigger, an owner and a required output. All runs obey the resource
 caps in `worker-rules.md`. Commands come from `project.md`.
 
-**When.** Layer 1 runs with every change: 10 engine runs and 10 minutes of run time at most per task. Layers 2 and 3 are
+**When.** Layer 1 runs with every change and again after each real fix, until it passes. Layers 2 and 3 are
 long runs and run once, as the final check of a finished build (the milestone, act or release
 candidate the user will be given): one QA task that waits (`--after`) for all of its work, on the
 brief whose `LONG RUNS` line names them. A feature, a refactor or a fix gets no long run. A run
@@ -25,7 +25,7 @@ that passed remains valid until inputs affecting its result change.
   is split by argument down to the part the change touches.
 - Size the check to the change. A swapped asset or value (a texture, sound, text, number) gets a
   load/parse check and one focused check of its effect (listen, exercise the rule or inspect a
-  capture). Recheck it after a relevant change within budget. Never add a playthrough, walk or behaviour
+  capture). Recheck it after a relevant change. Never add a playthrough, walk or behaviour
   suite ("the entrance still works"). Those run on the final check of the finished build.
 - Output: command lines, pass/fail counts and the results file path in the handoff.
 
@@ -104,7 +104,7 @@ that passed remains valid until inputs affecting its result change.
   ignore-the-adds, coverage-matrix and build-matrix tests (`boss-encounters.md`); the skill
   identity and distance tests (`skill-animation.md`); the audio coverage and acceptance tests
   (`audio-design.md`); the segmented playtest protocol (`fun-profile.md`). These are the
-  short check of that task, inside its 10 engine runs and 10 minutes of run time; a matrix that does not fit runs on the
+  short check of that task, on the part it changed; the full matrix runs on the
   final check of the build. Never a full test-health sweep (Layer 4 needs the user's ask).
 
 ## Severity triage and routing

@@ -1,0 +1,100 @@
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+
+
+class HybridHookTests(unittest.TestCase):
+    def setUp(self):
+        self.project = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.project, ignore_errors=True)
+        self.d = self.project / ".claude/game-studio"
+        self.d.mkdir(parents=True)
+        self.caps("no_such_engine_zz")
+        self.ledger("row", "add", "UI", "Interface")
+        self.ledger("add", "Fix the menu", "--row", "UI", "--check", "the menu capture shows four buttons")
+
+    def caps(self, engine, cap=1):
+        (self.d / "project.md").write_text(f"`engine_process` {engine}, `max_engine_runs` {cap}\n"
+                                           "`engine_launchers` `run_tests`\n", encoding="utf-8")
+
+    def env(self, who="claude"):
+        return {**os.environ, "CLAUDE_PROJECT_DIR": str(self.project), "GAME_STUDIO_TEST_HARNESS": who,
+                "GAME_STUDIO_DIR": str(self.d), "GAME_STUDIO_ESTIMATES": "off"}
+
+    def ledger(self, *args, who="claude", ok=True):
+        r = subprocess.run([sys.executable, str(SCRIPTS / "ledger.py"), *args], cwd=self.project,
+                           capture_output=True, text=True, env=self.env(who))
+        self.assertEqual(r.returncode == 0, ok, r.stdout + r.stderr)
+        return r.stdout + r.stderr
+
+    def hook(self, who="claude", **data):
+        r = subprocess.run([sys.executable, str(SCRIPTS / "hybrid_hook.py")], input=json.dumps({"cwd": str(self.project), **data}),
+                           cwd=self.project, capture_output=True, text=True, env=self.env(who))
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        return json.loads(r.stdout)["hookSpecificOutput"] if r.stdout else {}
+
+    def launch(self, event="PreToolUse", role="game-studio-ui-dev", prompt="GOAL\nFour buttons.", **kw):
+        return self.hook(hook_event_name=event, tool_name="Agent", tool_input={"subagent_type": role, "prompt": prompt}, **kw)
+
+    def shell(self, command):
+        return self.hook(hook_event_name="PreToolUse", tool_name="Bash", tool_input={"command": command})
+
+    def events(self, kind):
+        path = self.d / "ledger.db.events"
+        lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+        return [e for e in map(json.loads, filter(None, lines)) if e["kind"] == kind]
+
+    def test_a_hold_stops_launches_of_its_own_coordinator(self):
+        self.assertEqual(self.launch(), {})
+        self.ledger("hold", "--mine")
+        self.assertEqual(self.launch()["permissionDecision"], "deny")
+        named = "LEDGER: python ledger.py; your task 1"
+        self.assertEqual(self.launch(role="general-purpose", prompt=named)["permissionDecision"], "deny")
+        self.assertEqual(self.launch(role="Explore", prompt="Find the menu"), {})  # not studio work
+        self.assertEqual(self.launch(who="codex"), {})  # another coordinator goes on
+        self.assertIn("ON HOLD", self.ledger("status"))
+        self.assertNotIn("ON HOLD", self.ledger("status", who="codex"))
+        self.ledger("hold", "--off")
+        self.assertEqual(self.launch(), {})
+        self.ledger("hold", who="codex")
+        self.assertEqual(self.launch()["permissionDecision"], "deny")  # a plain hold is for all of them
+        self.ledger("hold", "--mine", who="none", ok=False)
+
+    def test_launches_stops_and_engine_runs_are_logged(self):
+        self.launch("PostToolUse", prompt="LEDGER: python ledger.py; your task 1\nGOAL\nFour buttons.",
+                    tool_response={"agentId": "a1", "resolvedModel": "claude-opus-5-6"}, session_id="s1")
+        start = self.events("worker_start")[0]
+        self.assertEqual((start["role"], start["task"], start["model"], start["goal"]),
+                         ("ui-dev", 1, "claude-opus-5-6", "Four buttons."))
+        self.hook(hook_event_name="SubagentStop", agent_id="a1", agent_type="game-studio-ui-dev")
+        self.hook(hook_event_name="SubagentStop", agent_id="zz", agent_type="Explore")
+        self.assertEqual([(e["agent"], e["role"]) for e in self.events("worker_stop")], [("a1", "ui-dev")])
+        for command in ("ls -la", "cat run_tests.log", "bash tools/window_lock.sh run -- no_such_engine_zz --quit", "tools/run_tests.sh menu"):
+            self.assertEqual(self.shell(command), {})
+        self.assertEqual(len(self.events("engine_start")), 2)
+
+    def test_the_engine_cap_refuses_only_engine_runs(self):
+        self.caps("python")  # this test's own interpreter is the running engine
+        self.assertEqual(self.shell("tools/run_tests.sh menu")["permissionDecision"], "deny")
+        self.assertEqual(self.shell("git status"), {})
+        self.assertEqual(self.events("engine_start"), [])
+        self.caps("python", 100000)
+        self.assertEqual(self.shell("tools/run_tests.sh menu"), {})
+
+    def test_silent_while_the_full_plugin_is_enabled(self):
+        self.ledger("hold")
+        (self.project / ".claude/settings.json").write_text('{"enabledPlugins": {"game-studio@game-studio": true}}', encoding="utf-8")
+        self.assertEqual(self.launch(), {})
+        (self.project / ".claude/settings.json").write_text('{"enabledPlugins": {"game-studio@game-studio": false}}', encoding="utf-8")
+        self.assertEqual(self.launch()["permissionDecision"], "deny")
+
+
+if __name__ == "__main__":
+    unittest.main()

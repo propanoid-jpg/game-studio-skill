@@ -62,7 +62,6 @@ class EstimateTests(unittest.TestCase):
         q = estimate.predict(model, {"role": "qa", "tier": "sonnet", "brief_len": 2000, "steps": 3, "skills": 1, "budget": 80})
         self.assertTrue(40 < p["minutes"]["p50"] < 62 and 4 < q["minutes"]["p50"] < 6.5, (p["minutes"], q["minutes"]))
         self.assertTrue(model["targets"]["minutes"]["trusted"] and model["targets"]["minutes"]["ratio"] < 0.5)
-        self.assertGreaterEqual(estimate.budget({"tools": [3, 12]}), 30)  # never a budget too small to work in
         s = estimate.summary(self.dir)
         self.assertEqual((s["runs"], s["notice"]), (400, None))
 

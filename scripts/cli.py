@@ -7,7 +7,7 @@ import sys
 
 LEDGER = {
     "init": "init", "status": "status", "show": "show 42", "whoami": "whoami",
-    "hold": "hold  (resume only when authorised with hold --off)",
+    "hold": "hold --mine  |  hold  (every coordinator; resume only when authorised with hold --off)",
     "dump": "dump", "audit": "audit evidence", "snapshot": 'snapshot -m "Reviewed milestone"',
     "row": 'row add MAP "Town map"  |  row import rows.tsv  |  row list --open  |  row milestone Alpha MAP',
     "add": 'add "Fix map" --row MAP --check "Town map opens from every gate"',

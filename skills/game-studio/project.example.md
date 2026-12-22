@@ -120,13 +120,13 @@ a missing vault with ad-hoc docs.
 - Art style rules: <style, references, what to avoid>
 - Protected design decisions: <list; changes need explicit user approval>
 
-## Worker hard limits (pasted into every brief)
+## Worker hard limits (every worker reads this section)
 
 <The project's own limits and the user's durable rules, as short imperative bullets with real
 numbers and commands: run caps and timeout, user-data isolation, off-screen position,
 exclusive-tool addresses, error markers, engine traps, the knowledge-base rule, release and
-compatibility policy. The coordinator pastes this section after the "Hard limits" block of
-`references/worker-rules.md`. It may tighten those limits, never loosen them. Do not copy the
+compatibility policy. Claude role agents read this section themselves; for any other launch the
+coordinator pastes it after the "Hard limits" block of `references/worker-rules.md`. It may tighten those limits, never loosen them. Do not copy the
 skill into the project to add rules: project rules go here, general ones upstream.>
 
 ## Engine notes (worked example: Godot 4 + Blender)

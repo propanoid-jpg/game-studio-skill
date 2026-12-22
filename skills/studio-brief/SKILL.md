@@ -1,6 +1,6 @@
 ---
 name: studio-brief
-description: Write a self-contained worker brief for one task from the game-studio worker-brief template, choosing the role agent and model tier, with the worker hard limits pasted in. Use before launching any studio worker.
+description: Write a self-contained worker brief for one task from the game-studio worker-brief template, choosing the role agent and model tier. Use before launching any studio worker.
 argument-hint: "<role> <task>"
 ---
 
@@ -22,12 +22,11 @@ Coordinator (or `game-studio:coordinator-helper`). Follows section 15 of the `ga
 3. For repairs, distinguish protected contracts from editable choices and assign the sources
    needed for the fix together. Name owned and shared files so parallel workers never overlap; name the exclusive-tool slot for an
    art owner ("owner, slot X") or state that the worker owns none.
-4. Evidence folder: `<evidence_dir>/<stream>/<task>/` (from project.md; plugin option `evidence_dir`). Engine caps
-   (as numbers) and the disk budget from `project.md`.
-5. Paste the "Worker hard limits" section of `project.md` verbatim. Claude role agents carry the
-   skill's hard limits already; only for a Codex or general-purpose launch also paste the "Hard
-   limits" block from `${CLAUDE_PLUGIN_ROOT}/skills/game-studio/references/worker-rules.md`.
-   Set SKILL DIR to `${CLAUDE_PLUGIN_ROOT}/skills/game-studio`, size the chunk for 80 tool calls, and name start points (files, functions, line anchors). Set `LONG RUNS: none` and write only the short check (a build/parse check and one focused test or capture, 10 engine runs and 10 minutes of run time at most); name long runs on that line on two kinds of task only: the final check of a finished build, and a sweep the user asked for in their own words. Use `SKILLS: none (reason)` when project examples suffice. Otherwise name one
+4. Evidence folder: `<evidence_dir>/<stream>/<task>/` (from project.md; plugin option `evidence_dir`).
+5. Claude role agents carry the hard limits and read the "Worker hard limits" section of `project.md`
+   themselves: paste neither. For a Codex or general-purpose launch paste both that section and the
+   "Hard limits" block from `${CLAUDE_PLUGIN_ROOT}/skills/game-studio/references/worker-rules.md`.
+   Set SKILL DIR to `${CLAUDE_PLUGIN_ROOT}/skills/game-studio`, give the task one testable outcome, and name start points (files, functions, line anchors). Set `LONG RUNS: none` and write only the short check (a build/parse check and one focused test or capture, repeated after each real fix); set no limit on calls, images or rounds; name long runs on that line on two kinds of task only: the final check of a finished build, and a sweep the user asked for in their own words. Use `SKILLS: none (reason)` when project examples suffice. Otherwise name one
    or two domain skills that match the chunk, by exact name (`game-studio:<name>`), picked from
    `${CLAUDE_PLUGIN_ROOT}/skills/game-studio/references/skill-catalogue.md` (the bundled Godot,
    Blender, engine-neutral and problem-solving skills by chunk type) or from another installed plugin; a worker

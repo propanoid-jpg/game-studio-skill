@@ -1,8 +1,9 @@
 # Worker brief template
 
 Before launching, choose the worker's model tier and runtime ID per SKILL.md "Runtime model mapping" and "Model choice". Copy, fill every `<...>`,
-delete lines that do not apply. Size the chunk for 80 tool calls, or for the `BUDGET N` that `ledger.py next` prints beside the task (never below 50: every
-fresh worker pays an orientation cost) and split larger work by file ownership. A model above the
+delete lines that do not apply. Give the chunk one testable outcome and split larger work by file ownership. Set no limit on calls, images or
+rounds. For a Claude role agent keep the brief to the goal, target, files, lessons and checks: the role file
+carries the rules, and the worker reads the project's "Worker hard limits" itself. A model above the
 role's default needs its reason on the CHUNK MODEL line. The brief must be self-contained: the worker cannot see the
 coordinator's conversation or memory.
 
@@ -18,7 +19,6 @@ SKILLS: <one or two skills for distinct technical gaps, by exact name, e.g. game
 CHUNK MODEL: <runtime-valid model>; complexity: <light | medium | complex | hardest>; reason: <current work or concrete failure>
 VALIDATION HANDOFF: <focused checks retained; exact routine checks and next fresh cheaper-tier owner after design settles>
 LONG RUNS: none  <- or the runs, on exactly two kinds of task: the final check of a finished build, a sweep the user asked for (<date>)
-BUDGET: <80> tool calls, then hand off PARTIAL with a resume point; image reads <12>, boards first
 SKILL DIR: <skill_dir>
 LEDGER: python <skill_dir>/../../scripts/ledger.py (run from the project root); your task <id> on scope row <key>
 ROLE: <Feature/system worker | Art owner | Prep worker | Integration/validation worker |
@@ -43,11 +43,12 @@ CONTEXT
 - Docs and prior handoffs: <paths>
 - Start points: <files with function names or line anchors, so the worker needs no orientation pass>
 - Recorded before-data to reuse (never rerun old builds): <paths>
+- Worked example and lessons to apply from the start: <handoff path; what failed before and what fixed it>
 - Decisions already made by the coordinator: <list, with dates>
 
 SCOPE
 - Do: <bullets>
-- For repairs: <failing case, required outcome, protected contracts, implementation choices open to change, affected check to rerun within budget>
+- For repairs: <failing case, required outcome, protected contracts, implementation choices open to change, affected check to rerun>
 - Do not: <non-goals; other owners' areas; performance work; packaging>
 
 FILES
@@ -57,13 +58,13 @@ FILES
 
 ACCEPTANCE
 - <build/parse check, exact command>
-VERIFY: <focused test or capture for the failing case, exact command and expected result. Recheck after relevant edits within project caps, at most 10 engine runs and 10 minutes of run time>
+VERIFY: <focused test or capture for the failing case, exact command and expected result. Repeat after each real fix until it passes>
 - <only when LONG RUNS names them: corpus areas and seeds (fixed + random batch), invalid/fallback counts, hash stability; bots; walks>
 - <visual: sketch + locked criteria at <resolutions> (path), all pass, manual review as a player>
 - <balance: before/after table from recorded data>
 - <docs to update>
 
-RESOURCES
+RESOURCES (a Claude role agent needs only the evidence folder and its exclusive slot)
 - Evidence folder: <evidence_dir>/<stream>/<task>/ (logs, user data, captures, scratch)
 - Engine runs: max <per_worker_runs, as a number> concurrent (<total_engine_runs> across all
   workers), each under <timeout>, isolated user-data dirs (absolute paths), windowed only
@@ -76,9 +77,8 @@ RESOURCES
 
 WORKER RULES (canonical: <skill_dir>/references/worker-rules.md)
 <Only for direct launches. Omit this section and both blocks from an adapter task file.>
-<Claude role agent: nothing here, it carries the hard limits already. Codex or general-purpose
- launch: paste the "Hard limits" block from worker-rules.md>
-<paste the "Worker hard limits" section from project.md>
+<Claude role agent: delete this section. Codex or general-purpose launch: paste the "Hard limits" block
+ from worker-rules.md and the "Worker hard limits" section from project.md>
 
 HANDOFF
 - Write <evidence folder>/handoff.txt using <skill_dir>/templates/handoff.md.

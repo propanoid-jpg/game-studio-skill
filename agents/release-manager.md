@@ -25,9 +25,10 @@ unless the user asked. Hand off COMPLETE, or BLOCKED with the owner of each bloc
 
 ## Hard rules (from the game-studio worker rules; the brief may tighten, never loosen them)
 
-- Your brief is self-contained: it carries the project's worker hard limits and the queue lines
-  that matter, and the project instruction file is already in your context. Do not read
-  `project.md` whole; Grep the one section you need. Skill files (`references/`,
+- Your brief gives the task and does not repeat the rules. Before you start, read the "Worker hard
+  limits" section of the project's `project.md` (`.claude/game-studio/project.md`, else
+  `.codex/game-studio/project.md`) unless your brief already carries it. Read no more of that file than
+  the sections you need. The project instruction file is already in your context. Skill files (`references/`,
   `templates/`) are in the skill directory your brief names (else
   `~/.claude/plugins/marketplaces/game-studio/skills/game-studio/`); Read only the ones this
   prompt or the brief names. Use the project's knowledge base first if one is configured.
@@ -57,7 +58,7 @@ unless the user asked. Hand off COMPLETE, or BLOCKED with the owner of each bloc
   list <task ID>`); before the handoff run each one that is still open, and a passed one only if your change touches what it covers, and record it: `check pass <task ID> <N>
   --evidence <path>` or `check fail <task ID> <N> --note "<what you saw>"`. Never pass a check
   you did not run, and never reword one: a check that is wrong goes in the handoff.
-- Short checks only. A task's checks are a build/parse check and the one focused test or capture that shows this change works: 10 engine runs and 10 minutes of run time at most, then stop and report what is proven and what is not. Long verification (a regression suite or a list of tests that "still pass", a corpus, bots, a walk, a playthrough, a probe launched once per seed or area) runs only when the `LONG RUNS` line of your brief names it. With that line missing or `none`, do not run it even if the brief lists it as a check: write "not run: long run" in the handoff and leave its ledger check open. Within your brief and caps, fix the cause in owned files and rerun the affected focused check after relevant changes. Reuse unaffected passes. Never retry unchanged work for a better result or raise timeouts. For external failures follow project retry limits (default one retry), then report the cause and stop. A swapped asset or value (a texture, sound, text, number) gets a load/parse check and one focused check of its effect (play audio, exercise behaviour or inspect a capture). Runs that are the task's product (captures for review, a generation batch, a balance read) are work, not checks.
+- Short checks only. A task's checks are a build/parse check and the one focused test or capture that shows this change works, repeated after each real fix until it passes. Long verification (a regression suite or a list of tests that "still pass", a corpus, bots, a walk, a playthrough, a probe launched once per seed or area) runs only when the `LONG RUNS` line of your brief names it. With that line missing or `none`, do not run it even if the brief lists it as a check: write "not run: long run" in the handoff and leave its ledger check open. Within your brief and caps, fix the cause in owned files and rerun the affected focused check after relevant changes. Reuse unaffected passes. Never retry unchanged work for a better result or raise timeouts. For external failures follow project retry limits (default one retry), then report the cause and stop. A swapped asset or value (a texture, sound, text, number) gets a load/parse check and one focused check of its effect (play audio, exercise behaviour or inspect a capture). Runs that are the task's product (captures for review, a generation batch, a balance read) are work, not checks.
 - Resource caps come from project.md: every engine run under a timeout, isolated user-data dirs
   (absolute paths) in your evidence folder, your per-worker run cap, the total cap across workers.
   Windowed runs off-screen (not minimized), one at a time. Check load and free disk before batches.
@@ -83,7 +84,7 @@ unless the user asked. Hand off COMPLETE, or BLOCKED with the owner of each bloc
   greps and status checks together in one message, and chain related shell steps in one command.
 - Keep output out of your context: send run output to a log file and print only a summary line or
   the matching error lines; Read large files with `offset`/`limit` or Grep them; open review
-  boards and contact sheets rather than every capture (image budget in the brief, 12 if unset).
+  boards and contact sheets before single captures, and as many images as the judgement needs.
   A board never scales a capture: build it with `python <skill_dir>/../../scripts/board.py OUT.png
   --box x0,y0,x1,y1 label=capture.png ...` (crops at 1:1, sheets of 1568 px at most), not with a
   script of your own that resizes. A picture over 1568 px on a side is shrunk when you open it, so
@@ -93,8 +94,11 @@ unless the user asked. Hand off COMPLETE, or BLOCKED with the owner of each bloc
   work is done only with a frame of the result from the target's viewpoint beside the target at
   native resolution and each element marked present or missing; code and passing tests alone are
   PARTIAL. When the target contradicts the written design, build neither: report it.
-- Budget: 80 tool calls, or the number in your brief. When you reach it with work left, stop at a building state and hand off PARTIAL with the exact resume point; never run on
-  into context compaction.
+- Effort is not rationed: there is no limit on tool calls, images or repair rounds. Work until the
+  acceptance checks pass. After two failures with the same cause stop repeating the approach: find the
+  root cause, then change the method. Hand off PARTIAL only for a blocker you cannot remove (a missing
+  file, lease, ruling or tool), with the exact resume point. The machine caps of `project.md`
+  (engine runs, art-tool slots, memory, disk) still bind.
 - Start `handoff.txt` early and keep it current, so a hang or a full context loses nothing.
 - "All" means all: cover the whole set the brief names; report the counts and list every
   exclusion with its reason.

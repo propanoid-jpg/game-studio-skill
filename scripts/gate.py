@@ -29,7 +29,7 @@ UPKEEP = {"coordinator-helper", "knowledge-keeper", "surveyor"}  # may launch wi
 SEPARATORS = {";", "&&", "||", "|", "&", "\n"}
 # What may stand before the program a command segment really runs.
 WRAPPERS = {"timeout", "env", "nohup", "time", "start", "call", "exec", "cmd", "/c", "bash", "sh", "python",
-            "python3", "py", "pwsh", "powershell", "xvfb-run", "start-process", "saps"}
+            "python3", "py", "pwsh", "powershell", "xvfb-run", "start-process", "saps", "window_lock.sh", "run"}
 
 
 def norm(p):
@@ -123,9 +123,8 @@ def own_run_open(transcript):
                for m in re.finditer(r"running in background with ID: (\w+)", text))
 
 
-def worker_finished(d, agent, role, transcript=""):
-    """The run's real outcome goes beside the estimate made at its launch: that pair is what the studio learns from."""
-    import estimate
+def start_event(d, agent):
+    """The worker_start event of this agent, {} when its launch was not logged."""
     start = {}
     try:
         with open(d / ledger.EVENTS, encoding="utf-8") as f:
@@ -134,14 +133,41 @@ def worker_finished(d, agent, role, transcript=""):
                     start = json.loads(line)
     except (OSError, ValueError):
         pass
+    return start
+
+
+def worker_finished(d, agent, role, transcript=""):
+    """The run's real outcome goes beside the estimate made at its launch: that pair is what the studio learns from."""
+    import estimate
+    start = start_event(d, agent)
     estimate.at_stop(d, agent, role, start.get("model", ""), transcript or start.get("transcript", ""), start.get("est"))
+
+
+def worker_stopped(data, root, role):
+    """A worker that stops with a background run of its own still going is idle, not finished: it wakes on
+    the exit. The list holds the whole session's background work, the other workers' runs included, so
+    it only says that something runs; whether a run is this worker's own is read from its transcript."""
+    d, agent, transcript = root / ".claude" / "game-studio", str(data.get("agent_id") or ""), str(data.get("agent_transcript_path") or "")
+    tasks = data.get("background_tasks")
+    waiting = any(isinstance(t, dict) and t.get("type") != "subagent" for t in (tasks if isinstance(tasks, list) else []))
+    waiting = waiting and own_run_open(transcript)
+    ledger.emit(d, "worker_stop", agent=agent, role=role, waiting=waiting, transcript=transcript)
+    if not waiting and agent:
+        worker_finished(d, agent, role, transcript)
+
+
+def engine_started(data, root, command):
+    ledger.emit(root / ".claude" / "game-studio", "engine_start", agent=str(data.get("agent_id") or ""),
+                role=str(data.get("agent_type") or "coordinator").split(":")[-1].removeprefix("game-studio-"),
+                use=str(data.get("tool_use_id") or ""), command=command[:300],
+                background=bool((data.get("tool_input") or {}).get("run_in_background")))
 
 
 def free_slots(data, root):
     """Stop, main session: refuse to end the turn while worker slots are free and ledger tasks can launch.
     Refuses once per stop (stop_hook_active) and stays silent whenever it cannot tell."""
     d = root / ".claude" / "game-studio"
-    if (data.get("stop_hook_active") or (d / ledger.HOLD).exists()
+    if (data.get("stop_hook_active") or ledger.on_hold(d)
             or os.environ.get("CLAUDE_PLUGIN_OPTION_ENFORCE_LEDGER", "block").lower() == "warn"):
         return
     import codex_adapter
@@ -243,9 +269,9 @@ def many_runs(event, d, agent):
     runs = sum(e["kind"] == "engine_start" for e in mine)
     if runs and runs % 10 == 0 and all(str(e.get("long_runs") or "none").lower().startswith("none") for e in mine):
         say(event, f"game-studio: {runs} engine runs on this task. A task's checks are a build/parse check and one focused "
-                   "test or capture, 10 engine runs and 10 minutes of run time at most. Reuse unaffected passes. "
-                   "Identify any changed inputs needing a fresh check. Runs that are the task's product (captures, a batch) go on. "
-                   "Checks stop here: write in the handoff what is proven and what is not.", False)
+                   "test or capture, repeated after each real fix. If the last runs repeated an unchanged check, stop "
+                   "repeating and find the root cause. If they were a suite, a walk or a corpus, stop them: long runs "
+                   "belong to the final check of the build. Runs that are the task's product (captures, a batch) go on.", False)
 
 
 def launch(event, data, root):
@@ -465,19 +491,7 @@ def main():
         return
     if event == "SubagentStop":
         if str(data.get("agent_type", "")).startswith("game-studio:"):
-            # A worker that stops with a background run of its own still going is idle, not finished: it wakes on
-            # the exit. The list holds the whole session's background work, the other workers' runs included, so
-            # it only says that something runs; whether a run is this worker's own is read from its transcript.
-            tasks = data.get("background_tasks")
-            waiting = any(isinstance(t, dict) and t.get("type") != "subagent"
-                          for t in (tasks if isinstance(tasks, list) else []))
-            waiting = waiting and own_run_open(str(data.get("agent_transcript_path") or ""))
-            ledger.emit(root / ".claude" / "game-studio", "worker_stop", agent=str(data.get("agent_id") or ""),
-                        role=str(data["agent_type"]).split(":", 1)[1], waiting=waiting,
-                        transcript=str(data.get("agent_transcript_path") or ""))
-            if not waiting and data.get("agent_id"):
-                worker_finished(root / ".claude" / "game-studio", str(data["agent_id"]),
-                                str(data["agent_type"]).split(":", 1)[1], str(data.get("agent_transcript_path") or ""))
+            worker_stopped(data, root, str(data["agent_type"]).split(":", 1)[1])
     elif tool in ("Agent", "Task"):
         if not data.get("agent_id"):
             launch(event, data, root)
@@ -491,10 +505,7 @@ def main():
         shell_doc_write(event, tool_input, root, data.get("cwd") or root)  # exits when it refuses or warns
         command = str(tool_input.get("command", ""))
         if engine_run(command):
-            ledger.emit(root / ".claude" / "game-studio", "engine_start", agent=str(data.get("agent_id") or ""),
-                        role=str(data.get("agent_type") or "coordinator").split(":")[-1],
-                        use=str(data.get("tool_use_id") or ""), command=command[:300],
-                        background=bool(tool_input.get("run_in_background")))
+            engine_started(data, root, command)
             if data.get("agent_id"):
                 many_runs(event, root / ".claude" / "game-studio", str(data["agent_id"]))
 

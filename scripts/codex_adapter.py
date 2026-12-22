@@ -109,7 +109,7 @@ def markdown_role(name):
     # display name drops the agent), flash runs Gemini Hydrogen (high), pro runs Gemini Helium (xhigh),
     # flash_lite runs the older gemini-3.5-flash-lite (not used), inherit runs the session model
     # (Neon or Carbon), and invoke_subagent's Model parameter does not override the role file.
-    tier = {"haiku": "flash", "sonnet": "pro"}.get(metadata.get("model"), "inherit")
+    tier = "pro" if name == "visual-review" else {"haiku": "flash", "sonnet": "pro"}.get(metadata.get("model"), "inherit")
     return ("---\n" + MARK + "\nname: game-studio-" + name + "\ndescription: " +
             json.dumps(metadata["description"], ensure_ascii=False) +  # a JSON string is a valid YAML scalar
             "\nsubagent: true\nmainAgent: false\nmodel: " + tier + "\ntools: [" + ", ".join(tools) + "]\n---\n\n" +
@@ -194,7 +194,8 @@ def direct_block(mode="direct"):
     )
     return BEGIN + "\n" + routing + (
         "Keep project safety, testing and independent review requirements. "
-        "Read relevant project.md limits and respect pauses, ownership, caps and shared resource leases.\n"
+        "Read relevant project.md limits and respect pauses, ownership, caps and shared resource leases. "
+        "When the user says stop or pause, run ledger.py hold --mine first and launch nothing more.\n"
         f'From the project root use python "{ROOT / "scripts/ledger.py"}" for each change. '
         "Reuse the matching available task or add one under the relevant row with --check. "
         "Inspect show ID, start ID --owner <runtime> (see whoami), then check pass ID N --evidence PATH for verified "
@@ -252,9 +253,22 @@ def compact_description(match):
     return "description: " + json.dumps(hint, ensure_ascii=False)
 
 
+def claude_hooks(settings):
+    """The project settings with this clone's Hybrid hooks: merged, not replaced, and never added twice."""
+    hooks = settings.setdefault("hooks", {})
+    command = 'python "' + (ROOT / "scripts/hybrid_hook.py").as_posix() + '"'
+    for event, matcher in (("PreToolUse", "^(Bash|PowerShell|Agent|Task)$"), ("PostToolUse", "^(Agent|Task)$"),
+                           ("SubagentStop", "")):
+        groups = [g for g in hooks.get(event, [])
+                  if not any("hybrid_hook.py" in str(h.get("command", "")) for h in g.get("hooks", []))]
+        hooks[event] = groups + [{"matcher": matcher, "hooks": [{"type": "command", "command": command, "timeout": 20}]}]
+    return json.dumps(settings, indent=2, ensure_ascii=False) + "\n"
+
+
 def install_claude_roles(project):
-    """Standalone Hybrid roles, without enabling the plugin coordinator or its hooks."""
-    changes = {}
+    """Standalone Hybrid roles and the light hooks, without enabling the plugin coordinator or its hooks."""
+    settings = project / ".claude/settings.json"
+    changes = {settings: claude_hooks(json.loads(read(settings)) if settings.exists() else {})}
     for name in roles():
         path = project / ".claude/agents" / f"game-studio-{name}.md"
         if path.exists() and MARK not in read(path):
@@ -267,8 +281,8 @@ def install_claude_roles(project):
     for path, content in changes.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8", newline="\n")
-    return {"project": str(project), "mode": "hybrid", "workers": len(changes), "files": len(changes),
-            "next": "Start a fresh Claude Code session to discover game-studio-<role> workers."}
+    return {"project": str(project), "mode": "hybrid", "workers": len(changes) - 1, "files": len(changes),
+            "next": "Start a fresh Claude Code session to discover game-studio-<role> workers and load the hooks."}
 
 
 def install(project, runtime="codex", mode=None):
@@ -469,10 +483,23 @@ def project_config(project):
                                         ".claude/skills/game-studio/project.md") if (project / p).is_file()), None)
 
 
+def project_text(project):
+    config = project_config(project)
+    return read(config) if config else ""
+
+
+def engine_caps(text):
+    def find(pattern):
+        match = re.search(pattern, text)
+        return match.group(1) if match else ""
+    return {"max_engine_runs": int(find(r"`max_engine_runs`\s+(\d+)") or 0),
+            "engine_process": find(r"`engine_process`\s+`?([\w.-]+)"),
+            "engine_launchers": find(r"`engine_launchers`\s+`([^`\n]+)`")}
+
+
 def caps(project):
     """Worker and engine caps from the studio project file, so every runtime obeys the same numbers."""
-    config = project_config(project)
-    text = read(config) if config else ""
+    text = project_text(project)
     def find(pattern):
         match = re.search(pattern, text)
         return match.group(1) if match else ""
@@ -483,9 +510,7 @@ def caps(project):
                    find(r"(?:`max_workers_per_coordinator`|each coordinator keeps its own budget of)\s+(\d+)") or 0)
     return {"max_workers": personal or workers,
             **({"studio_workers": workers} if personal and workers else {}),
-            "max_engine_runs": int(find(r"`max_engine_runs`\s+(\d+)") or 0),
-            "engine_process": find(r"`engine_process`\s+`?([\w.-]+)"),
-            "engine_launchers": find(r"`engine_launchers`\s+`([^`\n]+)`"),
+            **engine_caps(text),
             "external_review": find(r"`external_review`\s+`([^`\n]+)`")}
 
 
@@ -756,8 +781,6 @@ def missing_brief_fields(role, prompt):
             missing.append("SKILLS: one or two skill names or none (reason) in the first eight lines")
     if not re.search(r"^\s*CHUNK MODEL:[ \t]*\w.*\breason:[ \t]*\S", prompt, re.M | re.I):
         missing.append("CHUNK MODEL: model; complexity: level; reason: why")
-    if not estimate.brief_features(prompt)["budget"]:
-        missing.append("BUDGET: N tool calls")
     ledger = re.search(r"^[ \t]*LEDGER:.*$", prompt, re.M)
     if not ledger or not (estimate.brief_features(ledger[0])["task"]
                           or (upkeep and re.search(r":\s*(none|vault-sync)\b", ledger[0]))):

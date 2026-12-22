@@ -14,7 +14,7 @@ review files before the owner releases a lease. Preserve all uncertain locks.
 
 1. List every running worker, background shell and monitor you launched, and which exclusive-tool
    slot each worker owns.
-2. Launch nothing new, and run the ledger `hold` so the free-slot check stays silent. Unless `$ARGUMENTS` starts with `now` (or the user said to stop at once),
+2. Launch nothing new, and run the ledger `hold --mine` (`hold` when the user pauses every coordinator) so nothing starts. Unless `$ARGUMENTS` starts with `now` (or the user said to stop at once),
    let the running workers finish: tell the user how many are finishing and that "pause now"
    stops them at once, then review each return as usual without refilling slots. An interrupted
    worker costs a cold relaunch, so only a worker still running after 30 minutes gets the message

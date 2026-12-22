@@ -40,7 +40,7 @@ def reconcile(project):
         con.close()
     audit = adapter.inspect_leases(project, True)
     review = [(x.get("resource", x.get("path")), x.get("owner")) for x in audit["leases"] if x.get("review")]
-    return (f"{status}\nLaunch hold: {(d / ledger.HOLD).exists()}. Running tasks: {running}. "
+    return (f"{status}\nLaunch hold: {ledger.on_hold(d)}. Running tasks: {running}. "
             f"Lease audit: {len(audit['leases'])} leases. Review before reuse: {review}. "
             "Reconcile with actual workers before launching. Never auto-release locks.")
 
@@ -152,7 +152,7 @@ def guard(project, data, runtime, launch):
 
 
 def emergency(command):
-    return bool(re.fullmatch(r"""\s*(&\s*)?(?:python3?|py)\s+(?:"[^"]*[/\\]ledger\.py"|'[^']*[/\\]ledger\.py'|[\w./:\\-]*ledger\.py)\s+hold\s*""", command))
+    return bool(re.fullmatch(r"""\s*(&\s*)?(?:python3?|py)\s+(?:"[^"]*[/\\]ledger\.py"|'[^']*[/\\]ledger\.py'|[\w./:\\-]*ledger\.py)\s+hold(?:\s+--mine)?\s*""", command))
 
 
 def main():

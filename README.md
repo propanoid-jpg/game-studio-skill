@@ -332,7 +332,7 @@ Set when the plugin is enabled, or later in `/config`:
    only if `project.md` opts in.
 3. **Project rules go in `project.md`, not in a copy of the skill.** Its "Worker hard limits"
    section holds the project's own limits and the user's durable rules (real numbers, commands,
-   tool addresses, engine traps). The coordinator pastes it into every brief after the skill's
+   tool addresses, engine traps). Role agents read it themselves; any other launch gets it pasted after the skill's
    "Hard limits" block; it may tighten those limits, never loosen them. Keep one copy of the skill
    (this plugin) and update it from git; send rules any game project would want upstream.
 4. A runtime using the manual without an adapter reads the same skill files from the
@@ -382,7 +382,7 @@ background (both ignored by git with `ledger.db*`; deleting them only forgets wh
 - **From scratch:** a shipped prior answers from the first run, with a notice that estimates can be
   wrong until the project has more data of its own.
 - **Use:** only estimates that passed their test change the order of `ledger.py next` (never across
-  severity or priority) and the brief's tool-call budget. One launch in ten keeps the fixed rules.
+  severity or priority). One launch in ten keeps the fixed order.
 - **Limits:** the same task can take very different time on two runs, so a single estimate is often
   off by a factor of two; the cautious figure is the one to plan with.
 
@@ -391,7 +391,7 @@ background (both ignored by git with `ledger.db*`; deleting them only forgets wh
 `scripts/dashboard.py` serves one page on `127.0.0.1` that shows the studio as it runs and updates
 by itself: scope done per milestone, blockers (needs you, waiting on dependencies, not converging or
 stalled), each worker with its goal, the skills and MCP servers it asked for, its last tool call,
-tool calls against its budget and tokens, every engine run with the worker and task behind it,
+tool calls and tokens, every engine run with the worker and task behind it,
 recently opened and closed items, what the ledger would launch next, and flow metrics.
 
 - The SessionStart hook starts it once per project, detached, and opens the browser the first time.
@@ -410,6 +410,14 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.34.0** (quality first for Hybrid mode)
+  - No limits on tool calls, images or repair rounds. Workers go on until their checks pass and change the
+    method after two failures with the same cause. Machine caps and the ban on long verification stay.
+  - Short briefs: role agents carry the rules and read the project's "Worker hard limits" themselves.
+  - `install --runtime claude` adds light Hybrid hooks to `.claude/settings.json`: worker and engine-run
+    logging, the engine cap, and no launches while on hold. They never demand delegation or keep a turn open.
+  - `hold --mine` pauses one coordinator. `hold` still pauses all of them.
+  - `visual-review` runs on the strongest tier in Claude and Codex.
 - **1.33.0** (ledger only, fewer skills)
   - No queue document by default: `queue_doc` is empty. Pause, resume, design and vault notes live on ledger
     tasks. A project that still uses one sets the option.
