@@ -343,7 +343,7 @@ function operations(S) {
   const leases = C.leases.filter(l=>l.review);
   const quiet = S.workers.filter(w=>["lost","quiet"].includes(w.state));
   return h("div", {cls:"ops"},
-    h("strong", {}, C.hold ? "Launches paused" : !C.cap ? "Worker cap unknown" : [C.cap + " slots per coordinator", ...slots].join(" | ")),
+    h("strong", {}, C.hold ? "Launches paused" : !C.cap ? "Worker cap unknown" : [C.cap + " slots per coordinator", ...slots, ...(C.held || []).map(x => x + " paused")].join(" | ")),
     h("span", {}, n.running + (C.studio ? "/" + C.studio : "") + " running tasks"),
     h("span", {}, C.leases.length + " resource leases"),
     leases.length ? h("strong", {cls:"notice"}, leases.length + " to review") : null,

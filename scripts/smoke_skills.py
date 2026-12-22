@@ -17,7 +17,6 @@ ROOT = Path(__file__).resolve().parent.parent
 SKILL = "game-studio:godot-ui"
 BRIEF = f"""You are a fresh worker on a smoke-test project (workspace root: the current folder, which is empty).
 SKILLS: {SKILL} (HUD layout)  <- FIRST ACTION: load each with the Skill tool, before any other call
-BUDGET: about 3 tool calls
 GOAL: Name the container node you would use to stack three health bars vertically in a HUD.
 OWNED FILES: none. Change no file and run no command. Reply with one sentence and stop."""
 

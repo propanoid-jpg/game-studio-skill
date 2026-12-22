@@ -674,7 +674,8 @@ def state(d, cache=None, engine=None):
     except (OSError, sqlite3.Error, ValueError) as exc:
         limits, locks = {}, [{"error": str(exc), "review": True}]
     return {
-        "capacity": {"cap": limits.get("max_workers"), "studio": limits.get("studio_workers"), "hold": (d / ledger.HOLD).is_file(), "leases": locks},
+        "capacity": {"cap": limits.get("max_workers"), "studio": limits.get("studio_workers"), "hold": (d / ledger.HOLD).is_file(),
+                     "held": sorted(p.name.removeprefix(ledger.HOLD + ".") for p in d.glob(ledger.HOLD + ".*")), "leases": locks},
         "now": now, "project": str(project), "name": project.name, "version": VERSION, "stale": stale,
         "ledger": led, "has_sql": (d / "ledger.sql").is_file(), "saved": mtime(d / "ledger.sql") or None,
         "progress": progress,
@@ -711,7 +712,7 @@ class Hub:
 
     def signature(self):
         paths = [self.d / "ledger.db", self.d / ledger.EVENTS, self.d / "ledger.sql", self.d / estimate.MODEL, self.d / estimate.RUNS, self.d / ledger.HOLD,
-                 self.d / "project.md", self.d.parent.parent / ".codex/game-studio/locks",
+                 *(self.d / f"{ledger.HOLD}.{who}" for who in sorted({w for _, w in ledger.HARNESSES})), self.d / "project.md", self.d.parent.parent / ".codex/game-studio/locks",
                  *(p for p in self.cache if isinstance(p, Path))]
         out = []
         for p in paths:

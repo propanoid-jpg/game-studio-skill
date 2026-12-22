@@ -410,6 +410,7 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.34.1**: the dashboard names the coordinators paused with `hold --mine`.
 - **1.34.0** (quality first for Hybrid mode)
   - No limits on tool calls, images or repair rounds. Workers go on until their checks pass and change the
     method after two failures with the same cause. Machine caps and the ban on long verification stay.
