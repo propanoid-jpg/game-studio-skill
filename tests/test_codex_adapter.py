@@ -1,4 +1,6 @@
 from contextlib import closing
+import hashlib
+from itertools import permutations
 import os
 import importlib.util
 import json
@@ -213,6 +215,102 @@ class AdapterTests(unittest.TestCase):
         a.lease(args)
         self.assertFalse((self.project / ".claude/game-studio/ledger.db").exists())
 
+    def test_claude_hybrid_roles_only(self):
+        with self.assertRaisesRegex(ValueError, "Hybrid mode"):
+            a.install(self.project, "claude")
+        a.install(self.project, mode="hybrid")
+        original = (self.project / "AGENTS.md").read_bytes()
+        for _ in range(2):
+            self.assertEqual(a.install(self.project, "claude")["workers"], len(a.roles()))
+        self.assertEqual(original, (self.project / "AGENTS.md").read_bytes())
+        self.assertFalse((self.project / ".claude/settings.json").exists())
+        folder = self.project / ".claude/agents"
+        for role in a.roles():
+            body = (folder / f"game-studio-{role}.md").read_text(encoding="utf-8")
+            self.assertIn(f"name: game-studio-{role}\n", body)
+            description = next(line for line in body.splitlines() if line.startswith("description: "))
+            self.assertEqual(json.loads(description[13:]), a.role(role)[0]["description"])
+            self.assertIn("tools: ", body)
+            self.assertIn("Never spawn sub-workers", body)
+        self.assertFalse((folder / "game-studio-coordinator.md").exists())
+        (folder / "game-studio-qa.md").write_text("user role")
+        with self.assertRaisesRegex(ValueError, "Unmanaged"):
+            a.install(self.project, "claude")
+
+    def test_all_eight_blender_slots(self):
+        for n, letter in enumerate("ABCDEFGH"):
+            canonical = "blender:slot_" + letter.lower()
+            for alias in (f"blender_slot_{9876+n}", "blender-slot-" + letter, f"blender-slot-{n+1}"):
+                self.assertEqual(a.blender_lease_names(alias)[0], canonical)
+        self.assertEqual(a.blender_lease_names("file.blend"), ("file.blend", ()))
+
+    def test_blender_slot_aliases_contend_in_both_orders(self):
+        canonical = "blender:slot_c"
+        aliases = (canonical, "blender-slot-C", "blender_slot_9878")
+        for held, requested in permutations(aliases, 2):
+            with self.subTest(held=held, requested=requested):
+                claim = SimpleNamespace(project=self.project, action="claim", resource=held, owner="art1")
+                contender = SimpleNamespace(project=self.project, action="claim", resource=requested, owner="art2")
+                result = a.lease(claim)
+                try:
+                    with self.assertRaisesRegex(ValueError, "Resource already leased"):
+                        a.lease(contender)
+                    self.assertEqual(result["resource"], canonical)
+                    contender.action = "release"
+                    for spelling in (canonical, requested):
+                        contender.resource = spelling
+                        with self.assertRaises((ValueError, FileNotFoundError)):
+                            a.lease(contender)
+                    leases = a.inspect_leases(self.project, audit=False)["leases"]
+                    self.assertEqual([(item["resource"], item["owner"]) for item in leases], [(canonical, "art1")])
+                    claim.action = "release"
+                    self.assertEqual(a.lease(claim)["resource"], canonical)
+                    self.assertEqual(a.inspect_leases(self.project, audit=False)["leases"], [])
+                finally:
+                    for item in a.inspect_leases(self.project, audit=False)["leases"]:
+                        a.lease(SimpleNamespace(project=self.project, action="release",
+                                                resource=item["resource"], owner=item["owner"]))
+
+    def test_blender_slot_aliases_preserve_legacy_records(self):
+        aliases = ("blender-slot-C", "blender_slot_9878")
+        base = self.project / ".codex/game-studio/locks"
+        for resource in aliases:
+            with self.subTest(resource=resource):
+                path = base / hashlib.sha256(resource.encode()).hexdigest()
+                path.mkdir(parents=True)
+                record = json.dumps({"owner": "legacy-owner", "resource": resource})
+                (path / "owner.json").write_text(record, encoding="utf-8")
+                letter, port = aliases
+                for requested in ("blender:slot_c", letter, port):
+                    contender = SimpleNamespace(project=self.project, action="claim",
+                                                resource=requested, owner="art2")
+                    with self.assertRaisesRegex(ValueError, "Resource already leased"):
+                        a.lease(contender)
+                    contender.action = "release"
+                    with self.assertRaises((ValueError, FileNotFoundError)):
+                        a.lease(contender)
+                    self.assertEqual((path / "owner.json").read_bytes(), record.encode())
+                a.lease(SimpleNamespace(project=self.project, action="release",
+                                        resource=resource, owner="legacy-owner"))
+                self.assertFalse(path.exists())
+
+    def test_blender_slot_alias_release_checks_exact_legacy_owner_first(self):
+        canonical, alias = "blender:slot_c", "blender_slot_9878"
+        claim = SimpleNamespace(project=self.project, action="claim", resource=canonical, owner="art1")
+        a.lease(claim)
+        # Simulate a second record left by an older adapter.
+        path = self.project / ".codex/game-studio/locks" / hashlib.sha256(alias.encode()).hexdigest()
+        path.mkdir()
+        (path / "owner.json").write_text(json.dumps({"owner": "legacy-owner", "resource": alias}), encoding="utf-8")
+        claim.action = "release"
+        claim.resource = alias
+        with self.assertRaisesRegex(ValueError, "Only the recorded owner"):
+            a.lease(claim)
+        claim.owner = "legacy-owner"
+        a.lease(claim)
+        leases = a.inspect_leases(self.project, audit=False)["leases"]
+        self.assertEqual([(item["resource"], item["owner"]) for item in leases], [(canonical, "art1")])
+
     @unittest.skipUnless(shutil.which("git"), "git not available")
     def test_lease_claim_cannot_enter_a_snapshot_after_the_dump(self):
         subprocess.run(["git", "init", "-q"], cwd=self.project, check=True)
@@ -294,6 +392,17 @@ class AdapterTests(unittest.TestCase):
                 a.review(off)
         finally:
             a.shutil.which, a.subprocess.run = which, run
+        with patch.object(a.shutil, "which", return_value="agy"):
+            quota = SimpleNamespace(returncode=3, stdout="", stderr="RESOURCE_EXHAUSTED (429)")
+            with patch.object(a.subprocess, "run", return_value=quota), self.assertRaises(ValueError):
+                a.review(off)
+            with patch.object(a.subprocess, "run", side_effect=subprocess.TimeoutExpired("agy", 5)), self.assertRaises(subprocess.TimeoutExpired):
+                a.review(off)
+        events = [json.loads(x) for x in (config.parent / "ledger.db.events").read_text().splitlines()]
+        self.assertEqual([e["outcome"] for e in events if e["kind"] == "review_end"],
+                         ["error", "PASS", "no_verdict", "quota", "timeout"])
+        self.assertEqual({e["attempt"] for e in events if e["kind"] == "review_start"},
+                         {e["attempt"] for e in events if e["kind"] == "review_end"})
         args = SimpleNamespace(project=self.project)
         call = lambda name, **kw: {"toolCall": {"name": name, "args": kw}}
         runs, workers = a.engine_runs, a.running_workers
@@ -434,7 +543,7 @@ class AdapterTests(unittest.TestCase):
     def test_release_versions_match(self):
         plugin = json.loads(a.read(a.ROOT / ".claude-plugin/plugin.json"))
         market = json.loads(a.read(a.ROOT / ".claude-plugin/marketplace.json"))
-        self.assertEqual(plugin["version"], "1.32.0")
+        self.assertEqual(plugin["version"], "1.32.1")
         self.assertEqual(market["plugins"][0]["version"], plugin["version"])
 
 

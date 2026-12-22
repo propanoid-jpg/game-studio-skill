@@ -43,7 +43,7 @@ def report(d, now=None):
     since = now - WEEK
     records = [e for e in events_since(d, since - WEEK)
                if e.get("kind") in ("status", "accepted", "acceptance_refused", "show", "lease_audit",
-                                     "capacity", "worker_start", "check")]
+                                     "capacity", "worker_start", "check", "review_start", "review_end")]
     current = [e for e in records if since <= e["ts"] <= now]
     previous = [e for e in records if e["ts"] < since]
 
@@ -71,12 +71,25 @@ def report(d, now=None):
     groups = defaultdict(list)
     launches = {}
     launched = defaultdict(int)
+    hybrid = defaultdict(lambda: dict(direct=0, delegated=0, unspecified=0, accepted=0,
+                                     reviews=defaultdict(int), seconds=0, unfinished=0))
+    finished = {e.get("attempt") for e in current if e["kind"] == "review_end"}
     for e in current:
         if e.get("kind") == "worker_start" and e.get("agent"):
             launches[e["agent"]] = e.get("runtime", "claude")
         if e["kind"] == "status" and e.get("to") == "running":
             runtime = e.get("by") or "unknown"
             launched["agy" if runtime == "antigravity" else runtime] += 1
+            mode = e.get("execution")
+            hybrid[runtime][mode if mode in ("direct", "delegated") else "unspecified"] += 1
+        runtime = e.get("by") or "unknown"
+        if e["kind"] == "accepted":
+            hybrid[runtime]["accepted"] += 1
+        elif e["kind"] == "review_end":
+            hybrid[runtime]["reviews"][e["outcome"]] += 1
+            hybrid[runtime]["seconds"] += e["seconds"]
+        elif e["kind"] == "review_start" and e["attempt"] not in finished:
+            hybrid[runtime]["unfinished"] += 1
     for r in runs:
         if since <= r["start"] <= now:
             runtime = r.get("runtime") or launches.get(r["agent"]) or legacy_runtime(r["agent"])
@@ -109,5 +122,5 @@ def report(d, now=None):
                 audits=len(audits), lease_review=audits[-1]["review"] if audits else None,
                 samples=len(capacity), eligible=len(eligible), idle=ratio(idle, sum(e["cap"] for e in eligible)),
                 utilisation=ratio(sum(e["running"] for e in capacity), sum(e["cap"] for e in capacity)),
-                starts=dict(launched), starts_identified=ratio(identified, starts),
+                hybrid=dict(hybrid), starts=dict(launched), starts_identified=ratio(identified, starts),
                 launches=len(launches), attributed=known, attribution=ratio(known, len(launches)), groups=rows)

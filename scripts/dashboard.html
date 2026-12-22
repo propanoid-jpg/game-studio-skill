@@ -343,7 +343,7 @@ function operations(S) {
   const leases = C.leases.filter(l=>l.review);
   const quiet = S.workers.filter(w=>["lost","quiet"].includes(w.state));
   return h("div", {cls:"ops"},
-    h("strong", {}, C.hold ? "Launches paused" : !C.cap | "Worker cap unknown" : [C.cap + " slots per coordinator", ...slots].join(" | ")),
+    h("strong", {}, C.hold ? "Launches paused" : !C.cap ? "Worker cap unknown" : [C.cap + " slots per coordinator", ...slots].join(" | ")),
     h("span", {}, n.running + (C.studio ? "/" + C.studio : "") + " running tasks"),
     h("span", {}, C.leases.length + " resource leases"),
     leases.length ? h("strong", {cls:"notice"}, leases.length + " to review") : null,
@@ -684,6 +684,12 @@ function weeklyReport(W) {
     ]),
     h("p", { cls: "sec" }, "Slot utilisation " + pct(W.utilisation) + " across " + W.samples + " samples \u00b7 " +
       W.check_failures + " failed checks \u00b7 " + (W.acceptance.refused ?? "\u2014") + " refused completions"),
+    Object.keys(W.hybrid || {}).length ? wrap(["Coordinator", "Direct starts", "Delegated starts", "Unspecified", "Accepted items", "External reviews", "Avg seconds", "No end recorded"],
+      Object.entries(W.hybrid).map(([name,r]) => {
+        const n = Object.values(r.reviews).reduce((a,b)=>a+b,0)
+        return [name,r.direct,r.delegated,r.unspecified,r.accepted,
+          Object.entries(r.reviews).map(([k,v])=>k+" "+v).join(", ") || "-",n ? Math.round(r.seconds/n) : "-",r.unfinished]
+      })) : null,
     W.refused_tasks?.length ? taskLinks("Inspect refused tasks", W.refused_tasks) : null,
     W.failed_tasks?.length ? taskLinks("Inspect tasks with failed checks", W.failed_tasks) : null,
     ...missing.map(k=>h("p", {cls:"sec"}, "No completed " + k + " runs recorded despite ledger starts. ",

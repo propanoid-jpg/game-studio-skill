@@ -78,8 +78,8 @@ Before a launch, use project-configured numeric limits, bounded by the runtime's
 
 ```text
 python scripts/codex_adapter.py preflight --project /absolute/path/to/game --min-free-gib 5 --max-workers 3 --active-workers 1 --engine-process godot --max-engine-runs 10
-python scripts/codex_adapter.py lease claim --project /absolute/path/to/game --resource blender-slot-1 --owner art_task_1 --task 1
-python scripts/codex_adapter.py lease release --project /absolute/path/to/game --resource blender-slot-1 --owner art_task_1
+python scripts/codex_adapter.py lease claim --project /absolute/path/to/game --resource blender:slot_c --owner art_task_1 --task 1
+python scripts/codex_adapter.py lease release --project /absolute/path/to/game --resource blender:slot_c --owner art_task_1
 ```
 
 The numbers above are examples; use project values. A cap flag that is left out takes the number in the
@@ -94,6 +94,11 @@ Leases use atomic directory creation and reject a second claimant. Claim every e
 shared source before launch, using the same resource spelling across all coordinators. Use a resolved
 absolute source path for file resources (case-normalized on case-insensitive filesystems). A lease
 only coordinates participants using this adapter; it cannot block Blender or arbitrary file writes.
+For Blender slots A-H on ports 9876-9883, use `blender:slot_a` through `blender:slot_h`.
+For example, slot C uses `blender:slot_c` (port 9878). The adapter accepts `blender-slot-C`
+and `blender_slot_9878` and stores the canonical name for new claims. Use the resource and
+owner from `lease list` to release an existing record. The alias used for a new claim also
+works for its owner. If an exact legacy record exists, its recorded owner takes precedence.
 Never expire a lease automatically: after a crash, inspect live workers and unsaved work, then use
 the recorded owner to release it. Temporary leases live in .codex/game-studio/locks/; exclude that
 folder from version control in the target game project.

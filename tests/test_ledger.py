@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import sqlite3
@@ -488,27 +489,22 @@ class LedgerTests(unittest.TestCase):
         self.assertIn("2 | 1 | P2 frees 2 |", lines[0])
         self.assertTrue(lines[1].startswith("1 | 1 | P2 |"))
 
-    def test_a_task_given_to_one_agent_is_hidden_from_and_closed_to_the_others(self):
+    def test_coordinator_assignment_is_self_only_and_atomic(self):
         self.run_ledger("row", "add", "1", "Row")
-        self.run_ledger("add", "fit the boss", "--row", "1")      # 1
-        self.run_ledger("add", "place the model", "--row", "1")   # 2
-        self.assertIn("assigned to codex", self.run_ledger("assign", "1", "--to", "Codex"))
-        self.assertIn("1 | 1 | P2 @codex |", self.run_ledger("next"))  # unnamed: everything, with the owner shown
-        self.assertNotIn("fit the boss", self.run_ledger("--as", "claude", "next"))
-        self.assertIn("fit the boss", self.run_ledger("--as", "codex", "next"))
-        self.assertIn("belongs to agent codex, and you are claude", self.run_ledger("--as", "claude", "start", "1", ok=False))
-        self.assertIn("did not say who you are", self.run_ledger("start", "1", ok=False))
-        self.run_ledger("--as", "codex", "start", "1")
-        self.assertIn("already running", self.run_ledger("--as", "codex", "start", "1", ok=False))
-        # Starting an unassigned task claims it, so another coordinator cannot close it.
-        self.run_ledger("--as", "claude", "start", "2")
-        self.assertIn("2 | 1 | running | P2 @claude |", self.run_ledger("list"))
-        self.assertIn("belongs to agent claude", self.run_ledger("--as", "codex", "requeue", "2", ok=False))
-        self.assertIn("is running under agent claude", self.run_ledger("assign", "2", "--to", "codex", ok=False))
-        self.assertIn("not a name", self.run_ledger("--as", "two words", "next", ok=False))
-        self.run_ledger("--as", "claude", "requeue", "2")
-        self.assertIn("open to any agent", self.run_ledger("assign", "2", "--off"))
-        self.assertIn("place the model", self.run_ledger("--as", "codex", "next"))
+        for title in ("open", "reserved"):
+            self.run_ledger("add", title, "--row", "1")
+        self.as_agent("codex", "assign", "2", "--to", "codex", ok=True)
+        for args in (("1", "--to", "codex"), ("1", "2", "--to", "claude"), ("2", "--off")):
+            self.assertIn("only a person", self.as_agent("claude", "assign", *args, ok=False))
+        self.as_agent("unknown", "assign", "1", "--to", "claude", ok=False)
+        self.assertIn("open", self.as_agent("codex", "next"))
+        self.assertNotIn("reserved", self.as_agent("claude", "next"))
+        self.as_agent("claude", "start", "1", "--execution", "delegated", "--owner", "qa", ok=True)
+        events = [json.loads(line) for line in (self.studio / "ledger.db.events").read_text().splitlines()]
+        self.assertEqual([e["id"] for e in events if e["kind"] == "assign"], [2])
+        self.assertEqual(events[-1]["execution"], "delegated")
+        self.run_ledger("assign", "2", "--to", "claude")
+        self.assertIn("reserved", self.as_agent("claude", "next"))
 
     def as_agent(self, who, *args, ok=None):
         """One ledger command run from inside the harness `who`."""

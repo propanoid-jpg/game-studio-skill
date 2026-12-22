@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -95,6 +96,12 @@ class Tooling(unittest.TestCase):
         self.assertEqual(leases["leases"][1]["status"], "queued")
         self.assertTrue((base / "broken").exists())
 
+    @unittest.skipUnless(shutil.which("node"), "Node unavailable")
+    def test_dashboard_javascript_parses(self):
+        page = (SCRIPTS / "dashboard.html").read_text(encoding="utf-8")
+        js = page.split("<script>", 1)[1].split("</script>", 1)[0]
+        subprocess.run(["node", "--check"], input=js.encode("utf-8"), check=True)
+
     def test_weekly_comparison_and_hold(self):
         import time
         now = time.time() - 1
@@ -102,9 +109,16 @@ class Tooling(unittest.TestCase):
                   {"kind":"accepted", "id":1, "ts":now},
                   {"kind":"status", "id":1, "to":"done", "ts":now},
                   {"kind":"status", "id":1, "to":"running", "by":"antigravity", "ts":now},
+                  {"kind":"review_start", "by":"codex", "attempt":"a", "ts":now},
+                  {"kind":"review_end", "by":"codex", "attempt":"a", "outcome":"quota", "seconds":7, "ts":now},
+                  {"kind":"review_start", "by":"codex", "attempt":"b", "ts":now},
                   {"kind":"capacity", "hold":True, "running":0, "ready":2, "cap":5, "ts":now}]
         (self.d / "ledger.db.events").write_text("\n".join(map(json.dumps, events)))
         week = json.loads(self.call("dashboard", "weekly"))
         self.assertEqual(week["reduction"], 100)
         self.assertEqual(week["starts"], {"agy":1})
         self.assertIsNone(week["idle"])
+        self.assertEqual(week["hybrid"]["antigravity"]["unspecified"], 1)
+        self.assertEqual(week["hybrid"]["codex"]["reviews"], {"quota": 1})
+        self.assertEqual(week["hybrid"]["codex"]["unfinished"], 1)
+        self.assertEqual(week["hybrid"]["codex"]["seconds"], 7)

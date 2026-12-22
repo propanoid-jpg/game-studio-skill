@@ -346,8 +346,8 @@ queue: what is open, what runs, who owns it, where the evidence is.
 - Several coordinators can work one ledger (Claude Code, Codex, Antigravity). The ledger names
   you by the harness you run in (`whoami`); you cannot name yourself. `next` lists your tasks
   and the unassigned ones; a task marked `@other` is not yours: do not start, close or brief it.
-  Starting a task claims it. Only the user's word moves a task between coordinators
-  (`assign <id> --to <agent>`, `--off` to open it).
+  Starting a task claims it. Only a person at a terminal can transfer or clear ownership
+  (`assign <id> --to <agent>`, `--off` to open it). Leave findings for other coordinators unassigned.
 - A scope row is DONE only when it has tasks and every one is done or deferred by the user. A
   new finding on a done row reopens it and the percentage drops; that is the honest number.
 - `<queue_doc>` holds only dated user directions, the PAUSED block and the "Design pending" and

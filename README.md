@@ -71,7 +71,17 @@ integration before closure. Explicit Studio requests use full coordination.
 Run `ledger.py next --batch` from the game with the script path in AGENTS.md
 to preview up to eight ready candidates. Add `--row KEY` to focus the selection.
 See [the director workflow](skills/game-studio/references/hybrid.md).
+For Claude Code with the full plugin disabled, import `@AGENTS.md` in `CLAUDE.md` and run
+`python scripts/codex_adapter.py install --runtime claude --project PATH` after configuring Hybrid.
+This installs project-local `game-studio-<role>` workers only. It leaves settings and hooks alone.
+Start a fresh Claude session and check the project roles in `/agents`. Rerun after updates.
 Model selection and delegation depend on the host runtime and permissions.
+
+The weekly dashboard separates direct and delegated starts from unspecified starts and counts
+accepted items per coordinator. External review attempts report outcomes, elapsed seconds and
+starts without a recorded end. A missing end can mean an interrupted or still running process.
+Only a terminal user can transfer or clear ownership. Set `GAME_STUDIO_HARNESS=none` in a
+standalone terminal if harness detection is unavailable.
 
 ### Direct mode
 
@@ -400,6 +410,9 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.32.1** (Hybrid reliability)
+  - Add standalone Claude specialists, atomic ownership checks and shared Blender slot aliases A-H.
+  - Record execution method and external review results in the weekly dashboard.
 - **1.32.0** (Hybrid mode)
   - Added project mode switching, scoped ledger batches and director review for autonomous goals.
 - **1.31.0** (optional direct mode)

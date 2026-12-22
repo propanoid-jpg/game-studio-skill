@@ -282,8 +282,8 @@ def launch(event, data, root):
     if event == "PostToolUse":
         if row and row[0] == "queued":
             ev = re.search(r"Evidence folder:\s*(\S+)", prompt)
-            ledger.set_status(con, tid, "running", owner=role, evidence=ev.group(1) if ev else None)
-            ledger.claim(con, tid)
+            ledger.set_status(con, tid, "running", owner=role, evidence=ev.group(1) if ev else None,
+                              execution="delegated")
         return
     if not row:
         say(event, f"game-studio: launch refused. Ledger task {tid} does not exist.", True)

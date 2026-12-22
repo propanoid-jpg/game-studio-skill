@@ -177,19 +177,12 @@ def foreign(con, tid):
     return own if me() and own != me() else ""
 
 
-def claim(con, tid):
-    """Starting an unassigned task claims it: its close is this coordinator's. False when another coordinator
-    claimed it in the same moment (one guarded write, so two cannot both win)."""
-    return not me() or con.execute("UPDATE tasks SET agent=? WHERE id=? AND agent IN ('', ?)",
-                                   (me(), tid, me())).rowcount == 1
-
-
 def need_mine(con, tid, what):
     """Refuse to touch a task that belongs to another coordinator, or to touch an owned one without a name."""
     own = foreign(con, tid)
     if own:
         sys.exit(f"ledger: task {tid} belongs to agent {own}" + f", and you are {me() or 'no agent'}" + f". Not {what}: take "
-                 f"another task from next, or have it handed over (assign {tid} --to NAME).")
+                 f"another task from next, or leave the handoff to the user.")
 
 
 def write_atomic(path, text):
@@ -647,7 +640,7 @@ def dep_problems(con):
     return out
 
 
-def set_status(con, tid, status, note="", owner=None, evidence=None):
+def set_status(con, tid, status, note="", owner=None, evidence=None, execution=None):
     need_task(con, tid)
     was = con.execute("SELECT status FROM tasks WHERE id=?", (tid,)).fetchone()[0]
     sets, args = ["status=?", "updated=?"], [status, now()]
@@ -658,8 +651,19 @@ def set_status(con, tid, status, note="", owner=None, evidence=None):
     if note:
         sets.append("note=trim(note || ' | ' || ?, ' |')")
         args.append(note)
-    write(con, f"UPDATE tasks SET {', '.join(sets)} WHERE id=?", (*args, tid))
-    emit(con, "status", id=tid, was=was, to=status, owner=owner or "", note=note, by=me())
+    guard, params = "", [tid]
+    if status == "running":
+        # Claim and transition together. A losing start must never overwrite the winner's evidence.
+        guard = " AND status=? AND status!='running'"
+        params.append(was)
+        if me():
+            sets.append("agent=?")
+            args.append(me())
+            guard += " AND agent IN ('', ?)"
+            params.append(me())
+    if not write(con, f"UPDATE tasks SET {', '.join(sets)} WHERE id=?{guard}", (*args, *params)).rowcount:
+        sys.exit(f"ledger: task {tid} changed while starting. Refresh ownership and take the next one.")
+    emit(con, "status", id=tid, was=was, to=status, owner=owner or "", note=note, by=me(), **({"execution": execution} if execution else {}))
 
 
 def tally(con):
@@ -976,6 +980,8 @@ def main(argv=None):
                            "a licence gate, an item project.md reserves by name, access the studio does not have")
         s.add_argument("--note", default="", required=(name == "block"))
         s.add_argument("--owner", default="")
+        if name == "start":
+            s.add_argument("--execution", choices=("direct", "delegated"), help="Hybrid execution method")
         s.add_argument("--evidence", default="")
 
     s = sub.add_parser("defer", help="out of this scope, ONLY on the user's own words")
@@ -983,7 +989,7 @@ def main(argv=None):
     s.add_argument("--user", required=True, help="the user's words, quoted, with the date")
 
     s = sub.add_parser("assign", help="give open tasks to one coordinator: only it sees them in next and may start "
-                       "or close them")
+                       "or close them. Coordinators can only reserve unassigned tasks for themselves")
     s.add_argument("ids", type=int, nargs="+")
     s.add_argument("--to", default="", help="agent name, e.g. codex")
     s.add_argument("--off", action="store_true", help="back to anyone")
@@ -1226,16 +1232,25 @@ def main(argv=None):
         if a.to and not to:
             sys.exit(f"ledger: no agent {a.to!r}. Agents are the harnesses: " + ", ".join(sorted({h for _, h in HARNESSES}))
                      + ". A task given to any other name would be hidden from every coordinator.")
+        need_known()
+        con.execute("BEGIN IMMEDIATE")
+        try:
+            for tid in a.ids:
+                need_task(con, tid)
+                st, own = con.execute("SELECT status, agent FROM tasks WHERE id=?", (tid,)).fetchone()
+                if st in ("done", "deferred"):
+                    sys.exit(f"ledger: task {tid} is closed; nothing assigned.")
+                if st == "running" and own != to and who:
+                    sys.exit(f"ledger: task {tid} is running under agent {own}. Wait for handoff.")
+                if who and (to != who or own not in ("", who)):
+                    sys.exit(f"ledger: only a person at a terminal can transfer or clear ownership. "
+                             f"Leave task {tid} with its current owner or unassigned.")
+                con.execute("UPDATE tasks SET agent=?, updated=? WHERE id=?", (to, now(), tid))
+            con.execute("COMMIT")
+        except BaseException:
+            con.execute("ROLLBACK")
+            raise
         for tid in a.ids:
-            need_task(con, tid)
-            st, own = con.execute("SELECT status, agent FROM tasks WHERE id=?", (tid,)).fetchone()
-            if st in ("done", "deferred"):
-                sys.exit(f"ledger: task {tid} is closed; nothing assigned.")
-            if st == "running" and own != to and who:
-                sys.exit(f"ledger: task {tid} is running" + (f" under agent {own}" if own else "") + ". Requeue it "
-                         "first: a worker in flight is not handed to another coordinator.")
-        for tid in a.ids:
-            write(con, "UPDATE tasks SET agent=?, updated=? WHERE id=?", (to, now(), tid))
             emit(con, "assign", id=tid, to=to, by=who)
         print(f"task(s) {', '.join(map(str, a.ids))} " + (f"assigned to {to}" if to else "open to any agent"))
     elif a.cmd in ("start", "done", "requeue", "block"):
@@ -1259,12 +1274,10 @@ def main(argv=None):
                      f"can give (block {a.id} --for {'|'.join(USER_ONLY)} --note ...). A failed review, a visual "
                      "detail, a design or quality call never goes to the user: requeue it and brief a top-tier "
                      "designer for a final ruling on the requirement and next corrective approach.")
-        set_status(con, a.id, st, f"blocked for {a.why}: {a.note}" if st == "blocked" else a.note, a.owner, a.evidence)
+        set_status(con, a.id, st, f"blocked for {a.why}: {a.note}" if st == "blocked" else a.note, a.owner, a.evidence,
+                   execution=getattr(a, "execution", None))
         if st == "done":
             emit(con, "accepted", id=a.id, by=me())
-        if st == "running" and not claim(con, a.id):
-            sys.exit(f"ledger: task {a.id} was started by another coordinator in the same moment; it is theirs. "
-                     "Take the next one.")
         up = a.id if st == "done" else None
         while up:  # a queued parent with every check passed and nothing left under it is finished too
             up = con.execute("SELECT p.id FROM tasks c JOIN tasks p ON p.id=c.parent WHERE c.id=? AND p.status='queued'"

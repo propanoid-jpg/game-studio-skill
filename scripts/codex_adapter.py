@@ -52,14 +52,14 @@ def roles():
 
 def instructions(name, runtime="Codex"):
     metadata, body = role(name)
-    if runtime.lower() in ("codex", "antigravity") and "Skill" in [tool.strip() for tool in metadata.get("tools", "").split(",")]:
+    if runtime.lower() in ("codex", "antigravity", "claude") and "Skill" in [tool.strip() for tool in metadata.get("tools", "").split(",")]:
         action = re.compile(r"(?m)^\*\*First action[^\n]*\*\*[^\n]*(?:\n[^\n]+)*")
         matches = list(action.finditer(body))
         if len(matches) != 1 or "SKILLS:" not in matches[0].group():
             raise ValueError("Expected one skill first-action paragraph in role: " + name)
         first_action = (
             "**First action, before other work:** find the `SKILLS:` line in your brief. "
-            "For each named skill use the Skill tool if available. Otherwise read "
+            "Use the Skill tool for registered skills. For any other named skill read "
             ".agents/skills/<bare-name>/SKILL.md and then its canonical source. "
             "Drop any plugin namespace to obtain the bare name. If the pointer is absent, "
             "find <bare-name>/SKILL.md under " + str(ROOT / "skills") + " or the skill paths in " +
@@ -253,6 +253,25 @@ def compact_description(match):
     return "description: " + json.dumps(hint, ensure_ascii=False)
 
 
+def install_claude_roles(project):
+    """Standalone Hybrid roles, without enabling the plugin coordinator or its hooks."""
+    changes = {}
+    for name in roles():
+        path = project / ".claude/agents" / f"game-studio-{name}.md"
+        if path.exists() and MARK not in read(path):
+            raise ValueError("Unmanaged destination already exists: " + str(path))
+        header = read(ROOT / "agents" / (name + ".md")).split("---", 2)[1]
+        header = header.replace("name: " + name + "\n", "name: game-studio-" + name + "\n", 1)
+        # Some descriptions contain colon-space, which is a mapping delimiter in YAML.
+        header = re.sub(r"(?m)^description: (.*)$", lambda m: "description: " + json.dumps(m[1]), header)
+        changes[path] = "---" + header + "---\n\n" + MARK + "\n\n" + instructions(name, "Claude")
+    for path, content in changes.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8", newline="\n")
+    return {"project": str(project), "mode": "hybrid", "workers": len(changes), "files": len(changes),
+            "next": "Start a fresh Claude Code session to discover game-studio-<role> workers."}
+
+
 def install(project, runtime="codex", mode=None):
     project = Path(project).resolve()
     if not project.is_dir():
@@ -261,6 +280,10 @@ def install(project, runtime="codex", mode=None):
     previous = read(agents) if agents.exists() else ""
     current = project_mode(previous)
     mode = mode or current
+    if runtime == "claude":
+        if current != "hybrid" or mode != current:
+            raise ValueError("Configure Hybrid mode with the Codex or Antigravity installer first")
+        return install_claude_roles(project)
     if mode != current:
         marker = {"direct": DIRECT, "hybrid": HYBRID, "studio": ""}[mode]
         if current == "studio":
@@ -371,6 +394,32 @@ def brief(args):
 
 
 def review(args):
+    ledger, _ = studio()
+    project = Path(args.project).resolve()
+    folder = project / ".claude/game-studio"
+    attempt = os.urandom(8).hex()
+    started = time.monotonic()
+    fields = dict(attempt=attempt, by=ledger.me(), role=args.role,
+                  output=os.path.relpath(Path(args.out).resolve(), project)
+                  if Path(args.out).resolve().is_relative_to(project) else Path(args.out).name)
+    ledger.emit(folder, "review_start", **fields)
+    outcome = "error"
+    try:
+        result = run_review(args)
+        outcome = result["verdict"]
+        return result
+    except subprocess.TimeoutExpired:
+        outcome = "timeout"
+        raise
+    except ValueError as exc:
+        if "no verdict" in str(exc):
+            outcome = "quota" if re.search(r"quota|resource_exhausted|rate.limit|\b429\b", str(exc), re.I) else "no_verdict"
+        raise
+    finally:
+        ledger.emit(folder, "review_end", **fields, outcome=outcome, seconds=round(time.monotonic() - started, 2))
+
+
+def run_review(args):
     """An independent review by another tool and model: the command the project file gives in `external_review`,
     for example agy -p or claude -p on another vendor's model. Off when the project file gives none. The
     reviewer's reply goes to --out and its verdict comes back to the coordinator, which records the check."""
@@ -917,30 +966,55 @@ def lease(args):
     return update_lease(args, project)
 
 
+def lease_path(base, resource):
+    return base / hashlib.sha256(resource.encode()).hexdigest()
+
+
+def blender_lease_names(resource):
+    for port, letter in enumerate("ABCDEFGH", start=9876):
+        canonical = f"blender:slot_{letter.lower()}"
+        aliases = (f"blender-slot-{letter}", f"blender_slot_{port}", f"blender-slot-{letter.lower()}",
+                   f"blender:slot_{letter}", f"blender-slot-{port - 9875}")
+        if resource in (canonical, *aliases):
+            return canonical, aliases
+    return resource, ()
+
+
 def update_lease(args, project):
     base = project / ".codex/game-studio/locks"
-    key = hashlib.sha256(args.resource.encode()).hexdigest()
-    path = base / key
+    resource = args.resource
+    canonical, legacy_names = blender_lease_names(resource)
     if args.action == "claim":
+        resource = canonical
+        path = lease_path(base, resource)
         base.mkdir(parents=True, exist_ok=True)
+        conflict = f"Resource already leased: {resource}. Run lease audit --project {project} and wait for handoff"
+        # Historical records remain under their original keys until their owners release them.
+        if any(lease_path(base, name).exists() for name in legacy_names):
+            raise ValueError(conflict)
         try:
             path.mkdir()  # Atomic: exactly one claimant wins.
-        except FileExistsError:
-            raise ValueError(f"Resource already leased: {args.resource}. Run lease audit --project {project} and wait for handoff")
+        except FileExistsError as exc:
+            raise ValueError(conflict) from exc
         try:
             (path / "owner.json").write_text(json.dumps({
-                "owner": args.owner, "resource": args.resource, "acquired": time.time(),
+                "owner": args.owner, "resource": resource, "acquired": time.time(),
                 "runtime": studio()[0].me() or "unknown", "task": lease_task(args.owner, getattr(args, "task", None))}), encoding="utf-8")
         except Exception:
             path.rmdir()
             raise
     else:
+        path = lease_path(base, resource)
+        # A legacy key takes precedence so release can never skip over its recorded owner.
+        if resource != canonical and not path.exists():
+            resource = canonical
+            path = lease_path(base, resource)
         info = json.loads(read(path / "owner.json"))
-        if not isinstance(info, dict) or info.get("owner") != args.owner or info.get("resource") != args.resource:
+        if not isinstance(info, dict) or info.get("owner") != args.owner or info.get("resource") != resource:
             raise ValueError("Only the recorded owner may release this lease. Run lease audit and wait for handoff")
         (path / "owner.json").unlink()
         path.rmdir()
-    return {"action": args.action, "resource": args.resource, "owner": args.owner}
+    return {"action": args.action, "resource": resource, "owner": args.owner}
 
 
 def main():
@@ -949,7 +1023,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     p = commands.add_parser("install", help=ADAPTER["install"][0])
     p.add_argument("--project", required=True)
-    p.add_argument("--runtime", choices=["codex", "antigravity"], default="codex")
+    p.add_argument("--runtime", choices=["codex", "antigravity", "claude"], default="codex")
     p.add_argument("--mode", choices=["hybrid", "direct", "studio"], help="set project mode (default: preserve)")
     p = commands.add_parser("brief", help=ADAPTER["brief"][0])
     p.add_argument("--project", required=True)

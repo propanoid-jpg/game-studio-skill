@@ -13,10 +13,30 @@ Assigned workers execute their own scope and never coordinate the queue.
    groups ready work by row. Inspect `show ID`, affected files, dependencies and checks.
    Compare other rows with `next` when necessary. Skip occupied, blocked and deferred work.
    Include optional cleanup only when it unblocks required work or the user requested it.
-3. Pick one testable outcome and usually 3?8 related tasks. Take fewer for risky or
+3. Pick one testable outcome and usually 3-8 related tasks. Take fewer for risky or
    isolated changes. Never pad a batch. State the outcome, IDs, constraints, owners
    and integration check before execution. Start each task only when ready to work.
    If a claim fails, refresh ownership and replan.
+
+## Ownership and worker selection
+
+- Leave new findings unassigned, including follow-ups to another coordinator's task.
+  Link the parent with `--from`. Only a person at a terminal can transfer or clear ownership.
+- Use `ledger.py start ID --execution direct --owner director` for your own work. For a successful
+  worker launch use `--execution delegated --owner ROLE` unless the launch hook already started it.
+- Choose a specialist from `agents/` in this checkout. Claude Code uses `game-studio:<role>` with
+  the plugin enabled or `game-studio-<role>` with standalone Hybrid roles. Pass that name as
+  `subagent_type`. Codex uses `agent_type` and Antigravity uses `TypeName`, both with
+  `game-studio-<role>`. Use art-owner for Blender, feature-dev for game code, ui-dev for UI,
+  prep for capture setup, integration for combined checks and visual-review for independent art review.
+  Never silently substitute general-purpose. If a role is unavailable, report it and do permitted
+  work directly. Keep independent reviews separate from the builder.
+- Before a Blender launch, claim the slot with `codex_adapter.py lease claim --project . --resource
+  blender:slot_a --owner OWNER --task ID` (use the actual slot). Include the lease and port in the
+  brief. Release after the worker stops and the work is saved. A task title cannot reserve a slot.
+- For Antigravity with external review configured, run `codex_adapter.py review` per the project
+  settings. A quota error, timeout or missing verdict leaves the check open. Preserve the brief,
+  record the blocker, and resume review when the configured reviewer is available.
 
 ## Execute
 
