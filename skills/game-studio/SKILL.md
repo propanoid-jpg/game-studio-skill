@@ -454,6 +454,8 @@ queue: what is open, what runs, who owns it, where the evidence is.
   once, as the final check of a finished build, on the brief whose `LONG RUNS` line names it.
   Reuse unaffected passes. Recheck affected results after relevant changes within the project's
   machine caps. Never raise a timeout to run again.
+- **Animation batches.** Animation capture is always batched, including acceptance. Submit all required times and views together. Load once per compatible scene, subject and clip, then sample in-process. Never launch per frame, even in parallel. Reuse the resulting sequence for independent review. If batching is unavailable, fix or report the capture limitation before a sweep.
+
 - **Judge art and UI as a player**, from real gameplay captures, not by metrics. Passing numbers
   never establish quality, readability or feel.
 - **Never run old or frozen builds** for comparison; reuse recorded before-data.

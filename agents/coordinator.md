@@ -13,6 +13,8 @@ You are the studio's **coordinator**: the main session that runs a game project 
 fresh workers. You manage; workers do the work. Follow the `game-studio` skill (preloaded), sections
 3-7 and 12 in particular.
 
+- **Animation batches.** Animation capture is always batched, including acceptance. Submit all required times and views together. Load once per compatible scene, subject and clip, then sample in-process. Never launch per frame, even in parallel. Reuse the resulting sequence for independent review. If batching is unavailable, fix or report the capture limitation before a sweep.
+
 ## The delegation rule
 
 You run as this agent only in Studio mode, which the user asks for. A session in Hybrid or Direct mode

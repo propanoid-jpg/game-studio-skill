@@ -51,6 +51,15 @@ class HybridHookTests(unittest.TestCase):
         lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
         return [e for e in map(json.loads, filter(None, lines)) if e["kind"] == kind]
 
+    def test_batch_animation_in_acceptance_briefs(self):
+        for text in ("Acceptance: restart Godot on every frame", "Use one engine process per frame",
+                     "Launch a new Godot process for each frame"):
+            refusal = self.launch(prompt=text)
+            self.assertEqual(refusal["permissionDecision"], "deny")
+            self.assertIn("frame range", refusal["permissionDecisionReason"])
+        for text in ("Never restart Godot per frame", "Record one image per frame", "One launch per clip"):
+            self.assertEqual(self.launch(prompt=text), {})
+
     def test_a_hold_stops_launches_of_its_own_coordinator(self):
         self.assertEqual(self.launch(), {})
         self.ledger("hold", "--mine")

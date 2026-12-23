@@ -284,6 +284,10 @@ def launch(event, data, root):
     if event == "PostToolUse":
         worker_started(data, role, prompt, root)
     if event == "PreToolUse" and role not in UPKEEP:  # the upkeep roles have no Skill tool
+        import codex_adapter
+        warning = codex_adapter.capture_warning(prompt)
+        if warning:
+            say(event, warning, True)
         skills_line(event, role, prompt)
     line = re.search(r"^\s*LEDGER:.*$", prompt, re.M)
     line = line.group(0) if line else ""

@@ -77,6 +77,11 @@ def main():
             gate.say(event, "game-studio: launch refused. Launches are on hold: the user paused the work or said to "
                      "stop. Finish or requeue what runs and report. Only the user's word to resume lifts it "
                      "(ledger.py hold --off).", True)
+        elif event == "PreToolUse":
+            import codex_adapter
+            warning = codex_adapter.capture_warning(str(data["tool_input"].get("prompt", "")))
+            if warning:
+                gate.say(event, warning, True)
     elif event == "SubagentStop" and data.get("agent_id"):
         import gate
         if gate.start_event(root / ".claude/game-studio", str(data["agent_id"])):

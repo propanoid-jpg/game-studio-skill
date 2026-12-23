@@ -617,7 +617,23 @@ def agy_briefs(brain, root):
             yield path, head.split("sender=" + root, 1)[1].split("content=", 1)[-1]
 
 
+def capture_warning(prompt):
+    """Check explicit launch instructions. Frame-level evidence is still encouraged."""
+    for clause in re.split(r"[!?;\n]|\.(?=\s|$)", prompt.lower()):
+        if re.search(r"\b(never|avoid|without|no|not|don't|instead of|forbid|stop)\b", clause):
+            continue
+        if re.search(r"\b(?:restart|relaunch|launch|start|run|invoke|spawn)\s+(?:a |the |fresh |new |separate )*"
+                     r"(?:godot|engine|capture\.py|mm asset capture|process)\b.{0,35}\b(?:per|for each|for every|on every|on each)\s+frame\b"
+                     r"|\b(?:one|separate|fresh|new)\s+(?:(?:godot|engine|capture)\s+)*(?:launch|process|invocation|restart|run)"
+                     r"\s+(?:per|for each|for every|on every|on each)\s+frame\b", clause):
+            return ("Batch animation frames in one invocation per compatible setup and clip, including acceptance. "
+                    "Give the worker a frame range and frame rate or a list of sample times. Review the saved sequence.")
+
+
 def review_warning(project, prompt, task_name="", role=""):
+    warning = capture_warning(prompt)
+    if warning:
+        return warning
     ledger, estimate = studio()
     if not role and prompt.startswith("CODEX RUNTIME: You are a fresh designer worker,"):
         role = "designer"

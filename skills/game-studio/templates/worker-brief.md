@@ -26,6 +26,8 @@ ROLE: <Feature/system worker | Art owner | Prep worker | Integration/validation 
        Release manager>  (definitions: <skill_dir>/references/roles.md)
 Work autonomously. Do not ask questions, do not talk to the user, do not launch sub-workers.
 
+- **Animation batches.** Animation capture is always batched, including acceptance. Submit all required times and views together. Load once per compatible scene, subject and clip, then sample in-process. Never launch per frame, even in parallel. Reuse the resulting sequence for independent review. If batching is unavailable, fix or report the capture limitation before a sweep.
+
 For art batches require a targeted frame and visual verdict before full coverage.
 For retries copy DEFECT: 1 mage-hood (check number and recorded ID). After two failures
 use ROOT CAUSE: to be found by this worker for diagnosis only. For repairs put each

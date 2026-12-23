@@ -154,6 +154,8 @@ while the moving asset remains unaccepted. Include the following in the art owne
   aligned silhouettes and neutral surfaces before textured views. Bone height,
   a mesh label's bounds or headgear cannot establish anatomical proportions.
   Separate rigid pieces, skin, cloth and facial surfaces by their required motion.
+- **Animation batches.** Animation capture is always batched, including acceptance. Submit all required times and views together. Load once per compatible scene, subject and clip, then sample in-process. Never launch per frame, even in parallel. Reuse the resulting sequence for independent review. If batching is unavailable, fix or report the capture limitation before a sweep.
+
 - Identify protected rig interfaces, rest binds, socket conventions and clip contracts,
   or an explicitly authorized new rig. For repairs distinguish a bad fit across poses
   (check local axes, pivot and attachment) from a fault in particular frames (check

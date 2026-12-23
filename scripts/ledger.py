@@ -1078,7 +1078,7 @@ def main(argv=None):
                 "strict": "check each real fix.",
                 "milestone": "group edits and corrections, then verify the outcome. Skip per-edit runs.",
                 "acceptance": "defer optional checks to handoff."
-            }[mode] + " Preserve required gates and reuse unaffected passes.", file=sys.stderr)
+            }[mode] + " Preserve required gates. Batch animation frames even for acceptance. Reuse existing evidence.", file=sys.stderr)
 
     if a.cmd == "init":
         print(f"ledger: ready at {d / 'ledger.db'}")

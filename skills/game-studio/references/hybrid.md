@@ -42,6 +42,8 @@ Preserve final affected checks, independent review and project restrictions on s
 For documents read back the result. For logic use a focused scenario. For art check
 the assembled scene at the required views. Run regression QA at the project boundary.
 
+- **Animation batches.** Animation capture is always batched, including acceptance. Submit all required times and views together. Load once per compatible scene, subject and clip, then sample in-process. Never launch per frame, even in parallel. Reuse the resulting sequence for independent review. If batching is unavailable, fix or report the capture limitation before a sweep.
+
 ## Plan a batch
 
 1. The current session owns design, architecture, integration and acceptance. Read the goal,

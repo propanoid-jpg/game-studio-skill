@@ -421,6 +421,9 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.35.1** requires batched animation captures for preview and acceptance. Reviewers
+  reuse the requested frames. Launch checks reject explicit per-frame restart instructions.
+
 - **1.35.0** groups verification by milestone and adds major-only Hybrid review.
   The dashboard separates original completions from findings over 12 hours and
   tracks requeues, failed checks, backlog change and time awaiting tools.
