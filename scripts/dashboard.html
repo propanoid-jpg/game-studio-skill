@@ -190,6 +190,26 @@ header nav button:hover, header nav button:focus-visible { background:var(--wash
 body.open header .path { display:none; }
 body.open header nav { flex-wrap:wrap; }
 body.open header { flex-wrap:wrap; }
+@media(max-width:1200px) {
+  header { flex-wrap:wrap; gap:6px 10px; padding:8px 12px; }
+  header .path { display:none; }
+  header nav { order:2; width:100%; min-width:0; overflow-x:auto; }
+  header h1 { margin-right:auto; }
+  #alert { position:static; padding:8px 12px; }
+  .tile svg { display:none; }
+}
+@media(max-width:760px) {
+  main { padding:12px; gap:10px; }
+  .tiles { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .tile { padding:10px 12px; border-bottom:1px solid var(--grid); }
+  .tile.hero { grid-column:1/-1; }
+  .tile.hero .value { font-size:30px; }
+  .card, .stack { min-width:0; overflow-x:auto; }
+  .card { padding:12px; }
+  #filter { order:1; width:100%; }
+  #conn-at { display:none; }
+  [data-panel] { scroll-margin-top:135px; }
+}
 </style>
 </head>
 <body>
@@ -288,6 +308,7 @@ const age = (ts, kind) => !ts ? "–" : overdue(ts, kind)
   : since(ts);
 
 const STATES = {  // status colour never alone: always an icon and a word
+  pending: ["◷", "blue", "Awaiting tool"], reviewing: ["◉", "blue", "Reviewing"],
   running: ["▶", "good", "Running"], idle: ["⏸", "blue", "Idle, waiting on a background run"], returned: ["✓", "muted", "Returned"],
   quiet: ["⚠", "warning", "Quiet"], lost: ["✕", "critical", "Lost (session ended)"], untracked: ["?", "muted", "No telemetry"],
   finished: ["✓", "good", "Finished"], failed: ["✕", "critical", "Failed"], background: ["↻", "blue", "Background, end not observed"],
@@ -329,7 +350,7 @@ function jump(key) {
   if (!el.hasAttribute("tabindex")) el.tabIndex = -1;
   el.focus({preventScroll:true});
 }
-const sections = { tiles:"Overview", progress:"Progress", workers:"Workers", blockers:"Blockers", next:"Queue", weekly:"Weekly", learning:"Estimates" };
+const sections = { tiles:"Overview", delivery:"Delivery", progress:"Progress", workers:"Workers", blockers:"Blockers", next:"Queue", weekly:"Weekly" };
 const nav = document.querySelector("header nav");
 for (const [key, label] of Object.entries(sections)) nav.append(h("button", {onclick:()=>jump(key), "data-go":key}, label));
 
@@ -359,8 +380,8 @@ function tiles(S) {
   const count = st => w.filter(x => x.state === st).length;
   const pct = n.rows ? (100 * n.rows_done / n.rows).toFixed(1) + "%" : "–";
   const open = n.queued + n.running + n.blocked, sev = L.severity, running = count("running") + count("untracked") + count("quiet");
-  const E = S.effort, dated = E && E.work && E.work[0] != null;
-  const HOW = { pace: "from the pace of closing", both: "from that pace and the size of the open tasks", size: "from the size of the open tasks" };
+  const D = S.delivery || {};
+  const pending = w.filter(x => x.pending_since || x.state === "idle").length;
   const over = H.length > 1 ? " over the last " + span(H[H.length - 1].t - H[0].t) : "";
   const tile = (key, label, value, note, extra, cls, go, hint) => h("button", { cls: "tile " + (cls || ""), ...K("tile:" + key, value), onclick: go, title: hint },
     h("span", { cls: "label" }, label), h("span", { cls: "value" }, value), extra && extra.tagName === "svg" ? extra : h("span", {}), h("span", { cls: "note" }, note), extra && extra.tagName !== "svg" ? extra : null);
@@ -368,14 +389,12 @@ function tiles(S) {
   return h("div", { cls: "tiles" },
     tile("scope", "Scope done", pct, n.rows_done + " of " + n.rows + " scope rows", h("span", { cls: "meter" }, h("i", { style: { width: (n.rows ? 100 * n.rows_done / n.rows : 0) + "%" } })), "hero", to("scope"), "Show scope by milestone"),
     tile("blocked", "Needs you", n.blocked, n.blocked ? "blocked until you answer" : "nothing is blocked on you", spark(H.map(p => p.blocked), "Blocked on you" + over), n.blocked ? "alarm" : "", to("blockers"), "Show the blockers"),
-    tile("workers", "Worker records", running, [count("untracked") && count("untracked") + " without telemetry", count("idle") && count("idle") + " idle", count("quiet") && count("quiet") + " quiet", count("lost") && count("lost") + " lost"].filter(Boolean).join(" · ") || "none idle or quiet", spark(H.map(p => p.running), "Tasks running" + over), "", to("workers"), "Show the workers"),
+    tile("workers", "Workers", running + count("idle"), pending + " awaiting results · " + count("untracked") + " untracked", null, "", to("workers"), "Includes background waits and workers without telemetry"),
     tile("open", "Open work", open, (n.queued - n.waiting) + " dependency-free · " + n.waiting + " waiting · today +" + n.opened + " −" + n.closed, spark(H.map(p => p.queued + p.running + p.blocked), "Open items" + over), "",
       () => openDrawer("list", { title: "Open work", sub: "Every task and finding not done or deferred, oldest first", pick: () => true }), "List every open item"),
     tile("findings", "Open findings", n.findings, [(sev.S0 || 0) + " S0", (sev.S1 || 0) + " S1", n.loose && n.loose + " without a row"].filter(Boolean).join(" · "), null, "",
       () => openDrawer("list", { title: "Open findings", sub: "Findings that still hold a scope row open, oldest first", pick: t => t.kind === "finding" && !t.nice }), "List every open finding"),
-    tile("eta", "Likely done", !E || !E.left ? "–" : dated ? shortDate(E.calendar[0]) : E.work ? "not at this pace" : E.hours ? "≈ " + Math.round(E.hours[0]) + " h of work" : "no estimate",
-      !E || !E.left ? "nothing open" : dated ? E.left + " open · " + days(E.work[0]) + (E.calendar[1] == null ? "" : " · by " + shortDate(E.calendar[1]) + " to be cautious") + " · " + HOW[E.source]
-        : E.work ? E.left + " open · the pile does not shrink" : E.left + " open · a date needs 3 working days of history", null, E && E.left && !dated ? "small" : "", to("scope"), "Show how this is estimated"),
+    tile("delivery", "Original tasks done", D.finished ?? "–", "Last 12 hours · " + (D.resolved ?? 0) + " findings closed separately", null, "", to("delivery"), "Show completion and rework"),
     tile("engine", "Engine processes", e.count == null ? "–" : e.count, e.cap ? "cap " + e.cap + " · " + e.name : e.name, e.cap && e.count != null ? meter(e.count, e.cap) : null, "", to("engine"), "Show the engine runs"));
 }
 
@@ -461,7 +480,8 @@ function workers(S) {
     const t = T[w.task], live = w.state === "running" || w.state === "quiet", id = workerKey(w), open = openW.has(id);
     const flip = () => { open ? openW.delete(id) : openW.add(id); render(last); };
     return [h("tr", { cls: "fr w " + (w.state === "returned" ? "dim" : ""), onclick: flip, ...K("w:" + id, w.state, w.last && [w.last.tool, w.last.detail, w.last.n], w.skills, t && t.status) },
-      h("td", {}, stateEl(w.state), (w.state === "quiet" || w.state === "lost") && w.seen ? [" ", h("span", { cls: "sec" }, "for ", since(w.seen))] : null),
+      h("td", {}, stateEl(w.state === "running" && w.pending_since ? "pending" : w.state === "running" && ["visual-review","qa"].includes(w.role) ? "reviewing" : w.state),
+        w.pending_since ? [" ", h("span", { cls:"sec" }, since(w.pending_since))] : null, (w.state === "quiet" || w.state === "lost") && w.seen ? [" ", h("span", { cls: "sec" }, "for ", since(w.seen))] : null),
       h("td", {}, h("button", { cls: "link", "aria-expanded": String(open), title: open ? "Hide the details" : "Show the details" },
         h("span", { cls: "twist", "aria-hidden": "true" }, open ? "▾" : "▸"), h("b", {}, w.role || "worker")),
         owners.get(w.task) ? h("span", {cls:"work-tag"}, owners.get(w.task)) : null),
@@ -734,17 +754,31 @@ function learning(S) {
         h("td", { cls: "num" }, Math.round(r.said) + " min"), h("td", { cls: "num" }, Math.round(r.took) + " min"),
         h("td", {}, h("span", { cls: "state" }, h("span", { cls: "ic " + (near ? "good" : "warning"), "aria-hidden": "true" }, near ? "✓" : "⚠"), near ? "within a factor of two" : off > 2 ? "took " + off.toFixed(1) + "× longer" : "took " + (1 / off).toFixed(1) + "× less")),
         h("td", {}, r.explore ? "by the fixed rule, for comparison" : "normally")); })))) : null;
-  return card("w12", "Learning", "The studio estimates each run before it starts, compares with what happened, and learns from the difference. An estimate steers the work only after it has passed its test on runs it had not seen.",
+  return fold("w12", "Learning", "The studio estimates each run before it starts, compares with what happened, and learns from the difference. An estimate steers the work only after it has passed its test on runs it had not seen.",
     head, table, recent,
     h("details", {}, h("summary", {}, "How it learns"),
       h("p", { cls: "sec" }, "Every estimate is stored at launch and checked against the real run. Two methods answer side by side, and the one with the smaller error on its own past answers is used. ",
         "An estimate is put to use once " + L.need + " of its answers have been checked, it is clearly closer than always answering the typical value (15% for time, calls and tokens), and its cautious figure holds about 85 times in 100. It is taken out of use again if that stops being true. ",
         "One launch in " + L.one_in + " keeps the fixed order (" + L.explored + " so far), so the studio keeps measuring what the old rule would have done.")));
 }
+function delivery(S) {
+  const d = S.delivery;
+  const metric = (label, value, note) => h("div", K("delivery:" + label, value),
+    h("div", {cls:"label"}, label), h("div", {cls:"value"}, value), h("div", {cls:"note"}, note));
+  return card("w12", "Delivery · last 12 hours", "Original tasks exclude findings and follow-ups. Times include requeues and waits. Updated " + clock(d.through),
+    h("div", {cls:"metrics"},
+      metric("Median completion", span(d.cycle), "First start to done · " + d.timed + " timed"),
+      metric("Backlog change", (d.net > 0 ? "+" : "") + d.net, "All open items, including optional work"),
+      metric("New findings", d.opened, d.resolved + " findings closed"),
+      metric("Requeues", d.requeues, "Running to queued"),
+      metric("Tasks with rework", d.failed + " / " + d.finished, "Completed originals with a failed check"),
+      metric("Closure refusals", d.refused, "Attempts missing requirements")));
+}
+
 function metrics(S) {
   const m = S.metrics, one = (label, value, note) => h("div", K("m:" + label, value), h("div", { cls: "label" }, label), h("div", { cls: "value" }, value), h("div", { cls: "note" }, note));
   const models = Object.entries(m.models).map(([k, v]) => v + " × " + k.replace(/^claude-/, "")).join(", ");
-  return card("w12", "Last 24 hours", m.since ? "Measured from the event log, which starts " + new Date(m.since * 1000).toLocaleString() : "Measured from the event log; nothing is logged yet",
+  return fold("w12", "Last 24 hours", m.since ? "Measured from the event log, which starts " + new Date(m.since * 1000).toLocaleString() : "Measured from the event log; nothing is logged yet",
     h("div", { cls: "metrics" },
       one("Queue wait (median)", span(m.queue_wait), "queued → launched"), one("Cycle time (median)", span(m.cycle), "launched → done"),
       one("Worker run (median)", span(m.worker_span), "launch → return"), one("Closed", m.closed, m.reopened + " reopened after a failed check"),
@@ -775,7 +809,7 @@ const historyText = e => e.kind === "opened" ? "Opened" : e.kind === "folded" ? 
   : e.kind === "worker_start" ? (e.role || "worker") + " launched" + (e.model ? " (" + e.model + ")" : "") : e.kind;
 const eventRow = e => { const [icon, tone, text] = eventLine(e); return h("div", { cls: "item fr", ...K("a:" + e.ts + e.kind + (e.id || e.agent || ""), 1) }, h("span", { cls: "id" }, clockS(e.ts)), h("span", { cls: "ic " + tone, "aria-hidden": "true" }, icon), h("div", {}, text)); };
 function activity(S) {
-  return card("w12", "Activity", "Everything the coordinator and the workers did to the ledger, every launch and every engine run, newest first",
+  return fold("w12", "Activity", "Everything the coordinator and the workers did to the ledger, every launch and every engine run, newest first",
     S.activity.length ? h("div", { cls: "feed", tabindex: "0", role: "group", "aria-label": "Activity, newest first" }, S.activity.map(eventRow)) : empty("Nothing has been logged yet. Events are recorded from the first ledger command after this version was installed."));
 }
 
@@ -796,6 +830,7 @@ function closeDrawer() {
 }
 const section = (title, kids, none) => [h("h3", {}, title), kids.length ? kids : empty(none)];
 const workerDetail = (w, t) => [
+  w.tool_seconds == null ? null : section("Tool turnaround", [h("div", {}, span(w.tool_seconds) + " with a tool outstanding across completed calls. Parallel calls count once.")], ""),
   section("Task", w.task ? [h("div", { cls: "item" }, idEl(w.task), " ", t ? t.title : "", t ? [" ", h("span", { cls: "badge" }, t.status)] : null)] : [], "No ledger task (upkeep)."),
   section("Goal", w.goal ? [h("div", {}, w.goal)] : [], "The brief names no goal."),
   w.reason ? section("Model", [h("div", {}, w.reason)], "") : null,
@@ -927,7 +962,8 @@ function render(S) {
   const els = [];
   if (S.error) els.push(panel("error", S.error, () => h("div", { cls: "banner", role: "alert" }, h("span", { cls: "ic critical", "aria-hidden": "true" }, "✕"), "The dashboard could not read the studio: " + S.error)));
   if (S.stale) els.push(panel("stale", 1, () => h("div", { cls: "banner" }, h("span", { cls: "ic warning" }, "⚠"), "The ledger is being written right now; this is the last picture that could be read.")));
-  if (L) els.push(panel("tiles", [L.tally, L.severity, S.effort, S.engine.count, S.engine.cap, S.workers.map(w => w.state), S.history], () => tiles(S)));
+  if (L) els.push(panel("tiles", [L.tally, L.severity, S.effort, S.engine.count, S.engine.cap, S.workers.map(w => [w.state,w.pending_since]), S.delivery, S.history], () => tiles(S)));
+  if (L && S.delivery) els.push(panel("delivery", S.delivery, () => delivery(S)));
   if (L && S.progress) els.push(panel("progress", [S.progress, L.titles], () => progress(S)));
   if (!L && !S.error) els.push(panel("none", S.has_sql, () => h("div", { cls: "banner" }, h("span", { cls: "ic muted" }, "○"),
     S.has_sql ? "The ledger exists only as its text copy (ledger.sql). It is rebuilt by the first ledger command; the page fills in then." : "The ledger is empty: no scope rows yet. The page fills in as soon as rows are imported.")));

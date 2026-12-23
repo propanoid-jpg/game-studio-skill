@@ -87,11 +87,11 @@ the signal to delegate.
    its re-read after the change and its own check belong in the same task and the same brief, never
    in a later item; a review that must be independent is added with the task, up front
    (`add --from ID --after ID`). **Long verification runs once, on the finished build.** A build task's checks are
-   short and its own: a build/parse check and the one focused test or capture that shows this change
-   does what was asked, repeated after each real fix until it passes. Never write on a build task: a regression list
+   short and its own: the smallest relevant evidence and any required build/parse check at the project's
+   `verification_mode` checkpoint. Group related edits by default. Never write on a build task: a regression list
    ("the tests of task N still pass"), a suite, a corpus, bots, a walk, a playthrough, or a probe launched once per seed or area. A designer's "how to verify" that asks for one is cut to the short
    check before it goes into a brief. A task that swaps an asset or a value (a texture, sound, text,
-   number) gets a load/parse check and one focused check of its effect in the relevant medium.
+   number) gets any required load/parse check and one focused check of its effect in the relevant medium.
    For repairs name the required outcome and protected contracts. Assign the sources and tests
    needed to correct the cause together, respecting leases. Recheck affected results after edits.
    Long runs belong to the final check of a finished build: the milestone, act or release candidate

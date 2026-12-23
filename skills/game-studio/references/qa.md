@@ -3,7 +3,10 @@
 QA is layered; each layer has a trigger, an owner and a required output. All runs obey the resource
 caps in `worker-rules.md`. Commands come from `project.md`.
 
-**When.** Layer 1 runs with every change and again after each real fix, until it passes. Layers 2 and 3 are
+**When.** Layer 1 follows project `verification_mode`. In `milestone` (default), group related edits and
+corrections, then check their combined result. Run earlier only for a decision, risk or mandatory gate.
+In `acceptance`, defer optional checks until handoff. In `strict`, check each real fix.
+All modes require passing evidence on final affected inputs before acceptance. Layers 2 and 3 are
 long runs and run once, as the final check of a finished build (the milestone, act or release
 candidate the user will be given): one QA task that waits (`--after`) for all of its work, on the
 brief whose `LONG RUNS` line names them. A feature, a refactor or a fix gets no long run. A run
@@ -18,14 +21,14 @@ that passed remains valid until inputs affecting its result change.
 - A test is flaky until repeated runs agree; fix the cause (race, wall clock, window setup) rather
   than retrying until green.
 
-## Layer 1: the short check (every change)
+## Layer 1: the short check (verification checkpoint)
 
 - Owner: the implementing worker.
-- Run a build/parse check and the one focused test or capture that shows the change works. A suite
+- Run any required build/parse check and the smallest focused check that shows the change works. A suite
   is split by argument down to the part the change touches.
 - Size the check to the change. A swapped asset or value (a texture, sound, text, number) gets a
-  load/parse check and one focused check of its effect (listen, exercise the rule or inspect a
-  capture). Recheck it after a relevant change. Never add a playthrough, walk or behaviour
+  required load/parse check where applicable and one focused check of its effect (listen, exercise the rule or inspect a
+  capture). Recheck at the selected checkpoint if affected. Never add a playthrough, walk or behaviour
   suite ("the entrance still works"). Those run on the final check of the finished build.
 - Output: command lines, pass/fail counts and the results file path in the handoff.
 

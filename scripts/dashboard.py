@@ -187,6 +187,8 @@ class Transcript:
     def __init__(self):
         self.offset, self.tools, self.last, self.usage, self.skills, self.results, self.seen = 0, 0, None, {}, set(), {}, set()
         self.handed = False
+        self.pending = {}
+        self.intervals = []
         self.times = []  # when the latest tool calls were made, for the activity strip
         self.calls = []  # the latest tool calls; the same call made again and again is one entry with a count
 
@@ -226,6 +228,8 @@ class Transcript:
                     self.tools += 1
                     if ts:
                         self.times = self.times[-599:] + [ts]
+                        if part.get("id"):
+                            self.pending[part["id"]] = ts
                     inp = part.get("input") if isinstance(part.get("input"), dict) else {}
                     if part.get("name") == "Skill":
                         self.skills.add(str(inp.get("skill", "")))
@@ -238,8 +242,19 @@ class Transcript:
                         self.last = call
                         self.calls = self.calls[-11:] + [call]
                 elif part.get("type") == "tool_result":
+                    start = self.pending.pop(part.get("tool_use_id"), None)
+                    if start and ts and ts >= start:
+                        self.intervals.append((start, ts))
                     self.results[part.get("tool_use_id")] = {"ts": ts, "error": bool(part.get("is_error"))}
         return self
+
+    def tool_seconds(self):
+        """Overlapping calls count once. Include only results actually observed."""
+        total = last = 0
+        for start, end in sorted(self.intervals):
+            total += max(0, end - max(last, start))
+            last = max(last, end)
+        return round(total) if self.intervals else None
 
 
 def role_tools(role, memo={}):
@@ -302,6 +317,8 @@ def read_workers(events, cache, now):
                        "budget": w.get("budget"), "tools": t.tools if t else None, "est": w.get("est"),
                        "tokens": sum(t.usage.values()) if t else None, "last": t.last if t else None,
                        "calls": t.calls[::-1] if t else [],
+                       "pending_since": min(t.pending.values()) if t and t.pending and state in ("running", "quiet") else None,
+                       "tool_seconds": t.tool_seconds() if t else None,
                        # tool calls in each of the last PULSE minutes, oldest first
                        "pulse": [sum(1 for x in t.times if now - 60 * (PULSE - i) < x <= now - 60 * (PULSE - i - 1))
                                  for i in range(PULSE)] if t else None,
@@ -361,6 +378,47 @@ def read_progress(events, now):
     return sorted(rows, key=lambda row: row["ts"], reverse=True)
 
 
+def delivery(events, now):
+    """Use full history for first starts. Count each original task once, including auto-closures."""
+    roots, findings, failed = set(), set(), set()
+    first, done = {}, {}
+    net = opened = requeues = refused = 0
+    for e in events:
+        kind, tid, ts = e.get("kind"), e.get("id"), e["ts"]
+        if ts > now + 0.1:
+            continue
+        recent = now - 43200 <= ts
+        if kind == "opened":
+            net += recent
+            if e.get("item") == "finding":
+                findings.add(tid)
+                opened += recent
+            elif e.get("item") == "task" and not e.get("parent"):
+                roots.add(tid)
+        elif kind == "check" and e.get("action") == "fail":
+            failed.add(tid)
+        elif kind == "acceptance_refused":
+            refused += recent
+        elif kind == "status":
+            old, new = e.get("was"), e.get("to")
+            if old == new:
+                continue
+            if new == "running":
+                first.setdefault(tid, ts)
+            if recent:
+                net += int(old in CLOSED) - int(new in CLOSED)
+                requeues += old == "running" and new == "queued"
+                if new == "done":
+                    done[tid] = ts
+                else:
+                    done.pop(tid, None)
+    finished = roots.intersection(done)
+    cycles = [done[i] - first[i] for i in finished if i in first and first[i] <= done[i]]
+    return {"through": now, "finished": len(finished), "cycle": round(statistics.median(cycles)) if cycles else None,
+            "timed": len(cycles), "failed": len(finished & failed), "net": net, "opened": opened,
+            "resolved": len(findings.intersection(done)), "requeues": requeues, "refused": refused}
+
+
 def read_metrics(events, ws, now):
     """Flow over the last 24 hours. Only the event file has second-exact times, so these start when it does."""
     queued, started, waits, cycles, reopened, closed, allwaits, allcycles = {}, {}, [], [], 0, 0, [], []
@@ -378,7 +436,7 @@ def read_metrics(events, ws, now):
                     if recent:
                         waits.append(ts - queued[tid])
                 queued.pop(tid, None)
-                started[tid] = ts
+                started.setdefault(tid, ts)
             elif e.get("to") == "done":
                 closed += recent
                 if tid in started:
@@ -635,6 +693,8 @@ def state(d, cache=None, engine=None):
     cache = {} if cache is None else cache
     now, project = time.time(), d.parent.parent
     events = read_events(d)
+    if now - cache.get("delivery", {}).get("through", 0) >= 60:
+        cache["delivery"] = delivery(weekly.events_since(d, 0), now)
     if now - cache.get("weekly", {}).get("through", 0) >= 60:
         try:
             cache["weekly"] = weekly.report(d, now)
@@ -678,7 +738,7 @@ def state(d, cache=None, engine=None):
                      "held": sorted(p.name.removeprefix(ledger.HOLD + ".") for p in d.glob(ledger.HOLD + ".*")), "leases": locks},
         "now": now, "project": str(project), "name": project.name, "version": VERSION, "stale": stale,
         "ledger": led, "has_sql": (d / "ledger.sql").is_file(), "saved": mtime(d / "ledger.sql") or None,
-        "progress": progress,
+        "progress": progress, "delivery": cache["delivery"],
         "workers": views, "engine": {"runs": read_engine(events, ws, now), "count": engine,
                                      "cap": int(cap) if cap.isdigit() else 0,
                                      "name": os.environ.get("CLAUDE_PLUGIN_OPTION_ENGINE_PROCESS", "godot")},

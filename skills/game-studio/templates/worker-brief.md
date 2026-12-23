@@ -58,7 +58,7 @@ FILES
 
 ACCEPTANCE
 - <build/parse check, exact command>
-VERIFY: <focused test or capture for the failing case, exact command and expected result. Repeat after each real fix until it passes>
+VERIFY: <focused test or capture for the failing case, exact command and expected result. Group related edits and fixes per verification_mode. Verify affected final inputs>
 - <only when LONG RUNS names them: corpus areas and seeds (fixed + random batch), invalid/fallback counts, hash stability; bots; walks>
 - <visual: sketch + locked criteria at <resolutions> (path), all pass, manual review as a player>
 - <balance: before/after table from recorded data>

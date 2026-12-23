@@ -3,6 +3,45 @@
 Apply to autonomous goals only. Explicit Studio requests use the full Studio workflow.
 Assigned workers execute their own scope and never coordinate the queue.
 
+## Review policy
+
+Read **Worker hard limits** in project.md before briefing or reviewing. With
+`` - `hybrid_review` `major` ``, apply these rules in place of normal finding instructions,
+including self-review, QA and external reviews. Omitting the setting or using `all`
+keeps the usual workflow. The ledger enforces this setting project-wide while the
+Hybrid marker is active, including explicit Studio sessions in that project.
+
+- Include the policy in each brief. Workers report observations with evidence, impact
+  and affected check, grouped by cause. Reviewers return a verdict only through the
+  report. They make no edits, check changes or backlog entries. The director records checks.
+- S0 blocks progress or risks data loss. S1 breaks a feature, causes a material
+  regression or violates a required acceptance criterion. Escalate both immediately.
+  S2 is a minor issue and S3 is polish or a suggestion. Keep these in the report only.
+  They trigger no fixes, failed checks, retries or tasks. Never downgrade a missed
+  requirement. Missing evidence stays unverified.
+- Resolve related S0/S1 issues together on the original ID. Fail the affected checks,
+  requeue if necessary and verify the combined result. Only for independent major work
+  without a matching task may the director file a linked `finding --director` with
+  severity, evidence and a check. Never bypass triage with `add`.
+
+## Verification and scheduling
+
+Use `ledger.py show ID ID ...` for a single read of related tasks. Give a worker one
+outcome and keep it through correction and verification where possible. Prioritize
+finishing started outcomes and clearing their real dependencies before opening more
+work. Check leases, actual engine demand and pending jobs before filling slots.
+When a shared resource is saturated, choose independent work. Wait for completion
+notifications instead of polling logs or launching a duplicate job.
+
+Specify the minimum final evidence in VERIFY. Follow `verification_mode` under
+Worker hard limits. Default `milestone` groups related edits and fixes. Check earlier
+only for a decision, risk or required gate. In `acceptance` defer optional verification
+until handoff. In `strict` check each real fix. Use cheap previews while iterating,
+combine compatible views, and reuse passing evidence until its inputs change.
+Preserve final affected checks, independent review and project restrictions on suites.
+For documents read back the result. For logic use a focused scenario. For art check
+the assembled scene at the required views. Run regression QA at the project boundary.
+
 ## Plan a batch
 
 1. The current session owns design, architecture, integration and acceptance. Read the goal,
@@ -73,7 +112,7 @@ Lift it with `hold --off` when the user says to resume.
 
 Inspect diffs and evidence, verify the combined outcome with focused integration or
 gameplay checks and honor independent review gates. Only close tasks with verified
-checks. Record regressions as linked findings. Requeue unfinished work with a precise
+checks. Apply the review policy above to regressions (linked findings by default). Requeue unfinished work with a precise
 note and release resources after workers stop. Never close on a worker report alone.
 
 Use ledger milestones, rows, dependencies and task notes as the persistent roadmap.

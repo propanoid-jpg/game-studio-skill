@@ -268,8 +268,8 @@ def many_runs(event, d, agent):
         return
     runs = sum(e["kind"] == "engine_start" for e in mine)
     if runs and runs % 10 == 0 and all(str(e.get("long_runs") or "none").lower().startswith("none") for e in mine):
-        say(event, f"game-studio: {runs} engine runs on this task. A task's checks are a build/parse check and one focused "
-                   "test or capture, repeated after each real fix. If the last runs repeated an unchanged check, stop "
+        say(event, f"game-studio: {runs} engine runs on this task. Use the project verification checkpoint and the smallest required "
+                   "test or capture. If the last runs repeated an unchanged check, stop "
                    "repeating and find the root cause. If they were a suite, a walk or a corpus, stop them: long runs "
                    "belong to the final check of the build. Runs that are the task's product (captures, a batch) go on.", False)
 

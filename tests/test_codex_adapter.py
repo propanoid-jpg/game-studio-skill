@@ -64,6 +64,8 @@ class AdapterTests(unittest.TestCase):
         for name in a.roles():
             for profile in (a.toml_role(name), a.markdown_role(name)):
                 self.assertIn("rerun the affected focused check", profile, name)
+                self.assertIn("verification_mode", profile, name)
+                self.assertNotIn("repeated after each real fix", profile, name)
                 self.assertNotIn("never repeat a run that passed", profile, name)
         args.role = "art-owner"
         self.assertIn("move, rotate or resize parts", a.brief(args)["message"])
@@ -215,6 +217,27 @@ class AdapterTests(unittest.TestCase):
         a.lease(args)
         self.assertFalse((self.project / ".claude/game-studio/ledger.db").exists())
 
+    def test_verification_checkpoint(self):
+        a.install(self.project, mode="hybrid")
+        config = a.project_config(self.project)
+        for mode in ("milestone", "acceptance", "strict"):
+            config.write_text(f"- `verification_mode` `{mode}`")
+            self.assertEqual(a.verification_mode(self.project), mode)
+        config.write_text("")
+        self.assertEqual(a.verification_mode(self.project), "milestone")
+
+    def test_major_review_brief_reads_live_project_setting(self):
+        a.install(self.project, mode="hybrid")
+        task = self.project / "review.txt"
+        task.write_text("Review the entrance")
+        args = SimpleNamespace(project=self.project, task_file=task, role="visual-review",
+                               tier="medium", task_name="review")
+        self.assertNotIn(a.MAJOR_REVIEW, a.brief(args)["message"])
+        a.project_config(self.project).write_text("## Worker hard limits\n- `hybrid_review` `major`\n")
+        self.assertTrue(a.brief(args)["message"].endswith(a.MAJOR_REVIEW))
+        self.assertIn(a.MAJOR_REVIEW, a.markdown_role("qa"))
+        self.assertIn(a.MAJOR_REVIEW, tomllib.loads(a.toml_role("visual-review"))["developer_instructions"])
+
     def test_claude_hybrid_roles_only(self):
         with self.assertRaisesRegex(ValueError, "Hybrid mode"):
             a.install(self.project, "claude")
@@ -238,6 +261,7 @@ class AdapterTests(unittest.TestCase):
             self.assertEqual(json.loads(description[13:]), a.role(role)[0]["description"])
             self.assertIn("tools: ", body)
             self.assertIn("Never spawn sub-workers", body)
+            self.assertIn(a.MAJOR_REVIEW, body)
         self.assertFalse((folder / "game-studio-coordinator.md").exists())
         (folder / "game-studio-qa.md").write_text("user role")
         with self.assertRaisesRegex(ValueError, "Unmanaged"):
@@ -568,7 +592,7 @@ class AdapterTests(unittest.TestCase):
     def test_release_versions_match(self):
         plugin = json.loads(a.read(a.ROOT / ".claude-plugin/plugin.json"))
         market = json.loads(a.read(a.ROOT / ".claude-plugin/marketplace.json"))
-        self.assertEqual(plugin["version"], "1.34.2")
+        self.assertEqual(plugin["version"], "1.35.0")
         self.assertEqual(market["plugins"][0]["version"], plugin["version"])
 
 

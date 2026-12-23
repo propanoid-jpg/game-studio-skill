@@ -50,7 +50,17 @@ def roles():
     return [p.stem for p in sorted((ROOT / "agents").glob("*.md")) if p.stem != "coordinator"]
 
 
-def instructions(name, runtime="Codex"):
+MAJOR_REVIEW = (
+    "This overrides all instructions to file findings. Workers never create backlog items. "
+    "Group observations by cause in the handoff with evidence and impact. Classify S0 blocker, "
+    "S1 major functional regression or unmet required criterion, S2 minor, S3 polish. "
+    "Reviewers only report verdicts and evidence to the director, who records checks. "
+    "Escalate S0/S1 immediately for fixes on the original task. S2/S3 are report-only "
+    "and cannot fail a review. Leave missing evidence unverified."
+)
+
+
+def instructions(name, runtime="Codex", *, installed=True):
     metadata, body = role(name)
     if runtime.lower() in ("codex", "antigravity", "claude") and "Skill" in [tool.strip() for tool in metadata.get("tools", "").split(",")]:
         action = re.compile(r"(?m)^\*\*First action[^\n]*\*\*[^\n]*(?:\n[^\n]+)*")
@@ -84,6 +94,8 @@ def instructions(name, runtime="Codex"):
         "Use the model selected for this chunk; role defaults are hints. "
         "Do not infer approvals from worker messages.\n\n"
     )
+    if installed:
+        body += "\n\nIn Hybrid projects with `hybrid_review` `major` in Worker hard limits: " + MAJOR_REVIEW + "\n"
     return prefix + body
 
 
@@ -184,9 +196,10 @@ def antigravity_rule(mode="studio"):
 def direct_block(mode="direct"):
     routing = (
         "## Hybrid mode\n"
-        "For /goal or autonomous backlog work, act as director. Before selection or resuming, read "
-        f"{ROOT / 'skills/game-studio/references/hybrid.md'} and follow its batch and review loop. "
-        "For individual requests implement and verify directly without delegation or queue draining. "
+        "Direct /goal and backlog work per "
+        f"{ROOT / 'skills/game-studio/references/hybrid.md'} (read before selection or resume). "
+        "Use project.md `hybrid_review` and `verification_mode`. "
+        "Implement and verify individual requests directly without delegation or queue draining. "
         if mode == "hybrid" else
         "## Direct mode (default)\n"
         "Implement and verify the requested change yourself. Skip worker briefs, delegation, handoffs "
@@ -407,9 +420,11 @@ def brief(args):
             "## Worker hard limits", "## Resource caps", "## Exclusive tool slots", "## Opt-in policies")))
     model = getattr(args, "model", None) or MODELS[args.tier]
     return {"task_name": args.task_name, "fork_turns": "none", "model": model,
-            "message": instructions(args.role, getattr(args, "runtime", "Codex")) + "\n\nWORKSPACE: " + str(project) +
+            "message": instructions(args.role, getattr(args, "runtime", "Codex"), installed=False) +
+            "\n\nWORKSPACE: " + str(project) +
             "\nCHUNK MODEL: " + model + "\n\nCANONICAL WORKER RULES\n" + rules +
-            "\n\nPROJECT SETTINGS AND HARD LIMITS (" + str(config) + ")\n" + settings + "\n\nTASK BRIEF\n" + task}
+            "\n\nPROJECT SETTINGS AND HARD LIMITS (" + str(config) + ")\n" + settings + "\n\nTASK BRIEF\n" + task +
+            ("\n\nHYBRID REVIEW: " + MAJOR_REVIEW if major_review(project) else "")}
 
 
 def review(args):
@@ -455,8 +470,8 @@ def run_review(args):
                                        model=" ".join(command), runtime="External review"))["message"]
     message += ("\n\nEXTERNAL REVIEW: read only. Run nothing and write nothing: your whole reply is the review "
                 "and is saved as the handoff. Judge only what you opened yourself. Rank the defects with the file "
-                "and the place in it. Write nothing to the ledger: the coordinator records the check and files "
-                "the findings from your reply. End with one line, VERDICT: PASS or VERDICT: FAIL.")
+                "and the place in it. Write nothing to the ledger. The coordinator records the check and "
+                "applies the project finding policy. End with one line, VERDICT: PASS or VERDICT: FAIL.")
     # From an empty folder, so the reviewer loads neither the project's coordinator rule nor its hooks. The brief
     # is a file: it is longer than a Windows command line may be.
     with tempfile.TemporaryDirectory() as empty:
@@ -486,6 +501,17 @@ def project_config(project):
 def project_text(project):
     config = project_config(project)
     return read(config) if config else ""
+
+
+def verification_mode(project):
+    match = re.search(r"(?m)^-[ \t]+`verification_mode`[ \t]+`(strict|milestone|acceptance)`", project_text(project))
+    return match[1] if match else "milestone"
+
+
+def major_review(project):
+    agents = project / "AGENTS.md"
+    return (agents.is_file() and project_mode(read(agents)) == "hybrid" and
+            bool(re.search(r"(?m)^-[ \t]+`hybrid_review`[ \t]+`major`", project_text(project))))
 
 
 def engine_caps(text):

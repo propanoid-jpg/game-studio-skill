@@ -71,6 +71,17 @@ integration before closure. Explicit Studio requests use full coordination.
 Run `ledger.py next --batch` from the game with the script path in AGENTS.md
 to preview up to eight ready candidates. Add `--row KEY` to focus the selection.
 See [the director workflow](skills/game-studio/references/hybrid.md).
+
+For major-only review, put `` - `hybrid_review` `major` `` under **Worker hard limits** in
+the project's `project.md`. Reviewers report ranked observations. The director handles
+S0/S1 on the original task and leaves minor issues and polish in the report.
+Omit the setting or use `all` for the existing workflow.
+
+Set `` - `verification_mode` `milestone` `` under **Worker hard limits** to group
+related edits before checking the result (default). Use `acceptance` to defer optional
+checks until handoff or `strict` to check every real fix. Required gates always apply.
+Inspect related tasks in one call with `ledger.py show 42 43 44`.
+
 For Claude Code with the full plugin disabled, import `@AGENTS.md` in `CLAUDE.md` and run
 `python scripts/codex_adapter.py install --runtime claude --project PATH` after configuring Hybrid.
 This installs project-local `game-studio-<role>` workers only. It leaves settings and hooks alone.
@@ -409,6 +420,12 @@ recently opened and closed items, what the ledger would launch next, and flow me
   not observable, so it is shown as "end not observed"; ledger times are to the minute.
 
 ## Changelog
+
+- **1.35.0** groups verification by milestone and adds major-only Hybrid review.
+  The dashboard separates original completions from findings over 12 hours and
+  tracks requeues, failed checks, backlog change and time awaiting tools.
+  Original task counts require a recorded opening. Completion time starts at the
+  first recorded launch. Tool turnaround uses matched transcript calls and results.
 
 - **1.34.2**: `feature-dev` and `ui-dev` run on opus in Claude (Codex and Antigravity keep their tiers), and the
   launch reminder knows the opus default of `visual-review`.

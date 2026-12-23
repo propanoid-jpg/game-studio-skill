@@ -448,8 +448,9 @@ queue: what is open, what runs, who owns it, where the evidence is.
 
 ## 8. Standing rules (apply to every brief)
 
-- **Short checks only.** A task's checks are a build/parse check and one focused test or capture,
-  repeated after each real fix until it passes. Long verification (suites, corpus, bots, walks, playthroughs) runs
+- **Short checks only.** Use `verification_mode` in Worker hard limits. Default `milestone` groups edits and fixes
+  before checking the outcome. Use `acceptance` to defer optional checks until handoff or `strict`
+  to check each real fix. Preserve required evidence and independent review. Long verification (suites, corpus, bots, walks, playthroughs) runs
   once, as the final check of a finished build, on the brief whose `LONG RUNS` line names it.
   Reuse unaffected passes. Recheck affected results after relevant changes within the project's
   machine caps. Never raise a timeout to run again.
@@ -501,7 +502,7 @@ queue: what is open, what runs, who owns it, where the evidence is.
 
 | Layer | When | Owner |
 |---|---|---|
-| Short check: build/parse plus one focused test or capture, repeated after each real fix | every change | implementing worker |
+| Short check: minimum affected evidence plus required build/parse | verification checkpoint | implementing worker |
 | Generation corpus | once, on the final check of a finished build with a procedural change | integration worker |
 | Campaign/playthrough bots | once, on the final check of a finished build with a progression, combat or balance change | integration/balance worker |
 | Full test-health sweep | ONLY when the user explicitly asks | QA worker |

@@ -122,6 +122,10 @@ a missing vault with ad-hoc docs.
 
 ## Worker hard limits (every worker reads this section)
 
+- `verification_mode` `milestone`. Group related edits and corrections before focused verification. Use `strict` to check each real fix or `acceptance` to defer optional checks to handoff. Required gates always apply.
+
+- `hybrid_review` `all` (default). Set to `major` for report-only reviewers and director triage of S0/S1.
+
 <The project's own limits and the user's durable rules, as short imperative bullets with real
 numbers and commands: run caps and timeout, user-data isolation, off-screen position,
 exclusive-tool addresses, error markers, engine traps, the knowledge-base rule, release and

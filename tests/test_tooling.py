@@ -30,6 +30,29 @@ class Tooling(unittest.TestCase):
         self.assertNotIn("Traceback", r.stderr)
         return r.stdout if ok else r.stderr
 
+    def test_batch_inspection(self):
+        self.call("ledger", "add", "Gate", "--row", "MAP")
+        result = self.call("ledger", "show", "1", "2", "1")
+        self.assertEqual(result.count("#1 queued"), 1)
+        self.assertIn("#2 queued", result)
+
+    def test_hybrid_major_review(self):
+        agents = self.root / "AGENTS.md"
+        agents.write_text("<!-- game-studio:hybrid -->\n")
+        config = self.d / "project.md"
+        config.write_text("## Worker hard limits\n- `hybrid_review` `major`\n")
+        finding = ("ledger", "finding", "Kiln", "--from", "1", "--check", "Entrance gate visible", "--sev")
+        for severity in ("S3", "S2"):
+            self.assertIn("report only", self.call(*finding, severity, "--director", ok=False))
+        for severity in ("S0", "S1"):
+            self.assertIn("director", self.call(*finding, severity, ok=False))
+        self.assertIn("finding 2 recorded", self.call(*finding, "S1", "--director"))
+        agents.write_text("<!-- game-studio:direct -->\n")
+        self.assertIn("finding 3 recorded", self.call(*finding, "S3"))
+        agents.write_text("<!-- game-studio:hybrid -->\n")
+        config.write_text("## Worker hard limits\n- `hybrid_review` `all`\n")
+        self.assertIn("finding 4 recorded", self.call(*finding, "S2"))
+
     def test_agent_workflow(self):
         self.assertIn("show --help", self.call("ledger", "show", "bad", ok=False))
         self.assertIn("check(s) 1", self.call("ledger", "show", "1"))

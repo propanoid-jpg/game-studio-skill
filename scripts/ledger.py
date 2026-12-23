@@ -926,6 +926,7 @@ def main(argv=None):
     sub.add_parser("status", help="progress, capacity and suggested work")
     s = sub.add_parser("show", help="inspect task, checks, evidence, blockers and next action")
     s.add_argument("id", type=int)
+    s.add_argument("more", nargs="*", type=int, help="additional IDs to inspect together")
     s = sub.add_parser("hold", help="launches are on hold (a pause, or the user said to start nothing): the free-slot "
                                     "check stays silent until hold --off")
     s.add_argument("--off", action="store_true", help="lift the hold")
@@ -955,6 +956,7 @@ def main(argv=None):
                    "to see that proves the task is done; repeat for more. Needed before the task can launch")
 
     s = sub.add_parser("finding", help="record a gap or defect; it keeps its row open until closed")
+    s.add_argument("--director", action="store_true", help="director confirms independent S0/S1 work in major-only Hybrid review")
     s.add_argument("title")
     s.add_argument("--row", help="scope row it belongs to; leave out only if you cannot tell")
     s.add_argument("--sev", default="S2", choices=["S0", "S1", "S2", "S3"])
@@ -1064,6 +1066,19 @@ def main(argv=None):
         raise
     d = studio_dir()
     con = connect(d, create_ignore=a.cmd != "snapshot")
+    if a.cmd in ("status", "next", "show"):
+        import codex_adapter
+        project = d.resolve().parent.parent
+        if codex_adapter.major_review(project):
+            print("Hybrid major review: reviewers report only. Director records checks and handles S0/S1 "
+                  "on the original task. S2/S3 stay in the handoff. See project.md Worker hard limits.", file=sys.stderr)
+        if (project / "AGENTS.md").is_file() and codex_adapter.project_mode(codex_adapter.read(project / "AGENTS.md")) == "hybrid":
+            mode = codex_adapter.verification_mode(project)
+            print("Verification " + mode + ": " + {
+                "strict": "check each real fix.",
+                "milestone": "group edits and corrections, then verify the outcome. Skip per-edit runs.",
+                "acceptance": "defer optional checks to handoff."
+            }[mode] + " Preserve required gates and reuse unaffected passes.", file=sys.stderr)
 
     if a.cmd == "init":
         print(f"ledger: ready at {d / 'ledger.db'}")
@@ -1072,7 +1087,8 @@ def main(argv=None):
         capacity(con, d, launchable(con, None))
     elif a.cmd == "show":
         try:
-            detail(con, a.id)
+            for tid in dict.fromkeys([a.id, *a.more]):
+                detail(con, tid)
         except SystemExit:
             emit(d, "show", ok=False)
             raise
@@ -1230,6 +1246,14 @@ def main(argv=None):
         print(f"{len(moved)} task(s) now wait for {a.new} instead of {a.old}: "
               + (", ".join(map(str, moved)) or "no open task waited for it"))
     elif a.cmd == "finding":
+        import codex_adapter
+        if codex_adapter.major_review(d.resolve().parent.parent):
+            if a.sev in ("S2", "S3"):
+                sys.exit(f"ledger: Hybrid major review: {a.sev} belongs in the review report only. "
+                         "No task created. Do not retry or raise severity.")
+            if not a.director:
+                sys.exit("ledger: Hybrid major review: report S0/S1 evidence to the director immediately. "
+                         "Fix on the original task. Only the director may confirm independent work with --director.")
         print(add_task(con, a.title, a.row, kind="finding", sev=a.sev, evidence=a.evidence, pri=a.pri, after=a.after,
                        parent=a.parent, checks=a.check))
     elif a.cmd == "whoami":

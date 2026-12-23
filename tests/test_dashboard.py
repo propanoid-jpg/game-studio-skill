@@ -22,6 +22,38 @@ os.environ["GAME_STUDIO_ESTIMATES"] = "off"  # no estimate lines and no backgrou
 
 
 class DashboardTests(unittest.TestCase):
+    def test_delivery_keeps_first_launch_and_counts_originals_once(self):
+        events = [
+            dict(kind="opened", id=1, item="task", ts=1),
+            dict(kind="status", id=1, was="queued", to="running", ts=2),
+            dict(kind="check", id=1, action="fail", ts=3),
+            dict(kind="status", id=1, was="running", to="queued", ts=50000),
+            dict(kind="status", id=1, was="queued", to="running", ts=50001),
+            dict(kind="opened", id=2, item="finding", parent=1, ts=50002),
+            dict(kind="status", id=2, was="queued", to="done", ts=50003),
+            dict(kind="status", id=1, was="running", to="done", ts=50004),
+            dict(kind="status", id=1, was="done", to="done", ts=50005),
+            dict(kind="opened", id=3, item="task", parent=1, ts=50006),
+            dict(kind="status", id=3, was="queued", to="done", ts=50007)]
+        result = dashboard.delivery(events, 50010)
+        self.assertEqual((result["finished"], result["cycle"], result["failed"]), (1, 50002, 1))
+        self.assertEqual((result["resolved"], result["requeues"], result["net"]), (1, 1, -1))
+        events.append(dict(kind="status", id=1, was="done", to="queued", ts=50008))
+        self.assertEqual(dashboard.delivery(events, 50010)["finished"], 0)
+
+    def test_pending_tool_clears_on_result(self):
+        path = self.project / "calls.jsonl"
+        def append(part):
+            with path.open("a") as f:
+                f.write(json.dumps({"timestamp": "2026-12-22T12:00:00Z", "message": {"content": [part]}}) + "\n")
+        append(dict(type="tool_use", id="one", name="Read"))
+        t = dashboard.Transcript().read(path)
+        self.assertIn("one", t.pending)
+        append(dict(type="tool_result", tool_use_id="one"))
+        self.assertFalse(t.read(path).pending)
+        t.intervals = [(1, 7), (3, 5), (6, 10), (12, 13)]
+        self.assertEqual(t.tool_seconds(), 10)
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(tmp.cleanup)
