@@ -272,10 +272,28 @@ def claude_hooks(settings):
     command = 'python "' + (ROOT / "scripts/hybrid_hook.py").as_posix() + '"'
     for event, matcher in (("PreToolUse", "^(Bash|PowerShell|Agent|Task)$"), ("PostToolUse", "^(Agent|Task)$"),
                            ("SubagentStop", "")):
-        groups = [g for g in hooks.get(event, [])
-                  if not any("hybrid_hook.py" in str(h.get("command", "")) for h in g.get("hooks", []))]
+        groups = []
+        for group in hooks.get(event, []):
+            # A project can put its own hooks beside ours under the same matcher.
+            keep = [h for h in group.get("hooks", []) if not re.fullmatch(
+                r'python "[^"]*/scripts/hybrid_hook\.py"', str(h.get("command", "")).replace("\\", "/"))]
+            if keep:
+                groups.append({**group, "hooks": keep})
         hooks[event] = groups + [{"matcher": matcher, "hooks": [{"type": "command", "command": command, "timeout": 20}]}]
     return json.dumps(settings, indent=2, ensure_ascii=False) + "\n"
+
+
+def write_profile(path, content):
+    """Refresh only changed profiles. Preserve existing hook formatting and project instruction line endings."""
+    original = path.read_bytes() if path.exists() else b""
+    if path.suffix == ".json" and original and json.loads(original) == json.loads(content):
+        return
+    if path.name == "AGENTS.md" and b"\r\n" in original:
+        content = content.replace("\n", "\r\n")
+    encoded = content.encode("utf-8")
+    if encoded != original:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(encoded)
 
 
 def install_claude_roles(project):
@@ -292,8 +310,7 @@ def install_claude_roles(project):
         header = re.sub(r"(?m)^description: (.*)$", lambda m: "description: " + json.dumps(m[1]), header)
         changes[path] = "---" + header + "---\n\n" + MARK + "\n\n" + instructions(name, "Claude")
     for path, content in changes.items():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8", newline="\n")
+        write_profile(path, content)
     return {"project": str(project), "mode": "hybrid", "workers": len(changes) - 1, "files": len(changes),
             "next": "Start a fresh Claude Code session to discover game-studio-<role> workers and load the hooks."}
 
@@ -384,10 +401,7 @@ def install(project, runtime="codex", mode=None):
                 {"type": "command", "command": command, "timeout": 20}]})
         changes[hooks] = json.dumps(merged, indent=2) + "\n"
     for path, content in changes.items():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        # Generated files are LF (CRLF frontmatter may not parse); the user's AGENTS.md keeps its own line ends.
-        crlf = path == agents and path.exists() and b"\r\n" in path.read_bytes()
-        path.write_text(content, encoding="utf-8", newline="\r\n" if crlf else "\n")
+        write_profile(path, content)
     for path in stale:
         path.unlink()
         if not any(path.parent.iterdir()):
@@ -1053,6 +1067,51 @@ def blender_lease_names(resource):
     return resource, ()
 
 
+def wait_for_slot(args):
+    """One bounded foreground wait. No new claim or process, and no stale lock removal."""
+    project = Path(args.project).resolve()
+    if not project.is_dir() or not 1 <= args.timeout <= 3600:
+        raise ValueError("Use an existing project and a timeout of 1 to 3600 seconds")
+    ledger, _ = studio()
+    d = project / ".claude/game-studio"
+    if args.engine:
+        limits = engine_caps(project_text(project))
+        name, cap = limits["engine_process"], limits["max_engine_runs"]
+        if not name or not cap:
+            raise ValueError("Configure engine_process and max_engine_runs before waiting")
+        resource = "engine:" + name
+        def available():
+            return engine_runs(name) < cap
+    else:
+        if not args.resource.strip():
+            raise ValueError("Supply a resource name")
+        resource, aliases = blender_lease_names(args.resource)
+        paths = [lease_path(project / ".codex/game-studio/locks", x) for x in (resource, *aliases)]
+        def available():
+            return not any(p.exists() for p in paths)
+
+    start = time.monotonic()
+    result = "interrupted"
+    try:
+        while True:
+            if ledger.on_hold(d):
+                result = "hold"
+                break
+            if available():
+                result = "available"
+                break
+            left = args.timeout - (time.monotonic() - start)
+            if left <= 0:
+                result = "timeout"
+                break
+            time.sleep(min(2, left))
+    finally:
+        seconds = round(time.monotonic() - start, 3)
+        ledger.emit(d, "resource_wait", by=ledger.me(), resource=resource, task=args.task,
+                    seconds=seconds, outcome=result)
+    return dict(ok=result == "available", outcome=result, seconds=seconds, resource=resource, claimed=False)
+
+
 def update_lease(args, project):
     base = project / ".codex/game-studio/locks"
     resource = args.resource
@@ -1129,6 +1188,13 @@ def main():
     p.add_argument("--resource", help="exclusive path, source group or engine slot for claim/release")
     p.add_argument("--owner", help="stable worker ID for claim/release")
     p.add_argument("--task", type=int, help="ledger ID on claim, inferred for task_ID owners")
+    p = commands.add_parser("wait", help=ADAPTER["wait"][0])
+    p.add_argument("--project", required=True)
+    slot = p.add_mutually_exclusive_group(required=True)
+    slot.add_argument("--engine", action="store_true")
+    slot.add_argument("--resource", help="lease name including any slot")
+    p.add_argument("--task", type=int, help="ledger task waiting for the resource")
+    p.add_argument("--timeout", type=int, default=240, help="seconds, 1 to 3600")
     for name, command in commands.choices.items():
         command.description, example = ADAPTER[name]
         command.epilog = "Example: codex_adapter.py " + example
@@ -1139,7 +1205,8 @@ def main():
         parser.error("Pass the existing game root with --project before inspecting locks")
     result = {"install": lambda: install(args.project, args.runtime, args.mode), "brief": lambda: brief(args),
               "preflight": lambda: preflight(args), "lease": lambda: lease(args),
-              "hook": lambda: hook(args), "runs": lambda: agy_runs(args), "review": lambda: review(args)}[args.command]()
+              "wait": lambda: wait_for_slot(args), "hook": lambda: hook(args),
+              "runs": lambda: agy_runs(args), "review": lambda: review(args)}[args.command]()
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 1 if result.get("ok") is False else 0
 

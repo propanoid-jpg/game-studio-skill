@@ -47,7 +47,7 @@ class EstimateTests(unittest.TestCase):
         self.ledger("row", "add", "1", "Hub")
         self.ledger("add", "Build the hub", "--row", "1", "--check", "run_tests.sh hub passes with 0 failures")
         out = self.ledger("next")
-        self.assertRegex(out, r"~\d+ min \(up to \d+\)")
+        self.assertRegex(out, r"~\d+ min \(p85 \d+\)")
         self.assertIn(estimate.NOTICE + " (0 runs so far); the order above is the fixed one.", out)
 
     def test_it_learns_the_projects_own_runs_and_is_trusted_only_after_checking(self):

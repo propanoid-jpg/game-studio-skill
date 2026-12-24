@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Game Studio</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23245284'/%3E%3Cpath d='M7 23V14h4v9zm7 0V7h4v16zm7 0V11h4v12z' fill='white'/%3E%3C/svg%3E">
 <style>
 /* Colours are roles, set once per theme (palette: the dataviz reference instance). */
 :root {
@@ -152,7 +153,7 @@ body.open #drawer { display: block; }
 #viewer { max-width: 96vw; max-height: 96vh; padding: 12px; overflow: auto; background: var(--surface); color: inherit; border: 1px solid var(--border); border-radius: 8px; }
 #viewer::backdrop { background: rgba(0, 0, 0, .75); } #viewer img { display: block; margin-top: 8px; max-width: none; }
 @media (max-width: 900px) { body.open main, body.open header, body.open #alert { margin-right: 0; } #drawer { width: 100%; } }
-header nav { display:flex; gap:3px; }
+header nav { display:flex; gap:3px; flex-wrap:wrap; }
 header nav button { font-weight:550; border:0; padding:5px 9px; }
 header nav button:hover, header nav button:focus-visible { background:var(--wash); }
 [data-panel] { scroll-margin-top:105px; }
@@ -168,6 +169,11 @@ header nav button:hover, header nav button:focus-visible { background:var(--wash
 [data-panel=weekly] .link { padding:2px; }
 [data-panel=weekly] tbody tr:last-child th { border:none; }
 [data-panel=weekly] .sec { margin:14px 0 7px; }
+[data-panel=overnight] .sec { margin:12px 0 6px; }
+[data-panel=overnight] th[scope=row] { color:var(--ink); font-size:13px; }
+[data-panel=overnight] td { font-variant-numeric:tabular-nums; }
+[data-panel=overnight] tbody tr:last-child th { border:none; }
+@media(min-width:800px) { [data-panel=overnight] .metrics { grid-template-columns:repeat(4,minmax(0,1fr)); } }
 .stages { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin:10px 0; }
 .stages button { display:grid; grid-template-columns:auto 1fr; align-items:center; gap:0 10px;
   text-align:left; padding:9px 12px; border-left:3px solid var(--tone); min-width:0; white-space:normal; }
@@ -286,7 +292,7 @@ function span(sec) {
   if (sec < 172800) return Math.floor(sec / 3600) + " h " + pad(Math.round(sec % 3600 / 60)) + " min";
   return Math.round(sec / 86400) + " days";
 }
-const compact = n => n == null ? "–" : n < 10000 ? n.toLocaleString("en-US") : n < 1e6 ? (n / 1e3).toFixed(1) + "K" : (n / 1e6).toFixed(1) + "M";
+const compact = n => n == null ? "–" : n < 10000 ? n.toLocaleString("en-US") : n < 1e6 ? (n / 1e3).toFixed(1) + "K" : n < 1e9 ? (n / 1e6).toFixed(1) + "M" : (n / 1e9).toFixed(2) + "B";
 // Ledger times are local wall-clock minutes ("2026-12-06 14:05"); shown as written, with the date when it is not today.
 const ledgerTime = t => !t ? "" : t.slice(0, 10) === today() ? t.slice(11) : t.slice(5);
 const ledgerTs = t => t ? new Date(t.replace(" ", "T")).getTime() / 1000 : null;
@@ -350,7 +356,7 @@ function jump(key) {
   if (!el.hasAttribute("tabindex")) el.tabIndex = -1;
   el.focus({preventScroll:true});
 }
-const sections = { tiles:"Overview", delivery:"Delivery", progress:"Progress", workers:"Workers", blockers:"Blockers", next:"Queue", weekly:"Weekly" };
+const sections = { tiles:"Overview", delivery:"Delivery", progress:"Progress", workers:"Workers", blockers:"Blockers", next:"Queue", overnight:"Overnight", weekly:"Weekly" };
 const nav = document.querySelector("header nav");
 for (const [key, label] of Object.entries(sections)) nav.append(h("button", {onclick:()=>jump(key), "data-go":key}, label));
 
@@ -761,6 +767,51 @@ function learning(S) {
         "An estimate is put to use once " + L.need + " of its answers have been checked, it is clearly closer than always answering the typical value (15% for time, calls and tokens), and its cautious figure holds about 85 times in 100. It is taken out of use again if that stops being true. ",
         "One launch in " + L.one_in + " keeps the fixed order (" + L.explored + " so far), so the studio keeps measuring what the old rule would have done.")));
 }
+function overnight(N) {
+  if (!N) return fold("w12", "Claude overnight", "No completed report loaded",
+    empty("Automatic reports use the local Claude project folder. Run dashboard.py overnight for a detailed replay."));
+  const d = N.delivery, u = N.usage, t = u.total;
+  const metric = (label, value, note) => h("div", {}, h("div", {cls:"label"}, label),
+    h("div", {cls:"value"}, value ?? "—"), h("div", {cls:"note"}, note));
+  const table = (names, rows) => h("div", {style:{overflowX:"auto"}, tabindex:"0"},
+    h("table", {}, h("thead", {}, h("tr", {}, names.map(x => h("th", {scope:"col"}, x)))),
+      h("tbody", {}, rows.map(row => h("tr", {cls:"goal"}, row.map((x,i) =>
+        i ? h("td", {}, x ?? "—") : h("th", {scope:"row"}, x)))))));
+  return card("w12", "Claude overnight · " + N.day, "00:00–08:00 local · " + N.launches +
+    " worker launches · Tokens exclude cache reads. A dash means unavailable.",
+    N.coverage_ok ? null : h("p", {cls:"warning"}, "Partial usage data. " + u.missing_workers +
+      " worker transcripts missing and " + u.skipped + " files or records skipped. Efficiency rates withheld."),
+    h("div", {cls:"metrics"},
+      metric("Accepted items", d.accepted, d.primary + " tasks · " + d.findings + " findings"),
+      metric("Started and accepted", d.started_and_accepted, d.started_primary + " tasks · " + d.backlog_closures + " other closures"),
+      metric("Within four hours", d.percent_4h == null ? null : d.percent_4h + "%", d.completed_4h + " of " + d.eligible_4h + " eligible starts"),
+      metric("Tokens", t.tokens == null ? null : compact(t.tokens), compact(t.cached || 0) + " cache reads"),
+      metric("Accepted per million", d.accepted_per_million, (d.started_primary_per_million ?? "—") + " for tasks started here"),
+      metric("First review pass", d.first_review_pass_percent == null ? null : d.first_review_pass_percent + "%", d.reviews_recorded + " tasks with attributed reviews"),
+      metric("Resource waits", d.wait_seconds == null ? null : span(d.wait_seconds), "Recorded blocking waits only"),
+      metric("Post-acceptance failures", d.post_acceptance_failures.length, d.major_after_acceptance + " new linked S0/S1 findings")),
+    h("p", {cls:"sec"}, d.with_replacements + " accepted items with replaced checks · " +
+      d.check_failures + " failed checks · " + d.acceptance_refused + " refused completions · " +
+      (t.repeat_image_reads || 0) + " repeat image reads · " + (t.repeat_tests || 0) + " repeat test arguments · " +
+      (t.errors || 0) + " tool errors"),
+    table(["Role", "Sessions", "Tokens", "Compactions", "Forecast sample", "Median estimate", "Median actual", "Within p85"],
+      Object.entries(u.by_role).sort((a,b)=>b[1].tokens-a[1].tokens).map(([role, r]) => {
+        const f = N.forecasts[role];
+        return [role, r.sessions, compact(r.tokens), r.compactions || 0, f?.n,
+          f && f.median_p50 + " min", f && f.median_actual + " min", f && f.at_p85 + "%"];
+      })),
+    Object.keys(u.error_signatures).length ? h("p", {cls:"sec"}, "Tool errors to investigate · ",
+      Object.entries(u.error_signatures).map(([k,v])=>k.replaceAll("_"," ")+" "+v).join(" · ")) : null,
+    u.workers?.length ? h("details", {}, h("summary", {}, "Worker detail · " + u.compactions_per_worker +
+      " compactions per worker"), h("div", {style:{maxHeight:"270px",overflow:"auto"}},
+      table(["Task", "Worker", "Role", "Compactions", "Tokens"], u.workers.map(w =>
+        [w.task ? idEl(w.task) : "—", w.agent, w.role, w.compactions, compact(w.tokens)])))) : null,
+    d.post_acceptance_failures.length ? h("p", {}, "Recheck ", d.post_acceptance_failures.map(idEl)) : null,
+    N.trials.length ? table(["Mechanical trial", "Assigned", "Launches", "Model mismatches", "Measured", "Tokens", "Tasks", "Accepted", "Tasks with failures"],
+      N.trials.map(r => [r.role, r.assigned, r.launches, r.mismatches, r.measured, r.tokens == null ? null : compact(r.tokens),
+        r.tasks, r.accepted, r.failed_checks_on_tasks])) : null);
+}
+
 function delivery(S) {
   const d = S.delivery;
   const metric = (label, value, note) => h("div", K("delivery:" + label, value),
@@ -835,7 +886,7 @@ const workerDetail = (w, t) => [
   section("Goal", w.goal ? [h("div", {}, w.goal)] : [], "The brief names no goal."),
   w.reason ? section("Model", [h("div", {}, w.reason)], "") : null,
   section("Requested", [h("div", {}, skillChips(w))], ""),
-  section("Progress", [h("div", {}, "Started " + (w.started ? clock(w.started) + ", " : "–"), w.started ? since(w.started) : "", " ago · " + (w.tools == null ? "no" : w.tools) + " tool call" + (w.tools === 1 ? "" : "s") + (w.budget ? " of about " + w.budget : "") + (w.est && w.est.minutes ? " · estimated " + Math.round(w.est.minutes[0]) + " min, " + Math.round(w.est.minutes[1]) + " at most" + (w.est.tools ? ", " + Math.round(w.est.tools[0]) + " calls" : "") : "") + " · " + compact(w.tokens) + " tokens"), w.budget && w.tools != null ? meter(w.tools, w.budget) : null], ""),
+  section("Progress", [h("div", {}, "Started " + (w.started ? clock(w.started) + ", " : "–"), w.started ? since(w.started) : "", " ago · " + (w.tools == null ? "no" : w.tools) + " tool call" + (w.tools === 1 ? "" : "s") + (w.budget ? " of about " + w.budget : "") + (w.est && w.est.minutes ? " · median estimate " + Math.round(w.est.minutes[0]) + " min, " + Math.round(w.est.minutes[1]) + " min at p85" + (w.est.tools ? ", " + Math.round(w.est.tools[0]) + " calls" : "") : "") + " · " + compact(w.tokens) + " tokens"), w.budget && w.tools != null ? meter(w.tools, w.budget) : null], ""),
   w.evidence ? section("Evidence folder", [h("div", { cls: "mono" }, w.evidence)], "") : null,
   section("Latest tool calls", (w.calls || []).map(c => h("div", { cls: "item" }, callEl(c))), "No tool call yet.")].filter(Boolean);
 // Proof: the pictures and sounds a task's records point at, shown and played here. The caption carries the
@@ -981,6 +1032,7 @@ function render(S) {
     panel("closed", [L.closed, L.tally.closed], () => recent("Recently closed", L.tally.closed + " closed today · Done or deferred, newest first", L.closed, "updated", "Nothing has been closed yet.")),
     panel("flow", [S.history, L.tally.opened, L.tally.closed], () => flow(S)),
     panel("ageing", [L.open, S.metrics && S.metrics.usual, Math.floor(minute / 5)], () => ageing(S)));
+  els.push(panel("overnight", S.overnight || null, () => overnight(S.overnight)));
   if (S.weekly) els.push(panel("weekly", S.weekly, () => weeklyReport(S.weekly)));
   if (S.learning) els.push(panel("learning", S.learning, () => learning(S)));
   if (S.metrics) els.push(panel("metrics", S.metrics, () => metrics(S)), panel("activity", S.activity, () => activity(S)));
@@ -991,6 +1043,7 @@ function render(S) {
   for (const b of nav.children) b.hidden = !slots[b.dataset.go]?.el.isConnected;
   filter();
   attention(S, first);
+  if (first && location.hash === "#overnight") jump("overnight");
   if (shown) drawDrawer(false);
 }
 addEventListener("resize", () => last && render(last));
@@ -1029,7 +1082,11 @@ function filter() {
 box.addEventListener("input", filter);
 // A task is reachable by its number alone: #1126 and Enter in the box, or …/#1126 as the address (what the coordinator cites).
 box.addEventListener("keydown", e => { const m = e.key === "Enter" && /^#?(\d+)$/.exec(box.value.trim()); if (m) openDrawer("task", Number(m[1])); });
-const fromHash = () => { const m = /^#(\d+)$/.exec(location.hash); if (m) openDrawer("task", Number(m[1])); };
+const fromHash = () => {
+  const m = /^#(\d+)$/.exec(location.hash);
+  if (m) openDrawer("task", Number(m[1]));
+  if (location.hash === "#overnight") jump("overnight");
+};
 addEventListener("hashchange", fromHash); fromHash();
 addEventListener("keydown", e => {
   if (viewer.open) return;  // the picture closes first, by the dialog's own Esc

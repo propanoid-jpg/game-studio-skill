@@ -34,6 +34,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import codex_adapter  # noqa: E402
 import weekly  # noqa: E402
+import overnight  # noqa: E402
 import estimate  # noqa: E402
 import ledger  # noqa: E402
 
@@ -745,7 +746,8 @@ def state(d, cache=None, engine=None):
         "activity": [{**{k: e[k] for k in keep if k in e}, "note": str(e.get("note", ""))[:160],
                       "command": str(e.get("command", ""))[:120], "agent": str(e.get("agent", ""))}
                      for e in events[-60:]][::-1],
-        "weekly": cache["weekly"], "metrics": read_metrics(events, ws, now), "quiet": QUIET, "shown": SHOWN,
+        "weekly": cache["weekly"], "overnight": overnight.request(d),
+        "metrics": read_metrics(events, ws, now), "quiet": QUIET, "shown": SHOWN,
         "history": read_history(events, led and led["tally"], now), "learning": read_learning(d, cache), "effort": read_effort(d, cache, led["forecast"]) if led else None,
         "limits": {k.lower(): getattr(ledger, k) for k in ("ROUNDS", "RULINGS", "REWRITES", "STUCK", "CAP")},
     }
@@ -772,6 +774,7 @@ class Hub:
 
     def signature(self):
         paths = [self.d / "ledger.db", self.d / ledger.EVENTS, self.d / "ledger.sql", self.d / estimate.MODEL, self.d / estimate.RUNS, self.d / ledger.HOLD,
+                 self.d / overnight.CACHE,
                  *(self.d / f"{ledger.HOLD}.{who}" for who in sorted({w for _, w in ledger.HARNESSES})), self.d / "project.md", self.d.parent.parent / ".codex/game-studio/locks",
                  *(p for p in self.cache if isinstance(p, Path))]
         out = []
@@ -993,11 +996,14 @@ def main(argv=None):
     parser = Parser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="cmd", required=True)
     commands.add_parser("weekly", help="print seven-day performance and targets as JSON")
+    overnight.configure(commands.add_parser("overnight", help="Claude delivery and usage from midnight to 08:00 local"))
     commands.add_parser("state", help="print full dashboard JSON")
     commands.add_parser("serve", help="run local server in foreground").add_argument("directory", type=Path)
     commands.add_parser("start", help="start or reuse local dashboard").add_argument("--open", action="store_true")
     args = parser.parse_args(argv)
-    if args.cmd == "serve":
+    if args.cmd == "overnight":
+        overnight.display(args)
+    elif args.cmd == "serve":
         if not args.directory.is_dir():
             parser.error("Pass the existing .claude/game-studio directory to serve")
         serve(args.directory.resolve())

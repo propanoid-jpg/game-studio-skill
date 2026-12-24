@@ -258,7 +258,7 @@ def with_estimates(d, rows):
     out = []
     for r in rows:
         e = est[r[0]]
-        text = f"~{e['minutes'][0]:.0f} min (up to {e['minutes'][1]:.0f})"
+        text = f"~{e['minutes'][0]:.0f} min (p85 {e['minutes'][1]:.0f})"
         out.append((r[0], r[1], f"{r[2]} | {text}", *r[3:]))
     runs = model.get("runs", 0)
     return out, (None if trust["minutes"] else f"{estimate.NOTICE} ({runs} runs so far); the order above is the fixed one."), cost
@@ -324,10 +324,14 @@ def checks_left(con, tid):
     return len(rows), [str(n) for n, state in rows if state == "open"]
 
 
-def completion_problem(con, tid):
-    left = [str(r[0]) for r in con.execute(  # follow-ups and S0-S2 findings that do not simply wait for this one
+def blocking_children(con, tid):
+    return [r[0] for r in con.execute(  # follow-ups and S0-S2 findings that do not simply wait for this one
         f"SELECT id FROM tasks c WHERE parent=? AND sev<>'S3' AND {HOLDS} AND NOT EXISTS"
         " (SELECT 1 FROM deps d WHERE d.task=c.id AND d.needs=c.parent)", (tid,))]
+
+
+def completion_problem(con, tid):
+    left = [str(i) for i in blocking_children(con, tid)]
     if left:
         return (f"ledger: task {tid} is not done: item(s) {', '.join(left)} came out of it (follow-up tasks, "
                  f"S0-S2 findings) and are still open. Finish them first, or requeue {tid} --note "
@@ -339,7 +343,26 @@ def completion_problem(con, tid):
                  f"what must be shown (check add {tid} \"<command or result>\"), then pass it with evidence."))
 
 
-def review_warning(con, tid, brief="", role=""):
+def check_history(d, ids):
+    """Read the check events for a batch once, even when the event log spans months."""
+    by_id = {}
+    try:
+        with (d / EVENTS).open("rb") as log:
+            for raw in log:
+                if b'"check"' not in raw:
+                    continue
+                try:
+                    e = json.loads(raw)
+                    if isinstance(e, dict) and e.get("kind") == "check" and e.get("id") in ids:
+                        by_id.setdefault(e["id"], []).append(e)
+                except (ValueError, TypeError):
+                    continue
+    except FileNotFoundError:
+        pass
+    return by_id
+
+
+def review_warning(con, tid, brief="", role="", history=None):
     """A repeated failure of one open check warrants triage. Separate checks often share a review."""
     if not tid:
         return
@@ -348,27 +371,17 @@ def review_warning(con, tid, brief="", role=""):
         return
     db = Path(con.execute("PRAGMA database_list").fetchone()[2])
     failures = {}
-    try:
-        with (db.parent / EVENTS).open("rb") as log:
-            for raw in log:
-                if b'"check"' not in raw:
-                    continue
-                try:
-                    event = json.loads(raw)
-                except ValueError:
-                    continue
-                if not isinstance(event, dict) or event.get("kind") != "check" or event.get("id") != tid:
-                    continue
-                n = event.get("n")
-                if not isinstance(n, int) or n not in active:
-                    continue
-                if event.get("action") == "fail":
-                    key = (n, event.get("defect") or "")
-                    failures.setdefault(key, []).append(event.get("ts", 0))
-                else:
-                    failures = {key: times for key, times in failures.items() if key[0] != n}
-    except FileNotFoundError:
-        return
+    if history is None:
+        history = check_history(db.parent, {tid})
+    for event in history.get(tid, ()):
+        n = event.get("n")
+        if not isinstance(n, int) or n not in active:
+            continue
+        if event.get("action") == "fail":
+            key = (n, event.get("defect") or "")
+            failures.setdefault(key, []).append(event.get("ts", 0))
+        else:
+            failures = {key: times for key, times in failures.items() if key[0] != n}
     if not failures:
         return
     target = re.search(r"^DEFECT: *(\d+) +([\w.-]+) *$", brief, re.M)
@@ -556,7 +569,7 @@ def add_task(con, title, row, kind="task", sev="", evidence="", note="", status=
     add_deps(con, tid, needs)
     add_checks(con, tid, checks)
     if title != "imported as done":
-        emit(con, "opened", id=tid, item=kind, sev=sev, row=row, title=title, parent=parent, nice=bool(nice))
+        emit(con, "opened", id=tid, item=kind, sev=sev, row=row, title=title, parent=parent, nice=bool(nice), by=me())
     seen = "".join(f"\n  open on this row: {i} {t}" for i, t in same) + (
         f"\nIf one fix would close both this and one of those, it is the same defect: dup {tid} --of ID." if same else "")
     if nice:
@@ -668,9 +681,10 @@ def set_status(con, tid, status, note="", owner=None, evidence=None, execution=N
 def tally(con):
     """The numbers of the status line (and of the dashboard)."""
     total = con.execute("SELECT count(*) FROM rows").fetchone()[0]
+    # Group once instead of scanning all tasks twice for each scope row. Empty rows stay open.
     done = con.execute(
-        "SELECT count(*) FROM rows r WHERE EXISTS (SELECT 1 FROM tasks t WHERE t.row=r.key)"
-        f" AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.row=r.key AND {HOLDS})"
+        "SELECT count(*) FROM (SELECT t.row FROM tasks t JOIN rows r ON t.row=r.key "
+        f"GROUP BY t.row HAVING max({HOLDS})=0)"
     ).fetchone()[0]
     nice = con.execute(f"SELECT count(*) FROM tasks WHERE nice=1 AND status NOT IN {CLOSED}").fetchone()[0]
     n = dict(con.execute("SELECT status, count(*) FROM tasks GROUP BY status").fetchall())
@@ -780,6 +794,127 @@ def capacity(con, d, rows, *, batch=False):
         print("Suggested reviews before launch (last owner where known): " +
               ", ".join(f"#{i} {owners.get(i, '')}".strip() for i in ids))
         print(f"Run ledger.py show {ids[0]}. Fill available slots or report the runtime limit or resource conflict.")
+
+
+def focus_task(con, project, tid, history, affected):
+    from evidence import short, location
+    need_task(con, tid)
+    title, row, st, agent, owner, note, path, parent, waits = con.execute(
+        f"SELECT title,row,status,agent,owner,note,evidence,parent,{WAITS} FROM tasks t WHERE id=?", (tid,)).fetchone()
+    checks = []
+    for n, state, text, file, defect in con.execute(
+            "SELECT n,state,text,evidence,note FROM checks WHERE task=? AND state!='replaced' ORDER BY n", (tid,)):
+        where = location(project, file)
+        action = ("verify" if state == "open" else "recheck" if affected is None or n in affected or where not in ("file", "folder")
+                  else "inspect")
+        failure = next((e for e in reversed(history.get(tid, [])) if e.get("n") == n and e.get("action") == "fail"), {})
+        checks.append(dict(n=n, state=state, action=action, criterion=short(text, 300), evidence=file,
+                           location=where, failure=short(defect) if state == "open" else "",
+                           failed_proof=failure.get("proof", "") if state == "open" else ""))
+    if set(affected or []).difference(c["n"] for c in checks):
+        sys.exit(f"ledger: use live check numbers from show {tid} for --affected.")
+    blockers = blocking_children(con, tid)
+    warnings = []
+    if foreign(con, tid):
+        warnings.append(f"leave with {agent}")
+    if st not in ("running", "queued"):
+        warnings.append(st)
+    if waits:
+        warnings.append("unmet dependencies")
+    if not checks:
+        warnings.append("no checks")
+    if blockers:
+        warnings.append("blocking follow-ups")
+    if any(c["action"] != "inspect" for c in checks):
+        warnings.append("verification needed")
+    triage = review_warning(con, tid, history=history)
+    if triage:
+        warnings.append(triage)
+    return dict(id=tid, title=short(title, 160), row=row, status=st, agent=agent, owner=owner, parent=parent,
+                needs=[int(i) for i in waits.split(",")] if waits else [], blockers=blockers, checks=checks,
+                evidence=path, note=short(note, 240, tail=True), warnings=warnings,
+                acceptance="resolve first" if warnings else "review evidence")
+
+
+def mechanical_arm(tid):
+    """Stable task-level assignment. A retry must not switch arms just because a command was repeated."""
+    import random
+    return random.Random(f"mechanical-v1:{tid}").choice(("haiku", "sonnet"))
+
+
+def focus(con, d, a):
+    import codex_adapter
+    from evidence import short
+    project = d.resolve().parents[1]
+    ids = list(dict.fromkeys(a.ids))
+    if not 1 <= a.limit <= 8 or len(ids) > 8:
+        sys.exit("ledger: inspect one batch of 1 to 8 items at a time.")
+    if (a.changed or a.affected or a.mechanical) and len(ids) != 1:
+        sys.exit("ledger: specify one task ID for changed inputs or a mechanical trial.")
+    if a.row:
+        need_row(con, a.row)
+    limits = codex_adapter.caps(project)
+    locks = codex_adapter.inspect_leases(project, True)
+    cap = limits["max_workers"]
+    hold = on_hold(d)
+    running = running_count(con)
+    total = con.execute("SELECT count(*) FROM tasks WHERE status='running'").fetchone()[0]
+    free = codex_adapter.worker_slots(limits, running, total) if cap else None
+    # Explicit lookups do not need the queue's transitive ranking. Use the gate's
+    # direct blocker exception for optional work and apply the same ownership filter.
+    ready = dict(con.execute(
+        f"SELECT t.id,t.sev FROM tasks t WHERE t.status='queued' AND {WAITS} IS NULL "
+        "AND (?1='' OR t.agent IN ('',?1)) AND (?2 IS NULL OR t.row=?2) "
+        "AND (t.nice=0 OR EXISTS (SELECT 1 FROM deps d JOIN tasks o ON o.id=d.task "
+        f"WHERE d.needs=t.id AND o.status NOT IN {CLOSED}))", (me(), a.row)))
+    if not ids:
+        active = [i for i, in con.execute("SELECT id FROM tasks WHERE status='running' AND agent=? "
+                                          "AND (? IS NULL OR row=?) ORDER BY id", (me(), a.row, a.row))] if me() else []
+        ids = active[:a.limit]
+        if len(ids) < a.limit and ready:
+            ids += [r[0] for r in launchable(con, None) if r[0] in ready][:a.limit-len(ids)]
+    history = check_history(d, set(ids))
+    affected = None if a.changed and not a.affected else a.affected
+    tasks = [focus_task(con, project, tid, history, affected) for tid in ids]
+    if a.row and any(t["row"] != a.row for t in tasks):
+        sys.exit("ledger: task outside the requested row.")
+    data = dict(coordinator=me(), hold=hold, running=running, cap=cap or None, total=total,
+                global_cap=limits.get("studio_workers", cap) or None, free=0 if hold else free, ready=len(ready),
+                leases=[{k: l[k] for k in ("resource", "owner", "task", "review", "status", "error") if k in l}
+                        for l in locks["leases"]], tasks=tasks, changed=a.changed,
+                verification=codex_adapter.verification_mode(project), major_review=codex_adapter.major_review(project))
+    if a.mechanical:
+        if (me() != "claude" or tasks[0]["status"] != "queued" or not tasks[0]["checks"] or hold or free == 0
+                or ids[0] not in ready or ready[ids[0]] in ("S0", "S1")):
+            sys.exit("ledger: the trial requires an eligible queued task in Claude with launches enabled.")
+        data["trial"] = f"TRIAL: mechanical-v1 {a.mechanical} {mechanical_arm(ids[0])}"
+    emit(d, "capacity", by=me(), running=running, cap=cap, ready=len(ready), hold=hold, source="focus")
+    if a.json:
+        print(json.dumps(data))
+        return
+    print(f"@{me() or 'terminal'} | {'HOLD' if hold else 'open'} | running {running}/{cap or '?'} | "
+          f"global {total}/{data['global_cap'] or '?'} | free {data['free'] if cap or hold else '?'} | "
+          f"ready {len(ready)} | verify {data['verification']}" + (" | major review" if data["major_review"] else ""))
+    for l in data["leases"]:
+        print("lease", short(l.get("resource") or l.get("error")), short(l.get("owner")), l.get("task") or "",
+              "inspect lock" if l.get("review") else "")
+    if a.changed:
+        print("Changed inputs:", ", ".join(a.changed))
+    for t in tasks:
+        print(f"#{t['id']} {t['status']} {t['row'] or '-'} @{t['agent'] or '-'} {t['owner'] or '-'} | {t['title']}")
+        for key in ("parent", "needs", "blockers", "note", "evidence"):
+            if t[key]:
+                print(" ", key, t[key])
+        for c in t["checks"]:
+            proof = f" | {c['location']} {c['evidence']}" if c["evidence"] else ""
+            issue = " | " + c["failure"] if c["failure"] else ""
+            print(f"  {c['n']} {c['state']} {c['action']} | {c['criterion']}{proof}{issue}")
+            if c["failed_proof"]:
+                print("    failed evidence", c["failed_proof"])
+        print(" ", t["acceptance"], ", ".join(t["warnings"]))
+    if a.mechanical:
+        print(data["trial"])
+    print("Inspect prior proofs against current inputs. Recheck changes and gaps. Use show ID for full text.")
 
 
 def show(rows):
@@ -924,6 +1059,14 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("init", help="create the database")
     sub.add_parser("status", help="progress, capacity and suggested work")
+    s = sub.add_parser("focus", help="compact batch of task checks, dependencies, acceptance blockers, slots and leases")
+    s.add_argument("ids", nargs="*", type=int, help="up to eight task IDs, default own running tasks then ready work")
+    s.add_argument("--row", help="restrict to one scope row")
+    s.add_argument("--limit", type=int, default=4, help="number to suggest without explicit IDs")
+    s.add_argument("--changed", action="append", default=[], help="one changed input for a repeat review, repeatable")
+    s.add_argument("--affected", type=int, action="append", default=[], help="check needing fresh proof, repeatable")
+    s.add_argument("--mechanical", choices=("prep", "integration"), help="Claude only, fixed commands with no judgement")
+    s.add_argument("--json", action="store_true")
     s = sub.add_parser("show", help="inspect task, checks, evidence, blockers and next action")
     s.add_argument("id", type=int)
     s.add_argument("more", nargs="*", type=int, help="additional IDs to inspect together")
@@ -973,9 +1116,10 @@ def main(argv=None):
     s.add_argument("action", choices=["add", "list", "pass", "fail", "replace"])
     s.add_argument("id", type=int, help="task ID")
     s.add_argument("args", nargs="*", help="add: TEXT...; pass, fail: N; replace: N TEXT")
-    s.add_argument("--evidence", default="", help="pass: the log, capture or handoff that shows it")
+    s.add_argument("--evidence", default="", help="log, capture or handoff for a pass (required) or failure")
     s.add_argument("--note", default="", help="fail: what was seen")
     s.add_argument("--defect", help="fail: stable defect ID within this check")
+    s.add_argument("--reviewer", help="pass/fail: ID of the independent worker whose verdict is being recorded")
     s.add_argument("--why", default="", help="replace: why the old check was wrong")
 
     for name, hlp in (("start", "mark running"), ("done", "accept: mark done"),
@@ -1082,6 +1226,8 @@ def main(argv=None):
 
     if a.cmd == "init":
         print(f"ledger: ready at {d / 'ledger.db'}")
+    elif a.cmd == "focus":
+        focus(con, d, a)
     elif a.cmd == "status":
         print(status_line(con) + (" | LAUNCHES ON HOLD (hold --off lifts it)" if on_hold(d) else ""))
         capacity(con, d, launchable(con, None))
@@ -1196,6 +1342,14 @@ def main(argv=None):
         print(f"task {a.id} " + (f"waits for {waits}" if waits else "waits for nothing open"))
     elif a.cmd == "check":
         need_task(con, a.id)
+        if a.reviewer is not None:
+            from gate import start_event
+            launch = start_event(d, a.reviewer) if a.reviewer else {}
+            if (a.action not in ("pass", "fail") or launch.get("agent") != a.reviewer
+                    or launch.get("role") not in ("visual-review", "qa") or not (
+                        launch.get("task") == a.id or con.execute(
+                            "SELECT 1 FROM tasks WHERE id=? AND parent=?", (launch.get("task"), a.id)).fetchone())):
+                sys.exit("ledger: --reviewer needs a visual-review or qa launch for this task or its review child.")
         if a.defect is not None:
             if a.action != "fail" or not re.fullmatch(r"[a-z0-9][a-z0-9_.-]*", a.defect):
                 sys.exit("ledger: --defect requires check fail and a lowercase ID (e.g. mage-hood).")
@@ -1237,7 +1391,9 @@ def main(argv=None):
                 write(con, "UPDATE checks SET state='replaced', note=?, updated=? WHERE task=? AND n=?",
                       (a.why, now(), a.id, n))
                 add_checks(con, a.id, a.args[1:])
-            emit(con, "check", id=a.id, n=n, action=a.action, by=me(), note=a.note or a.why or "", defect=a.defect)
+            emit(con, "check", id=a.id, n=n, action=a.action, by=me(), note=a.note or a.why or "", defect=a.defect,
+                 **({"proof": a.evidence} if a.action == "fail" and a.evidence else {}),
+                 **({"reviewer": a.reviewer} if a.reviewer else {}))
         total, open_ = checks_left(con, a.id)
         if a.action != "list":
             print(f"task {a.id}: {total} check(s), " + (f"not passed: {', '.join(open_)}" if open_ else "all passed"))

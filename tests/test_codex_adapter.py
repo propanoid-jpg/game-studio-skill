@@ -253,6 +253,11 @@ class AdapterTests(unittest.TestCase):
         merged = json.loads(a.claude_hooks({"enabledPlugins": {"x@y": False}, "hooks": {"PreToolUse": [own], "Stop": [own]}}))
         self.assertEqual((merged["enabledPlugins"], merged["hooks"]["PreToolUse"][0], merged["hooks"]["Stop"]),
                          ({"x@y": False}, own, [own]))
+        shared = {"matcher": "Bash", "hooks": [*own["hooks"], *merged["hooks"]["PreToolUse"][1]["hooks"]]}
+        merged["hooks"]["PreToolUse"] = [shared]
+        refreshed = json.loads(a.claude_hooks(merged))
+        self.assertEqual(refreshed["hooks"]["PreToolUse"][0], own)
+        self.assertEqual(len(refreshed["hooks"]["PreToolUse"]), 2)
         folder = self.project / ".claude/agents"
         for role in a.roles():
             body = (folder / f"game-studio-{role}.md").read_text(encoding="utf-8")
@@ -592,7 +597,7 @@ class AdapterTests(unittest.TestCase):
     def test_release_versions_match(self):
         plugin = json.loads(a.read(a.ROOT / ".claude-plugin/plugin.json"))
         market = json.loads(a.read(a.ROOT / ".claude-plugin/marketplace.json"))
-        self.assertEqual(plugin["version"], "1.35.1")
+        self.assertEqual(plugin["version"], "1.36.0")
         self.assertEqual(market["plugins"][0]["version"], plugin["version"])
 
 

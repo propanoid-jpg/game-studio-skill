@@ -41,6 +41,22 @@ def worker(data):
 def shell(event, data, root):
     command = str((data.get("tool_input") or {}).get("command", ""))
     import codex_adapter
+    if re.fullmatch(r"(?is)\s*(?:echo (?:idle|wait|waiting|w)|(?:sleep|Start-Sleep(?: -Seconds)?) +\d+"
+                    r"(?:\s*(?:;|&&)\s*(?:tail|Get-Content|cat) [^;&|\n]+)?)\s*", command):
+        import gate
+        gate.say(event, "Use the job's completion notification or one blocking job wait. For a shared slot "
+                 "use codex_adapter.py wait --project . --resource NAME or --engine. Recheck before claiming.", False)
+    log = re.fullmatch(r"(?i)\s*(?:cat|Get-Content)\s+[\"']?([^;&|\n]+\.(?:log|jsonl))[\"']?\s*", command)
+    if log:
+        import evidence
+        try:
+            path = evidence.local(root.resolve(), log[1])
+            if path.is_file() and path.stat().st_size > 16384:
+                import gate
+                gate.say(event, "Keep the full output on disk. Use evidence.py summary PATH or a focused slice first. "
+                         "Verify the exit status and original evidence before accepting.", False)
+        except (OSError, ValueError, RuntimeError):
+            pass
     limits = codex_adapter.engine_caps(codex_adapter.project_text(root))
     names = [x for x in (limits["engine_process"], limits["engine_launchers"]) if x]
     if not names or not re.search("|".join(names), command, re.I):
@@ -84,8 +100,9 @@ def main():
                 gate.say(event, warning, True)
     elif event == "SubagentStop" and data.get("agent_id"):
         import gate
-        if gate.start_event(root / ".claude/game-studio", str(data["agent_id"])):
-            gate.worker_stopped(data, root, str(data.get("agent_type") or "general-purpose").removeprefix("game-studio-"))
+        start = gate.start_event(root / ".claude/game-studio", str(data["agent_id"]))
+        if start:
+            gate.worker_stopped(data, root, start["role"], start)
 
 
 if __name__ == "__main__":

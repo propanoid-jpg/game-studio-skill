@@ -45,6 +45,8 @@ CONTEXT
 - Docs and prior handoffs: <paths>
 - Start points: <files with function names or line anchors, so the worker needs no orientation pass>
 - Recorded before-data to reuse (never rerun old builds): <paths>
+- Existing job or session to join: <ID, command with required reason, output path, input that must settle before retry>
+- Repeat review: <changed assets and views, affected check numbers, prior passing proof paths, failed evidence and outstanding defects. Verify inputs and view required images independently>
 - Worked example and lessons to apply from the start: <handoff path; what failed before and what fixed it>
 - Decisions already made by the coordinator: <list, with dates>
 

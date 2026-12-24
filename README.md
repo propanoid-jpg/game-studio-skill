@@ -80,11 +80,27 @@ Omit the setting or use `all` for the existing workflow.
 Set `` - `verification_mode` `milestone` `` under **Worker hard limits** to group
 related edits before checking the result (default). Use `acceptance` to defer optional
 checks until handoff or `strict` to check every real fix. Required gates always apply.
-Inspect related tasks in one call with `ledger.py show 42 43 44`.
+Inspect related tasks in one call with `ledger.py focus 42 43 44`. It shows live checks,
+dependencies, blocking follow-ups, ownership, holds, available slots and leases. Without IDs
+it suggests active work first, then eligible tasks. Use `show ID` for full text.
+
+- For repeat reviews, use `ledger.py focus 42 --changed tower.glb --affected 2`. Repeat
+  either flag as needed. A change with no check mapping flags every check. The command
+  leaves checks untouched. Inspect prior proof against current inputs and preserve
+  independent review. Record a Claude verdict using `check pass 42 2 --evidence PATH
+  --reviewer AGENT_ID` or `check fail 42 2 --note DEFECT --evidence PATH --reviewer AGENT_ID`.
+- `evidence.py new task_42 --stream reviews --child capture` reserves a private directory
+  under the project's evidence root and prints a still unused output path. Omit
+  `--child capture` to return the directory itself. Keep full output on disk and use
+  `evidence.py summary PATH` to locate diagnostics. Verify the original evidence.
+- Use job completion notifications or join the existing job. For shared resources,
+  `codex_adapter.py wait --project . --resource blender:slot_a --task 42 --timeout 240`
+  checks all slot aliases. Use `--engine` instead of `--resource NAME` for engine
+  capacity. The command exits unsuccessfully on hold or timeout and never claims a slot.
 
 For Claude Code with the full plugin disabled, import `@AGENTS.md` in `CLAUDE.md` and run
 `python scripts/codex_adapter.py install --runtime claude --project PATH` after configuring Hybrid.
-This installs project-local `game-studio-<role>` workers only. It leaves settings and hooks alone.
+This installs project-local `game-studio-<role>` workers and merges the light Hybrid hooks into project settings.
 Start a fresh Claude session and check the project roles in `/agents`. Rerun after updates.
 Model selection and delegation depend on the host runtime and permissions.
 
@@ -397,6 +413,54 @@ background (both ignored by git with `ledger.db*`; deleting them only forgets wh
 - **Limits:** the same task can take very different time on two runs, so a single estimate is often
   off by a factor of two; the cautious figure is the one to plan with.
 
+Duration estimates show the median and 85th percentile of active minutes. A run may
+exceed both. Each launch records its model, workflow, verification and review policies.
+With 20 matching completed launches the upper estimate uses recent observed ratios of
+active time to the forecast median. It uses up to 60 matching role samples or the
+most recent 80 across roles in the same profile when a role has fewer than 20.
+The broader estimate retains the weight of ten samples to reduce bias from early returns.
+Older runs without a recorded profile stay outside that calibration. The normal
+trust test still controls scheduling. Refits count distinct workers across all history
+and train on the most recent 4,000.
+
+## Overnight performance
+
+From the game root, use the absolute path to the checkout's scripts. The dashboard's
+**Overnight** section covers the latest completed local midnight to 08:00 window.
+Claude worker activity or a dashboard refresh after the window triggers a background
+read of this project's Claude transcripts and ledger. It keeps aggregate data in
+the ignored `ledger.db.overnight` cache. Set `GAME_STUDIO_OVERNIGHT=off` to disable
+automatic reports. No scheduler or external service is required.
+
+```text
+python /path/to/scripts/dashboard.py overnight
+python /path/to/scripts/dashboard.py overnight 2026-12-24 --json
+python /path/to/scripts/dashboard.py overnight 2026-12-24 --ledger-only
+```
+
+The CLI recomputes the selected window. Use `--sessions PATH` to specify the matching
+Claude project transcript folder. A partial window is marked. Counts use explicit
+acceptances by task ID. Tasks and findings appear separately. A start means entering
+running during the window, including resumed work. Closures without a start and
+accepted items with replaced checks are shown separately. Only starts with four
+hours of observation enter the four-hour rate.
+
+Tokens sum input, cache creation and output once per message ID. Cache reads are
+reported separately. These are usage counts, not a bill. The report withholds rates
+when worker transcripts or coordinator usage are missing. Forecast comparisons use
+workers launched and finished in the window. Repeated image reads, repeated engine
+commands and common error signatures are leads for inspection. Review rates use the
+first attributed reviewer per task in the window, and measured resource times cover
+the blocking wait command. An unavailable measure is left blank. Failed checks on
+previously accepted items and linked S0/S1 findings signal potential regressions.
+
+For a fixed named command with no design, implementation or judgement, Claude can
+use `ledger.py focus 42 --mechanical prep` or `--mechanical integration`. Copy the
+TRIAL line and use the assigned model if both Haiku and Sonnet are permitted. The
+same task always gets the same arm. The report separates assigned arms, actual
+model mismatches, usage, acceptance and failures. Keep normal review gates and
+escalate substantive failures. Never run a task twice just for the comparison.
+
 ## Live dashboard
 
 `scripts/dashboard.py` serves one page on `127.0.0.1` that shows the studio as it runs and updates
@@ -420,6 +484,9 @@ recently opened and closed items, what the ledger would launch next, and flow me
   not observable, so it is shown as "end not observed"; ledger times are to the minute.
 
 ## Changelog
+
+- **1.36.0** adds compact batch review, fresh evidence paths, bounded log summaries,
+  shared-resource waits, duration calibration and Claude overnight reporting.
 
 - **1.35.1** requires batched animation captures for preview and acceptance. Reviewers
   reuse the requested frames. Launch checks reject explicit per-frame restart instructions.

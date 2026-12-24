@@ -97,6 +97,13 @@ class HybridHookTests(unittest.TestCase):
         self.caps("python", 100000)
         self.assertEqual(self.shell("tools/run_tests.sh menu"), {})
 
+    def test_economy_hints_leave_bounded_reads_and_job_waits_alone(self):
+        (self.project / "run.log").write_text("x" * 18000)
+        self.assertIn("summary", self.shell("cat run.log")["additionalContext"])
+        self.assertIn("notification", self.shell("sleep 10 && tail run.log")["additionalContext"])
+        for command in ("tail -n 4 run.log", "mm job wait 42", "cat run.log | grep error", "echo working"):
+            self.assertEqual(self.shell(command), {})
+
     def test_silent_while_the_full_plugin_is_enabled(self):
         self.ledger("hold")
         (self.project / ".claude/settings.json").write_text('{"enabledPlugins": {"game-studio@game-studio": true}}', encoding="utf-8")

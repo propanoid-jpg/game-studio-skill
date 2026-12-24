@@ -20,6 +20,7 @@ DECISIONS
 - <decision> - reason: <why>; alternatives rejected: <each one you weighed, or none>.
 
 RESULTS
+- Verification summary per affected check: <number, changed inputs, verified or unverified, exit status, exact proof path, reused or newly captured. Summarise any gap and next owner>
 - Tests: <command> -> <N pass / M fail / K timeout>; results file: <path>. Logs grep clean: yes/no.
 - Corpus: <area>: <seeds> seeds, <invalid> invalid, <fallback> fallbacks, max <t> s, showcase hash stable: yes/no.
 - Visual: <criteria set> before <x/y> -> final <x/y> at <resolutions>; nothing loosened; iterations <paths>.

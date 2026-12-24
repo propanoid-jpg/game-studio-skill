@@ -56,6 +56,10 @@ Paths, tools and numbers come from `project.md`.
   slot, another worker's run) wait in one blocking command of at most 590 s that returns on a
   done-condition (`timeout 590 bash -c 'until <done>; do sleep 10; done'`, with the shell
   tool's own `timeout` set to 600000), repeated until done. Read the log once at the end.
+- Prefer the project's job wait by ID. For shared capacity use `codex_adapter.py wait --project .
+  --engine` or `--resource NAME` when allowed. Recheck and claim normally on return.
+  Keep verbose output on disk, use `evidence.py summary PATH` to locate diagnostics and inspect
+  required evidence and error markers in the original. No pass follows from a summary alone.
 - Scripts go in files: write any script longer than one line with the Write tool into your
   evidence folder and run it from there. No inline heredoc or `-c` scripts: quotes inside them
   break in the shell and the call is wasted.

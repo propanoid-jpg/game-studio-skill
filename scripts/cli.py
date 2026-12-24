@@ -6,6 +6,7 @@ import subprocess
 import sys
 
 LEDGER = {
+    "focus": "focus 42 43  |  focus --row MAP --limit 4  |  focus 42 --changed tower.glb --affected 2",
     "init": "init", "status": "status", "show": "show 42", "whoami": "whoami",
     "hold": "hold --mine  |  hold  (every coordinator; resume only when authorised with hold --off)",
     "dump": "dump", "audit": "audit evidence", "snapshot": 'snapshot -m "Reviewed milestone"',
@@ -30,6 +31,7 @@ ADAPTER = {
     "review": ("Run the configured external reviewer", "review --project . --role qa --task-file brief.md --out verdict.md"),
     "runs": ("Import finished Antigravity workers", "runs --project . --brain BRAIN_DIR --root CONVERSATION_ID"),
     "lease": ("Inspect locks before claiming resources", "lease list --project .  |  lease audit --project .  |  lease claim --project . --resource slot --owner task_42 --task 42  |  lease release --project . --resource slot --owner task_42"),
+    "wait": ("Wait once for a lease or engine slot without claiming it", "wait --project . --resource blender:slot_a --task 42 --timeout 240  |  wait --project . --engine"),
 }
 
 

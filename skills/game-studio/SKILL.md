@@ -17,7 +17,9 @@ next to this file when the skill is copied into a project (start from `project.e
 project's instruction file and the user's latest explicit corrections win over this skill on any
 conflict.
 
-**Coordinator commands.** Run `ledger.py show ID` before launch and before acceptance. On error,
+**Coordinator commands.** Run `ledger.py focus ID ...` before launch and before acceptance for checks,
+ownership, holds, leases, capacity and evidence together. Use `show ID` for full history, shortened text
+or when required by the project. Group related lookups. On error,
 inspect the state before retrying. Use `COMMAND --help` and [the tool guide](references/tools.md).
 Use the capacity advice from `next` alongside live worker limits and leases.
 

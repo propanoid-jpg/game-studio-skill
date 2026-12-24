@@ -98,10 +98,16 @@ def worker_started(data, role, prompt, root):
     import estimate  # here, not at the top: most hook calls never launch a worker
     model = str(resp.get("resolvedModel") or tool_input.get("model") or "")
     estimate.head_start(d, session)
+    mode = "studio" if str(tool_input.get("subagent_type", "")).startswith("game-studio:") else "hybrid"
+    tid = int(task.group(1)) if task else estimate.brief_features(prompt)["task"]
+    trial = {}
+    if tid and role in ("prep", "integration"):
+        arm = ledger.mechanical_arm(tid)
+        if brief_line(prompt, "TRIAL") == f"mechanical-v1 {role} {arm}":
+            trial = {"trial": "mechanical-v1", "assigned": arm}
     ledger.emit(
-        d, "worker_start", agent=agent, est=estimate.at_launch(d, role, model, prompt), session=str(data.get("session_id") or ""), role=role,
-        model=model,
-        task=int(task.group(1)) if task else None,
+        d, "worker_start", agent=agent, est=estimate.at_launch(d, role, model, prompt, mode), session=str(data.get("session_id") or ""), role=role,
+        model=model, task=tid, **trial,
         goal=(goal.group(1).strip() if goal else str(tool_input.get("description", "")))[:300],
         skills=brief_line(prompt, "SKILLS"), budget=int(budget.group(0)) if budget else None,
         evidence=ev.group(1) if ev else "", reason=brief_line(prompt, "CHUNK MODEL"),
@@ -110,40 +116,54 @@ def worker_started(data, role, prompt, root):
     if resp.get("status") == "completed":
         ledger.emit(d, "worker_stop", agent=agent, role=role, waiting=False, ms=resp.get("totalDurationMs"))
         worker_finished(d, agent, role)
+    import overnight
+    overnight.request(d)
 
 
 def own_run_open(transcript):
     """Whether the worker started a background run that has not exited and that it has not handed back past."""
+    open_jobs = set()
     try:
-        text = Path(transcript).read_text(encoding="utf-8", errors="replace")
+        with Path(transcript).open("rb") as stream:
+            for line in stream:
+                if b'"SubagentHandback"' in line:
+                    open_jobs.clear()
+                if b"running in background with ID:" in line:
+                    open_jobs.update(re.findall(rb"running in background with ID: (\w+)", line))
+                if open_jobs and b"<task-id>" in line:
+                    open_jobs.difference_update(re.findall(rb"<task-id>(\w+)</task-id>", line))
     except OSError:
         return True  # no transcript to read: the session's list is all there is
-    exited, handed = set(re.findall(r"<task-id>(\w+)</task-id>", text)), text.rfind('"SubagentHandback"')
-    return any(m.group(1) not in exited and m.start() > handed
-               for m in re.finditer(r"running in background with ID: (\w+)", text))
+    return bool(open_jobs)
 
 
 def start_event(d, agent):
     """The worker_start event of this agent, {} when its launch was not logged."""
     start = {}
     try:
-        with open(d / ledger.EVENTS, encoding="utf-8") as f:
+        key = agent.encode("utf-8")
+        with open(d / ledger.EVENTS, "rb") as f:
             for line in f:
-                if '"worker_start"' in line and agent in line:
-                    start = json.loads(line)
-    except (OSError, ValueError):
+                if b'"worker_start"' in line and key in line:
+                    try:
+                        event = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(event, dict) and event.get("kind") == "worker_start" and event.get("agent") == agent:
+                        start = event
+    except OSError:
         pass
     return start
 
 
-def worker_finished(d, agent, role, transcript=""):
+def worker_finished(d, agent, role, transcript="", start=None):
     """The run's real outcome goes beside the estimate made at its launch: that pair is what the studio learns from."""
     import estimate
-    start = start_event(d, agent)
+    start = start or start_event(d, agent)
     estimate.at_stop(d, agent, role, start.get("model", ""), transcript or start.get("transcript", ""), start.get("est"))
 
 
-def worker_stopped(data, root, role):
+def worker_stopped(data, root, role, start=None):
     """A worker that stops with a background run of its own still going is idle, not finished: it wakes on
     the exit. The list holds the whole session's background work, the other workers' runs included, so
     it only says that something runs; whether a run is this worker's own is read from its transcript."""
@@ -153,7 +173,9 @@ def worker_stopped(data, root, role):
     waiting = waiting and own_run_open(transcript)
     ledger.emit(d, "worker_stop", agent=agent, role=role, waiting=waiting, transcript=transcript)
     if not waiting and agent:
-        worker_finished(d, agent, role, transcript)
+        worker_finished(d, agent, role, transcript, start)
+        import overnight
+        overnight.request(d)
 
 
 def engine_started(data, root, command):

@@ -26,12 +26,17 @@ Hybrid marker is active, including explicit Studio sessions in that project.
 
 ## Verification and scheduling
 
-Use `ledger.py show ID ID ...` for a single read of related tasks. Give a worker one
+Use `ledger.py focus ID ID ...` for one compact read of up to eight tasks, ownership,
+checks, acceptance blockers, slots, holds and leases. Use `show ID` for unabridged
+criteria, ambiguous state or explicit project requirements. Give a worker one
 outcome and keep it through correction and verification where possible. Prioritize
 finishing started outcomes and clearing their real dependencies before opening more
 work. Check leases, actual engine demand and pending jobs before filling slots.
 When a shared resource is saturated, choose independent work. Wait for completion
-notifications instead of polling logs or launching a duplicate job.
+notifications instead of polling logs or launching a duplicate job. Join an existing
+project job by ID. When there is no notification or independent work, use one
+`codex_adapter.py wait --project . --resource NAME --task ID` or `--engine`.
+An available slot still needs the normal checks and claim. A timeout grants nothing.
 
 Specify the minimum final evidence in VERIFY. Follow `verification_mode` under
 Worker hard limits. Default `milestone` groups related edits and fixes. Check earlier
@@ -44,6 +49,30 @@ the assembled scene at the required views. Run regression QA at the project boun
 
 - **Animation batches.** Animation capture is always batched, including acceptance. Submit all required times and views together. Load once per compatible scene, subject and clip, then sample in-process. Never launch per frame, even in parallel. Reuse the resulting sequence for independent review. If batching is unavailable, fix or report the capture limitation before a sweep.
 
+## Evidence and repeat reviews
+
+Use the project's job and evidence tools first. Point workers to saved outputs and
+the exact affected checks. Include the immediate question a command answers when
+the project requires a reason. If verification reports repeated edits, inspect the
+changed input and let the relevant owner finish before retrying. Confirm reuse
+against the current project. Preview the batch or retry plan when supported,
+rerun only affected cases and review retained and replacement frames together.
+For fresh outputs, `evidence.py new task_42 --stream reviews`
+reserves a unique directory. Add `--child capture` for tools requiring an absent path.
+Keep verbose output on disk. Read `evidence.py summary PATH` for a diagnostic sample,
+then inspect necessary slices, exit status and all mandatory error markers. Summaries
+cannot establish a pass. Return numbers, paths and a short verdict instead of raw logs.
+
+For a repeat review run `ledger.py focus 42 --changed tower.glb --affected 2`.
+Repeat flags as needed. Brief the independent reviewer with the change, exact prior
+proofs, remaining defects and affected views. Check the asset, pose, camera, light,
+resolution, build and locked criteria against the evidence. Unknown dependencies,
+missing proof or changed inputs require fresh verification. Reuse unchanged captures,
+never a builder's judgement. Inspect every required image at the required quality.
+Keep failed proof for diagnosis. For a Claude review, add `--reviewer AGENT_ID`
+to each applicable director `check pass` or `check fail` and cite `--evidence PATH`.
+Only attribute verdicts actually received. Missing or inconclusive verdicts stay open.
+
 ## Plan a batch
 
 1. The current session owns design, architecture, integration and acceptance. Read the goal,
@@ -51,7 +80,7 @@ the assembled scene at the required views. Run regression QA at the project boun
    ownership, launch holds and leases. Resume only your own confirmed unfinished work.
 2. Use the ledger command from AGENTS.md with `next --batch` (add `--row KEY` for scoped work).
    Respect the goal boundary. The ledger ranks critical findings and blockers first and
-   groups ready work by row. Inspect `show ID`, affected files, dependencies and checks.
+   groups ready work by row. Inspect `focus ID ...`, affected files, dependencies and checks.
    Compare other rows with `next` when necessary. Skip occupied, blocked and deferred work.
    Include optional cleanup only when it unblocks required work or the user requested it.
 3. Pick one testable outcome and usually 3-8 related tasks. Take fewer for risky or
@@ -72,10 +101,16 @@ the assembled scene at the required views. Run regression QA at the project boun
   prep for capture setup, integration for combined checks and visual-review for independent art review.
   In Claude Code give art building, generation, visual review, game code, UI and debugging to `opus`, preparation
   and combined checks to `sonnet`, and call `fable` when `opus` has failed on the same cause.
+  For the mechanical trial only, when both models are permitted, use `ledger.py focus ID
+  --mechanical prep` or `--mechanical integration` for an already warranted delegation
+  of fixed commands with explicit expected results. Use the assigned `haiku` or `sonnet`
+  and copy the TRIAL line into the brief. Exclude implementation, diagnosis, design,
+  acceptance decisions and all independent reviews. Never launch extra work to fill
+  a sample. Stop on ambiguity or failure, then return to normal routing.
 - A role file carries the worker rules and sends the worker to the project's hard limits. Keep the brief to
   the goal, target, owned files, worked example and lessons, and the check. Paste no rule blocks and set no
   limit on tool calls, images or rounds. The machine caps (engine runs, art slots, memory, disk) stay.
-- Before a launch check `show ID` for another coordinator's owner, for preparation work too.
+- Before a launch check `focus ID` for another coordinator's owner, for preparation work too.
   Never silently substitute general-purpose. If a role is unavailable, report it and do permitted
   work directly. Keep independent reviews separate from the builder.
 - Before a Blender launch, claim the slot with `codex_adapter.py lease claim --project . --resource
