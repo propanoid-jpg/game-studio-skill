@@ -521,7 +521,9 @@ def finish(project, task, result):
 
 def validate_handoff(project, record, data):
     if isinstance(data, str):
-        data = json.loads(data)
+        # Antigravity wraps the whole reply in one Markdown code block.
+        fenced = re.fullmatch(r"\s*```(?:json)?\s*\n(.*)\n\s*```\s*", data, re.S)
+        data = json.loads(fenced[1] if fenced else data)
     schema = json.loads(studio.read(SCHEMA))
     if (not isinstance(data, dict) or set(data) != set(schema["required"]) or
             type(data["task"]) is not int or data["task"] != record["task"] or data["role"] != record["role"] or

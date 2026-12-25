@@ -298,6 +298,15 @@ class T3Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             bind("node:later")
 
+    def test_a_reply_in_one_code_block_is_read_and_prose_is_refused(self):
+        (self.root / "proof.txt").write_text("ok")
+        reply = json.dumps(dict(task=1, role="feature-dev", result="ready", summary="Done", evidence=["proof.txt"], next="Review"), indent=2)
+        record = dict(task=1, role="feature-dev")
+        for text in (reply, f"\n\n```json\n{reply}\n```\n", f"```\n{reply}\n```"):
+            self.assertEqual(t.validate_handoff(self.root, record, text)["evidence"], ["proof.txt"])
+        with self.assertRaises(ValueError):
+            t.validate_handoff(self.root, record, f"Here it is:\n```json\n{reply}\n```")
+
     def test_ledger_reviewer_accepts_only_finished_bound_t3_reviewers(self):
         self.rows["parent"] = dict(threadId="parent", projectId="project", providerInstanceId="codex", status="running")
         self.con.execute("UPDATE tasks SET parent=1 WHERE id=2")
