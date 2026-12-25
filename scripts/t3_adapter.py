@@ -305,7 +305,7 @@ def worker_message(project, args, who):
             "Stop on mismatch. Do not manage the queue, launch "
             "agents, change ledger state or release leases. Follow only this assignment.\n\n" + brief +
             "\n\nKeep the usual handoff and evidence requirements. "
-            "Use project-relative existing paths in evidence. Include the handoff path if written. "
+            "Use project-relative paths of existing files in evidence, never folders. Include the handoff path if written. "
             "Use ready for review, partial for interrupted work or blocked for unresolved prerequisites. "
             "The director verifies the evidence. " + handoff)
 
@@ -482,11 +482,13 @@ def collect_one(project, record, rows, output=None):
         if len(matches) != 1:
             raise ValueError("Inspect the reserved launch in T3: " + record["title"])
         tid = matches[0]
-    if tid not in rows:
+    # "thread list" leaves native children out. Take the project from the parent, check the child below.
+    listed = rows.get(tid) or (rows.get(parent) if parent else None)
+    if not listed:
         raise ValueError("Thread missing from this project. Verify worker exit before requeue.")
     reply = t3(project, "thread", "show", tid, "--messages", "1", "--json")
     thread = reply["thread"]
-    if (thread["threadId"] != tid or thread["projectId"] != rows[tid]["projectId"] or thread["worktreePath"]
+    if (thread["threadId"] != tid or thread["projectId"] != listed["projectId"] or thread["worktreePath"]
             or thread["providerInstanceId"] != record["provider"] or thread["model"] != record["model"]
             or thread.get("parentThreadId") != parent or thread.get("runCount") != 1
             or (parent and (thread.get("title") != record["title"] or thread.get("pendingBackgroundTasks")))

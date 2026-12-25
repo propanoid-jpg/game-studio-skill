@@ -59,7 +59,7 @@ class T3Tests(unittest.TestCase):
         if "--help" in args:
             return "--provider --model --option --output-schema --wait --json"
         if args[1] == "list":
-            return list(self.rows.values())
+            return [row for row in self.rows.values() if not row.get("parentThreadId")]  # as the CLI does
         if args[1] == "show":
             return {"thread": self.rows[args[2]], "error": None,
                     "messages": [{"role": "assistant", "text": json.dumps(self.handoff), "runId": "run"}]}
@@ -226,8 +226,9 @@ class T3Tests(unittest.TestCase):
                        dict(executedModel="other"), dict(summary="{}"), dict(latestTerminalRunId="later")):
             with self.assertRaises(ValueError):
                 t.finish(self.root, 1, dict(result, **change))
-        with patch.dict(row, parentThreadId="wrong"), self.assertRaises(ValueError):
-            t.finish(self.root, 1, result)
+        for change in (dict(parentThreadId="wrong"), dict(projectId="other")):
+            with patch.dict(row, change), self.assertRaises(ValueError):
+                t.finish(self.root, 1, result)
         self.assertEqual(t.finish(self.root, 1, result)["handoff"], self.handoff)
         self.assertEqual(t.collect(self.root, 1)["results"][0]["handoff"], self.handoff)
         self.assertEqual(len(t.running(self.root)), 1)

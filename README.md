@@ -514,6 +514,8 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.40.1** accepts returns of native T3 children. The T3 thread list leaves them out, so `finish`
+  and `collect` rejected every one. Workers are told to name files, not folders, as evidence.
 - **1.40.0** moves the Codex complex tier to `gpt-6.2-sol` and the hardest to `gpt-6.3-astra`. In T3 both run at high reasoning.
 - **1.39.0** resolves T3 worker models from the shared Studio tiers and checks them against the live
   T3 catalog, with reasoning levels and explicit overrides. The Codex medium tier moves to
