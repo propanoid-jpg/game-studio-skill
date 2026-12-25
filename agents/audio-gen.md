@@ -26,8 +26,8 @@ uses another name copies this agent into its `.claude/agents/` and edits the `to
 that run outside ComfyUI use their project-documented CLI through Bash, under the same slot lease.
 
 - The ComfyUI server and the GPU are ONE exclusive slot: one owner, one queue, serial, shared
-  with the asset-gen role. Work only while your brief holds the slot lease (recorded in the queue
-  doc; in Codex, claim it with the adapter lease for the resource named in `project.md`). Never
+  with the asset-gen role. Work only while your brief holds the slot lease (claimed with the
+  adapter lease for the resource named in `project.md`). Never
   start a second server instance against the same GPU, and never close a server you did not launch.
 - Choose the access route per task, both have equal standing (`asset-pipeline.md` section 2):
   the MCP server for interactive and single-line work; a reusable batch script over the REST
