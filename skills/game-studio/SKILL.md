@@ -341,6 +341,7 @@ queue: what is open, what runs, who owns it, where the evidence is.
 | `start ID --owner ROLE --evidence FOLDER`, `done ID`, `requeue ID` | launch, accept, put back |
 | `block ID --for licence\|reserved\|access --note REASON` | only what the user alone can give; refused without `--for`, so a failed review or a design, visual or quality call is never blocked on the user. The row stays open |
 | `defer ID --user "WORDS, DATE"` | removed from this scope, on the user's own words only |
+| `done ID --dropped "WORDS, DATE"` | closed as no longer needed, on the user's own words only. Its checks stay not passed; open follow-ups still hold it |
 | `status` | the one progress line; quote it, never count by hand |
 | `audit EVIDENCE_DIR` | where the ledger and the evidence folders disagree: finished work still marked running, handoffs with no task |
 | `hold`, `hold --mine`, `hold --off` | launches on hold (a pause, or the user said to start nothing) for every coordinator, for this one only, and lifted; `status` shows it |

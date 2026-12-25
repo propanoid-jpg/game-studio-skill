@@ -77,6 +77,21 @@ class LedgerTests(unittest.TestCase):
         self.assertIn("1/1 scope rows done", out)
         self.assertIn("deferred by the user: 1", out)
 
+    def test_a_task_the_user_no_longer_needs_closes_without_passing_its_checks(self):
+        self.run_ledger("row", "add", "1", "Hub town")
+        self.run_ledger("add", "old map edge", "--row", "1", "--check", "the 960 capture shows a cliff")
+        self.run_ledger("add", "edge polish", "--row", "1", "--from", "1", "--check", "the 960 capture shows no seam")
+        def done(*args):  # straight to the ledger: run_ledger passes the checks first
+            return subprocess.run([sys.executable, LEDGER, "done", *args], cwd=self.project, capture_output=True, text=True)
+        self.assertNotEqual(done("2").returncode, 0)
+        self.assertIn("still open", done("1", "--dropped", "2026-12-25: not needed").stderr)
+        self.assertEqual(done("2", "--dropped", "2026-12-25: not needed").returncode, 0)
+        self.assertEqual(done("1", "--dropped", "2026-12-25: not needed").returncode, 0)
+        out = self.run_ledger("show", "1")
+        self.assertIn("closed as not needed, checks not run, by the user: 2026-12-25: not needed", out)
+        self.assertIn("| open | the 960 capture shows a cliff", out)
+        self.assertIn("1/1 scope rows done", self.run_ledger("status"))
+
     def test_finding_without_a_row_is_counted_and_unknown_rows_are_refused(self):
         self.assertIn("EMPTY, no scope rows yet. Migrate", self.run_ledger("status"))
         self.run_ledger("row", "add", "1", "Other")

@@ -1138,6 +1138,9 @@ def main(argv=None):
         if name == "start":
             s.add_argument("--execution", choices=("direct", "delegated"), help="Hybrid execution method")
         s.add_argument("--evidence", default="")
+        if name == "done":
+            s.add_argument("--dropped", default="", metavar="WORDS", help="close without its checks: no longer "
+                           "needed, ONLY on the user's own words, quoted, with the date")
 
     s = sub.add_parser("defer", help="out of this scope, ONLY on the user's own words")
     s.add_argument("id", type=int)
@@ -1457,7 +1460,8 @@ def main(argv=None):
             sys.exit(f"ledger: task {a.id} is already running. Another coordinator may have launched it: take the "
                      "next one.")
         if st == "done":
-            reason = completion_problem(con, a.id)
+            # A dropped task claims nothing: its checks stay as they are. Open work under it still holds it.
+            reason = (None if a.dropped and not blocking_children(con, a.id) else completion_problem(con, a.id))
             if reason:
                 emit(con, "acceptance_refused", id=a.id, by=me(), reason=reason)
                 sys.exit(f"{reason} Inspect with ledger.py show {a.id}.")
@@ -1468,10 +1472,13 @@ def main(argv=None):
                      f"can give (block {a.id} --for {'|'.join(USER_ONLY)} --note ...). A failed review, a visual "
                      "detail, a design or quality call never goes to the user: requeue it and brief a top-tier "
                      "designer for a final ruling on the requirement and next corrective approach.")
-        set_status(con, a.id, st, f"blocked for {a.why}: {a.note}" if st == "blocked" else a.note, a.owner, a.evidence,
+        note = f"blocked for {a.why}: {a.note}" if st == "blocked" else a.note
+        if getattr(a, "dropped", ""):
+            note = " | ".join(x for x in (note, "closed as not needed, checks not run, by the user: " + a.dropped) if x)
+        set_status(con, a.id, st, note, a.owner, a.evidence,
                    execution=getattr(a, "execution", None))
         if st == "done":
-            emit(con, "accepted", id=a.id, by=me())
+            emit(con, "dropped" if a.dropped else "accepted", id=a.id, by=me())
         up = a.id if st == "done" else None
         while up:  # a queued parent with every check passed and nothing left under it is finished too
             up = con.execute("SELECT p.id FROM tasks c JOIN tasks p ON p.id=c.parent WHERE c.id=? AND p.status='queued'"
