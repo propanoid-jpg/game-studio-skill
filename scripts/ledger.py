@@ -214,6 +214,10 @@ def connect(d, *, create_ignore=True):
                      ("agent", "TEXT NOT NULL DEFAULT ''")):                             # ledger made before 1.24.0
         if col not in have:
             con.execute(f"ALTER TABLE tasks ADD COLUMN {col} {ddl}")
+    # Install after migration: older ledgers do not yet have the parent column.
+    con.execute("CREATE INDEX IF NOT EXISTS tasks_parent_idx ON tasks(parent)")
+    con.execute("CREATE INDEX IF NOT EXISTS tasks_row_idx ON tasks(row)")
+    con.execute("CREATE INDEX IF NOT EXISTS deps_needs_idx ON deps(needs)")
     if create_ignore:
         ignore_database(d)
     return con
