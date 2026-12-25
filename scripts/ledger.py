@@ -1585,5 +1585,9 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    # A Windows pipe takes the legacy code page: one note in another alphabet would end show, list and next halfway.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     from cli import run
     sys.exit(run(main))

@@ -49,6 +49,15 @@ class LedgerTests(unittest.TestCase):
         self.assertIn("well has no roof support", self.run_ledger("next"))
         self.assertIn("1/2 scope rows done", self.run_ledger("done", "2"))
 
+    def test_a_note_in_another_alphabet_prints_through_a_legacy_pipe(self):
+        self.run_ledger("row", "add", "101", "Hub town")
+        self.run_ledger("add", "build hub", "--row", "101", "--note", "вики ≤ 3")
+        env = {**os.environ, "PYTHONUTF8": "0", "PYTHONIOENCODING": "cp1252"}
+        for args in (["show", "1"], ["list"]):
+            r = subprocess.run([sys.executable, LEDGER, *args], cwd=self.project, capture_output=True, env=env)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("вики ≤ 3", r.stdout.decode("utf-8"))
+
     def test_only_the_user_can_defer_and_blocked_keeps_the_row_open(self):
         self.run_ledger("row", "add", "101", "Hub town")
         self.run_ledger("add", "build hub", "--row", "101")
