@@ -596,7 +596,7 @@ class AdapterTests(unittest.TestCase):
     def test_release_versions_match(self):
         plugin = json.loads(a.read(a.ROOT / ".claude-plugin/plugin.json"))
         market = json.loads(a.read(a.ROOT / ".claude-plugin/marketplace.json"))
-        self.assertEqual(plugin["version"], "1.37.0")
+        self.assertEqual(plugin["version"], "1.38.0")
         self.assertEqual(market["plugins"][0]["version"], plugin["version"])
 
 

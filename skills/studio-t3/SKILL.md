@@ -1,7 +1,7 @@
 ---
 name: studio-t3
 description: Use when the user asks to check or run Game Studio through local T3 Code, monitor project threads, collect a worker handoff, or recover a paused T3 assignment.
-argument-hint: "doctor | status | launch | collect | pause | resume"
+argument-hint: "doctor | status | prepare | bind | finish | launch | collect | pause | resume"
 ---
 
 # Game Studio in T3 Code
@@ -36,6 +36,37 @@ when required. Never use a thread to bypass limits or an unavailable approval.
 - Fill the usual `skills/game-studio/templates/worker-brief.md` as for `codex_adapter.py brief`.
   Include the matching LEDGER number, SKILLS, LONG RUNS, explicit owned paths, evidence
   directory, VERIFY and the exact T3 model slug on the CHUNK MODEL line before the semicolon.
+- Choose the provider before filling CHUNK MODEL. Explicit `--provider codex`, `--provider claude`
+  or `--provider antigravity` takes precedence over an optional project.md line such as
+  "- `t3_provider_feature-dev` `claude`". With neither, use the director's provider.
+  The director keeps the ledger assignment and spends its worker slot. Both holds apply.
+  Never substitute a different provider when one is unavailable.
+
+### Native T3 children
+
+For authorised cross-provider work or explicit `delegate_task` requests inside T3,
+use the host's native tools and the following reservation sequence. Respect host routing
+rules and role restrictions. Never use an extra top-level thread for a child.
+
+1. Read `orchestrator_capabilities` once per thread before delegation. Verify the target
+   supports the requested child, model and options. Use its parentThreadId for PARENT.
+2. Run `T3 prepare --parent-thread PARENT --task 42 --role feature-dev --model MODEL --task-file BRIEF`
+   with the selected provider and required resource flags. This claims the task. Keep
+   the generated brief local and free of secrets. Recheck holds before sending.
+3. Pass the returned arguments to `delegate_task` once. Keep shared isolation, title
+   and clientRequestId. Immediately run `T3 bind --task 42 --title "TITLE" --delegate-id TASK_ID`
+   with the generated title and the returned T3 taskId. Follow the tool's next instruction.
+   Wait for the completion notification. Never poll a running child.
+4. After completion, pipe the original structured `task_status` result as JSON to
+   `T3 finish --task 42`. Review the validated handoff independently. Use `collect` to
+   reopen a verified return. Only the director may record checks or change ledger status.
+5. On interruption use `status` and the parent's original tool response to recover the
+   taskId and repeat bind if needed. For authorised cancellation use `task_cancel` with
+   that taskId, confirm exit and review partial work before requeue. Keep reservations
+   and leases when uncertain. Never launch a second worker to recover a missing reply.
+
+### Explicit standalone CLI threads
+
 - Use `T3 launch --task 42 --role feature-dev --model MODEL --task-file BRIEF`.
   Repeat `--resource NAME` for each required lease. Supply `--min-free-gib N` for additional
   disk limits. Add `--wait` for a foreground structured result. Without it, collect later.

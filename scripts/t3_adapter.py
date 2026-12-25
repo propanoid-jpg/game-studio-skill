@@ -106,7 +106,8 @@ def read_receipt(path, tid):
     if (not isinstance(record, dict) or record.get("task") != tid
             or not all(isinstance(record.get(key), str) and record[key]
                        for key in ("title", "agent", "role", "provider", "model"))
-            or PROVIDERS.get(record["agent"]) != record["provider"]):
+            or record["agent"] not in PROVIDERS
+            or PROVIDERS.get(record.get("worker", record["agent"])) != record["provider"]):
         raise ValueError(f"Inspect the damaged T3 assignment for task {tid}.")
     return record
 
@@ -244,8 +245,7 @@ def claim(project, args, record):
     d = folder(project)
     with closing(database(project, "rw")) as con, con:
         con.execute("BEGIN IMMEDIATE")
-        if ledger.on_hold(d):
-            raise ValueError("Launches on hold.")
+        check_holds(d, record.get("worker", record["agent"]))
         if not con.execute(f"SELECT 1 FROM tasks t WHERE id=? AND status='queued' AND agent IN ('',?) "
                            f"AND {ledger.WAITS} IS NULL", (args.task, record["agent"])).fetchone():
             raise ValueError("Task must be queued, unblocked and available to this coordinator.")
@@ -258,16 +258,35 @@ def claim(project, args, record):
         ledger.write_atomic(receipt(d, args.task), json.dumps(record))
 
 
+def route(project, args, who):
+    explicit = getattr(args, "provider", None)
+    routes = re.findall(r"(?m)^\s*-\s+`t3_provider_" + re.escape(args.role) +
+                        r"`[ \t]+`([^\x60\n]+)`", studio.project_text(project))
+    if not explicit and (len(routes) > 1 or routes and routes[0] not in PROVIDERS):
+        raise ValueError("Invalid or duplicate T3 provider rule for " + args.role)
+    return explicit or (routes[0] if routes else who)
+
+
+def check_holds(d, worker):
+    if ledger.on_hold(d) or (d / f"{ledger.HOLD}.{worker}").exists():
+        raise ValueError("Director or worker launches on hold.")
+
+
 def launch(project, args):
     d = folder(project)
     who = coordinator()
-    if ledger.on_hold(d):
-        raise ValueError("Launches on hold.")
-    if who == "antigravity" and args.role in ("qa", "visual-review") and studio.caps(project)["external_review"]:
+    worker = route(project, args, who)
+    parent = getattr(args, "parent_thread", None)
+    check_holds(d, worker)
+    if "antigravity" in (who, worker) and args.role in ("qa", "visual-review") and studio.caps(project)["external_review"]:
         raise ValueError("Use codex_adapter.py review for this project's external review.")
-    message = worker_message(project, args, who)
+    message = worker_message(project, args, worker)
     rows = threads(project)
     check_registration(project, rows)
+    if parent is not None and (not parent or rows.get(parent, {}).get("providerInstanceId") != PROVIDERS[who]
+                               or rows[parent].get("parentThreadId") or args.wait
+                               or rows[parent].get("status") != "running"):
+        raise ValueError("Expected the current director's T3 parent thread and asynchronous dispatch.")
     path = receipt(d, args.task)
     if path.exists():
         old = read_receipt(path, args.task)
@@ -279,7 +298,9 @@ def launch(project, args):
     check_resources(project, args)
     title = f"Studio #{args.task} {args.role} {os.urandom(6).hex()}"
     record = {"task": args.task, "title": title, "role": args.role, "agent": who,
-              "provider": PROVIDERS[who], "model": args.model}
+              "worker": worker, "provider": PROVIDERS[worker], "model": args.model}
+    if parent:
+        record["parentThreadId"] = parent
     command = ["thread", "start", ".", "-", "--title", title, "--provider", record["provider"],
                "--model", args.model, "--json"]
     if args.wait:
@@ -287,8 +308,11 @@ def launch(project, args):
         command.extend(["--wait", "--output-schema", str(SCHEMA)])
     claim(project, args, record)
     try:
-        if ledger.on_hold(d):
-            raise ValueError("Hold arrived after reservation.")
+        check_holds(d, worker)
+        if parent:
+            return {"clientRequestId": title.split()[-1], "title": title, "task": message,
+                    "mode": "async", "isolation": "shared",
+                    "target": {"providerInstanceId": record["provider"], "model": args.model}}
         result = t3(project, *command, message=message, wait=args.wait)
         if not isinstance(result, dict) or not result.get("threadId") or not result.get("runId"):
             raise ValueError("Missing T3 thread or run identifier.")
@@ -304,6 +328,44 @@ def launch(project, args):
             ledger.write_atomic(path, json.dumps(dict(record, output=response["handoff"])))
         return response
     return record
+
+
+def bind(project, args):
+    """Persist the native tool's identifiers without starting another worker."""
+    d = folder(project)
+    with closing(database(project, "rw")) as con, con:
+        con.execute("BEGIN IMMEDIATE")
+        record = next((r for r in running(project) if r["task"] == args.task
+                       and r["agent"] == coordinator()), None)
+        if (not record or not record.get("parentThreadId") or record["title"] != args.title
+                or not args.delegate_id.strip() or record.get("delegateId", args.delegate_id) != args.delegate_id):
+            raise ValueError("No matching native reservation or conflicting delegate ID.")
+        record["delegateId"] = args.delegate_id
+        ledger.write_atomic(receipt(d, args.task), json.dumps(record))
+    return record
+
+
+def finish(project, task, result):
+    """Match the completion delivered to the parent with the saved native assignment."""
+    record = next((r for r in running(project) if r["task"] == task and r["agent"] == coordinator()), None)
+    if (not record or not record.get("delegateId") or not isinstance(result, dict)
+            or result.get("taskId") != record["delegateId"] or result.get("remoteChild")
+            or result.get("providerInstanceId") != record["provider"]
+            or (result.get("executedModel") or result.get("model")) != record["model"]
+            or result.get("workState") != "result_available" or result.get("status") != "completed"
+            or result.get("hasPendingChildRuns") is not False or result.get("hasPendingQuestion")
+            or result.get("pendingApproval") or not result.get("childThreadId") or not result.get("childRunId")
+            or result.get("latestTerminalRunId") != result["childRunId"]
+            or result.get("latestTerminalStatus") != "completed"
+            or record.get("threadId", result["childThreadId"]) != result["childThreadId"]
+            or record.get("runId", result["childRunId"]) != result["childRunId"]):
+        raise ValueError("Pending, failed or mismatched native completion. Inspect the original task.")
+    record.update(threadId=result["childThreadId"], runId=result["childRunId"])
+    response = collect_one(project, record, threads(project), result.get("summary"))
+    if "handoff" in response:
+        record["output"] = response["handoff"]
+        ledger.write_atomic(receipt(folder(project), task), json.dumps(record))
+    return response
 
 
 def validate_handoff(project, record, data):
@@ -330,6 +392,9 @@ def validate_handoff(project, record, data):
 def collect_one(project, record, rows, output=None):
     """Only accept the original run's final message. Never pass a check on a worker's say-so."""
     tid = record.get("threadId")
+    parent = record.get("parentThreadId")
+    if parent and not tid:
+        raise ValueError("Bind the native task ID and use finish with its completed task_status result.")
     if not tid:  # CLI interrupted after reservation. Recover only an unambiguous, single-run thread.
         matches = [k for k, row in rows.items() if row.get("title") == record["title"]]
         if len(matches) != 1:
@@ -341,7 +406,8 @@ def collect_one(project, record, rows, output=None):
     thread = reply["thread"]
     if (thread["threadId"] != tid or thread["projectId"] != rows[tid]["projectId"] or thread["worktreePath"]
             or thread["providerInstanceId"] != record["provider"] or thread["model"] != record["model"]
-            or thread.get("parentThreadId") or thread.get("runCount") != 1
+            or thread.get("parentThreadId") != parent or thread.get("runCount") != 1
+            or (parent and (thread.get("title") != record["title"] or thread.get("pendingBackgroundTasks")))
             or not thread.get("latestRunId") or thread["latestRunId"] != record.get("runId", thread["latestRunId"])):
         raise ValueError("T3 thread, project, workspace, provider, model or run changed. Review manually.")
     if not record.get("threadId"):
@@ -405,20 +471,31 @@ def main(argv=None):
             ("doctor", "Check T3, studio profiles, hooks, skills and shared workspace"),
             ("status", "List project threads, assignments, resource leases and holds"),
             ("launch", "Reserve one eligible ledger task and start a fresh T3 worker"),
+            ("prepare", "Reserve one task and emit native delegate_task arguments for the director"),
+            ("bind", "Record the native delegate_task ID for cancellation and recovery"),
+            ("finish", "Validate a completed native task_status JSON object from standard input"),
             ("collect", "Inspect this director's running assignments without accepting work"),
             ("pause", "Hold this coordinator first, without interrupting active threads"),
             ("resume", "Inspect readiness. --clear-mine lifts only an authorised personal hold")):
         p = sub.add_parser(command, help=help_text, description=help_text)
         p.add_argument("--project", type=Path, default=Path.cwd(), help="Shared game checkout (default: cwd)")
-        if command in ("launch", "collect"):
-            p.add_argument("--task", type=int, required=command == "launch")
-        if command == "launch":
+        if command in ("launch", "prepare", "bind", "finish", "collect"):
+            p.add_argument("--task", type=int, required=command != "collect")
+        if command == "bind":
+            p.add_argument("--title", required=True)
+            p.add_argument("--delegate-id", required=True)
+        if command in ("launch", "prepare"):
+            p.add_argument("--provider", choices=PROVIDERS, help="Worker runtime, overriding project role routing")
             p.add_argument("--role", choices=studio.roles(), required=True)
             p.add_argument("--model", required=True, help="Exact T3 provider model slug")
             p.add_argument("--task-file", type=Path, required=True, help="Filled studio worker brief")
             p.add_argument("--resource", action="append", default=[], help="Required lease, repeat for each slot")
             p.add_argument("--min-free-gib", type=int, default=0)
-            p.add_argument("--wait", action="store_true", help="Wait for the structured handoff")
+            if command == "prepare":
+                p.add_argument("--parent-thread", required=True)
+                p.set_defaults(wait=False)
+            else:
+                p.add_argument("--wait", action="store_true", help="Wait for the structured handoff")
             p.add_argument("--previous-exited", action="store_true",
                            help="Only after verifying exit if an old requeued assignment is absent from T3")
         if command == "resume":
@@ -426,6 +503,8 @@ def main(argv=None):
     a = parser.parse_args(argv)
     project = a.project.resolve()
     result = {"doctor": lambda: doctor(project), "status": lambda: status(project),
+              "prepare": lambda: launch(project, a), "bind": lambda: bind(project, a),
+              "finish": lambda: finish(project, a.task, json.load(sys.stdin)),
               "launch": lambda: launch(project, a), "collect": lambda: collect(project, a.task),
               "pause": lambda: hold(project, False),
               "resume": lambda: hold(project, True) if a.clear_mine else status(project)}[a.command]()

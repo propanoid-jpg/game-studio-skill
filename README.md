@@ -168,6 +168,12 @@ python scripts/t3_adapter.py doctor --project PATH
 python scripts/t3_adapter.py status --project PATH
 ```
 
+For native T3 children the director uses `prepare`, sends the returned arguments to
+`delegate_task`, saves the task ID with `bind` and validates the completion with `finish`.
+The host provides the delegation tools. The CLI alone cannot invoke them. To route a role
+automatically add a line like "- `t3_provider_feature-dev` `claude`" to project.md.
+An explicit `--provider` overrides this rule. Unconfigured roles use the director's provider.
+
 The [T3 skill](skills/studio-t3/SKILL.md) covers explicit launch, structured handoffs
 and pause recovery. Requires Python 3.11+ and the [local thread CLI](https://t3.codes/docs/outside-agents)
 with JSON and output schema support (tested against v0.1.17). The three built-in provider IDs
@@ -508,6 +514,7 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.38.0** adds native T3 child reservations, completion verification and role-based provider routing.
 - **1.37.0** adds the optional T3 Code command and local adapter for studio projects.
   It checks provider profiles and hooks, reserves eligible ledger tasks, collects
   structured worker replies for review and respects personal and global holds.

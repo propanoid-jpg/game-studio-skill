@@ -6,6 +6,9 @@ Assigned workers execute their own scope and never coordinate the queue.
 In T3 Code use the original game checkout and one director per provider. For T3 thread
 management see [studio-t3](../../studio-t3/SKILL.md). A separate worker thread requires
 the same assignment checks as a native worker. Never dispatch the same task both ways.
+For permitted T3 cross-provider assignments and explicit `delegate_task` requests use
+the skill's native prepare, bind and finish sequence. Check project role routing before
+choosing a model. A T3 reservation already claims the ledger task.
 
 ## Review policy
 

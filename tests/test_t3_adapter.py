@@ -199,6 +199,54 @@ class T3Tests(unittest.TestCase):
         self.assertFalse(self.calls)
         self.assertEqual(ledger.running_count(self.con), 0)
 
+    def test_native_cross_provider_and_recovery(self):
+        self.config.write_text(self.config.read_text() + "- `t3_provider_feature-dev` `claude`\n")
+        self.rows["parent"] = dict(threadId="parent", projectId="project", providerInstanceId="codex", status="running")
+        self.args.parent_thread = "parent"
+        payload = t.launch(self.root, self.args)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(payload["target"], {"providerInstanceId": "claudeAgent", "model": "test-model"})
+        self.assertIn("whoami reports claude", payload["task"])
+        self.assertEqual(payload["isolation"], "shared")
+        self.assertEqual(t.running(self.root)[0]["agent"], "codex")
+        self.assertFalse(t.collect(self.root, 1)["ok"])
+        args = SimpleNamespace(task=1, title=payload["title"], delegate_id="native")
+        t.bind(self.root, args)
+        args.delegate_id = "different"
+        with self.assertRaises(ValueError):
+            t.bind(self.root, args)
+        row = self.rows["child"] = dict(threadId="child", projectId="project", parentThreadId="parent",
+            title=payload["title"], providerInstanceId="claudeAgent", model="test-model", runCount=1,
+            latestRunId="run", status="completed", worktreePath=None)
+        result = dict(taskId="native", childThreadId="child", childRunId="run", latestTerminalRunId="run",
+                      workState="result_available", status="completed", latestTerminalStatus="completed",
+                      hasPendingChildRuns=False,
+                      summary=json.dumps(self.handoff), **payload["target"])
+        for change in (dict(taskId="wrong"), dict(status="cancelled"), dict(hasPendingChildRuns=True),
+                       dict(executedModel="other"), dict(summary="{}"), dict(latestTerminalRunId="later")):
+            with self.assertRaises(ValueError):
+                t.finish(self.root, 1, dict(result, **change))
+        with patch.dict(row, parentThreadId="wrong"), self.assertRaises(ValueError):
+            t.finish(self.root, 1, result)
+        self.assertEqual(t.finish(self.root, 1, result)["handoff"], self.handoff)
+        self.assertEqual(t.collect(self.root, 1)["results"][0]["handoff"], self.handoff)
+        self.assertEqual(len(t.running(self.root)), 1)
+
+    def test_route_override_and_worker_hold(self):
+        self.args.provider = "antigravity"
+        hold = self.d / (ledger.HOLD + ".antigravity")
+        hold.touch()
+        with self.assertRaisesRegex(ValueError, "hold"):
+            t.launch(self.root, self.args)
+        self.assertFalse(t.running(self.root))
+        hold.unlink()
+        self.args.parent_thread = "unknown"
+        with self.assertRaisesRegex(ValueError, "parent"):
+            t.launch(self.root, self.args)
+        self.args.parent_thread = None
+        self.assertEqual(t.launch(self.root, self.args)["provider"], "antigravity")
+        self.assertTrue(t.collect(self.root, 1)["ok"])
+
     def test_provider_selection_and_wait_output(self):
         self.args.wait = True
         with patch.object(ledger, "_me", [("claude", True)]):
