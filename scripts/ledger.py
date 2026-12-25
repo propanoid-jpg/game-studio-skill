@@ -480,7 +480,9 @@ def pile(con, first):
     """(follow-ups that came out of a first task, those still open). Nice-to-have ones are not counted."""
     total, open_ = con.execute(DOWN + "SELECT count(*), coalesce(sum(status NOT IN ('done','deferred')),0) FROM tasks"
                                " WHERE nice=0 AND id IN (SELECT id FROM down)", (first,)).fetchone()
-    folded, fopen = con.execute("SELECT count(*), coalesce(sum(state='open'),0) FROM checks WHERE task=? AND"
+    # A folded follow-up is open only while its task is: one the user dropped owes nothing.
+    folded, fopen = con.execute("SELECT count(*), coalesce(sum(state='open' AND EXISTS (SELECT 1 FROM tasks t WHERE"
+                                f" t.id=task AND t.status NOT IN {CLOSED})),0) FROM checks WHERE task=? AND"
                                 " state<>'replaced' AND text LIKE ?", (first, FOLDED + "%")).fetchone()
     return total + folded, open_ + fopen
 

@@ -35,6 +35,11 @@ class LedgerTests(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout if ok and args[0] == "next" else r.stdout + r.stderr
 
+    def pile_open(self, tid):
+        code = (f"import sys; sys.path.insert(0, {str(Path(LEDGER).parent)!r}); import ledger, sqlite3;"
+                f" print(ledger.pile(sqlite3.connect({str(self.studio / 'ledger.db')!r}), {tid})[1])")
+        return int(subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout)
+
     def test_row_is_done_only_when_every_task_and_finding_is_closed(self):
         self.run_ledger("row", "add", "101", "Hub town")
         self.run_ledger("row", "add", "102", "Boss")
@@ -278,6 +283,12 @@ class LedgerTests(unittest.TestCase):
         # Deep in the chain the cap still decides for S2, and an S1 still goes back onto the first task.
         self.assertIn("finding 14 recorded as NICE TO HAVE", self.run_ledger("finding", "crash fix left a seam", "--from", "13"))
         self.assertIn("NOT a new item", self.run_ledger("finding", "seam hides a hole", "--from", "14", "--sev", "S1"))
+        # Once the user drops the whole chain, the check folded into its first task is not an open follow-up.
+        for i in (*range(2, 12), 13):
+            self.run_ledger("defer", str(i), "--user", "drop the gate")
+        self.assertEqual(self.pile_open(1), 1)
+        self.run_ledger("defer", "1", "--user", "drop the gate")
+        self.assertEqual(self.pile_open(1), 0)
 
     def test_a_task_whose_checks_keep_being_replaced_is_not_converging(self):
         self.run_ledger("row", "add", "1", "Row")
