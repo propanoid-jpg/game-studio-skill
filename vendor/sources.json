@@ -39,6 +39,7 @@
   "blender-skills": {
     "repo": "https://github.com/EL4CTEO/blender-skills",
     "commit": "9e2c3aa216bafc7561287b1dcd3a40a09e69f508",
+    "patch": "blender-skills.patch",
     "version": "1.4.2",
     "licence": "MIT",
     "skills": [

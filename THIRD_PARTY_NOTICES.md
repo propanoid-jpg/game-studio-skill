@@ -25,8 +25,15 @@ from it.
 - **awesome-gamedev:** 35 of the upstream skills are bundled (all of `skills/godot` and
   `skills/disciplines`, and four of `skills/genres`), moved from their category folders into one
   `skills/` folder. No file content is changed.
-- **blender-skills:** no file content is changed.
+- **blender-skills:** these files were changed by the game-studio project:
+  - `skills/blender-asset-qa/scripts/qa_check.py`: coplanar faces are found by their real overlap
+    area, narrow strips included.
+  - `skills/blender-character-rigging/scripts/bind_mesh.py`: the result reports `heat` instead of
+    `auto` when heat weights succeed.
+  - `SKILL.md` of `blender-character-rigging`, `blender-facial-shapekeys`,
+    `blender-retopology-uv` and `blender-workflow-recipes`: some instructions are reworded.
 - **blender-production:** the `agents/` and `.claude-plugin/` folders are left out. No file content
   is changed.
 
-The exact replacement strings are the `replace` entries in `vendor/sources.json`.
+The exact replacement strings are the `replace` entries in `vendor/sources.json`. Changes to
+scripts are in the diff named by a source's `patch` entry (`vendor/blender-skills.patch`).
