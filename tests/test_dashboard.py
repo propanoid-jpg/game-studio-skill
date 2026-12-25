@@ -354,10 +354,19 @@ class DashboardTests(unittest.TestCase):
         port = self.serve()
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/events", timeout=15) as stream:
             def picture():
+                event = "message"
                 while True:
                     line = stream.readline().decode()
+                    if not line:
+                        self.fail("event stream closed before a picture arrived")
+                    if line.startswith("event:"):
+                        event = line[6:].strip()
                     if line.startswith("data:"):
-                        return json.loads(line[5:])
+                        data = json.loads(line[5:])
+                        if event == "message":
+                            return data
+                    if line.strip() == "":
+                        event = "message"
             self.assertEqual(picture()["ledger"]["tally"]["queued"], 1)
             self.ledger("add", "Pause menu", "--row", "1", "--check", "run_tests.sh pause passes with 0 failures")
             self.assertEqual(picture()["ledger"]["tally"]["queued"], 2)

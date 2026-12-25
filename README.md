@@ -226,6 +226,12 @@ listed), which is why the catalogue, not the listing, is the index.
 To update a source, set its new commit in `vendor/sources.json`, run
 `python scripts/vendor_skills.py <source>`, update `THIRD_PARTY_NOTICES.md`, and run the tests.
 
+Run the Python test files with `python scripts/run_tests.py`. It starts six files at a time,
+orders them by their last recorded durations, and reports failures. Use `--workers 1` for a
+serial run or `--timeout 600` to set the per-file limit in seconds. The tests require pytest.
+On Windows, put Git's `bin` directory ahead of the Windows system directory in `PATH` so
+shell tests use Git Bash rather than the WSL launcher.
+
 ### The coordinator (main session)
 
 The plugin's `settings.json` sets `"agent": "game-studio:coordinator"`, so every session in a
