@@ -153,6 +153,28 @@ ledger that Claude Code or Codex sessions left. `AGENTS.md` is not changed, and 
 Codex install can share the project. No studio hook runs in Antigravity and the model is fixed
 per role (run the session on Gemini Neon or Carbon); see [the Antigravity adapter reference](skills/game-studio/references/antigravity.md).
 
+### T3 Code
+
+Use the same project and provider installs above. Add the original game checkout to the
+local T3 server once with `t3 project add PATH` if it is missing. Keep the live ledger,
+engine and evidence in that checkout. Do not create a worktree for a studio session.
+After updates start a fresh provider session. Invoke `$studio-t3` or the Claude plugin
+command `/game-studio:studio-t3`. Standalone Claude Hybrid gets its own project pointer.
+
+From this clone, check the installation and active assignments without sending a prompt:
+
+```text
+python scripts/t3_adapter.py doctor --project PATH
+python scripts/t3_adapter.py status --project PATH
+```
+
+The [T3 skill](skills/studio-t3/SKILL.md) covers explicit launch, structured handoffs
+and pause recovery. Requires Python 3.11+ and the [local thread CLI](https://t3.codes/docs/outside-agents)
+with JSON and output schema support (tested against v0.1.17). The three built-in provider IDs
+map to the existing ledger identities. Keep one director per provider. Use native roles
+when their permission boundaries matter. A new T3 thread gets a role brief and the
+project's T3 permissions. No remote access, background scheduling or MCP setup is required.
+
 ## What's inside
 
 ```text
@@ -163,6 +185,7 @@ skills/studio-brief/              /game-studio:studio-brief <role> <task>
 skills/studio-review/             /game-studio:studio-review <handoff>
 skills/studio-pause/              /game-studio:studio-pause [reason]
 skills/studio-resume/             /game-studio:studio-resume [stream ...]
+skills/studio-t3/                 /game-studio:studio-t3 [doctor | status | launch | collect | pause | resume]
 skills/studio-setup-assets/       /game-studio:studio-setup-assets — gated, resumable local pipeline setup
 skills/studio-setup-wiki/         /game-studio:studio-setup-wiki — gated, resumable one-time vault sweep, then incremental sync
 agents/                           the coordinator and one agent per studio role
@@ -484,6 +507,11 @@ recently opened and closed items, what the ledger would launch next, and flow me
   not observable, so it is shown as "end not observed"; ledger times are to the minute.
 
 ## Changelog
+
+- **1.37.0** adds the optional T3 Code command and local adapter for studio projects.
+  It checks provider profiles and hooks, reserves eligible ledger tasks, collects
+  structured worker replies for review and respects personal and global holds.
+  Windows ledger output uses UTF-8 even through legacy pipes.
 
 - **1.36.0** adds compact batch review, fresh evidence paths, bounded log summaries,
   shared-resource waits, duration calibration and Claude overnight reporting.

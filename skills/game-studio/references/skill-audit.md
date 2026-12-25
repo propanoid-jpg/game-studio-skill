@@ -30,6 +30,7 @@ first-pass acceptance, regressions, calls and time. Do not remove expertise base
 | `studio-pause` | Event | On pause, record unfinished edits and invalidated checks. Keep process ownership safeguards. |
 | `studio-resume` | Event | After interruption, compare the checkpoint with current files before restoring assumptions. |
 | `studio-review` | Core | Require evidence for changed behaviour. A review cap triggers diagnosis and cannot waive a defect. |
+| `studio-t3` | Conditional | Use for local T3 Code diagnostics, explicit worker dispatch and recovery in a shared checkout. |
 | `studio-setup-assets` | Event | For a new or changed generation backend, reuse valid setup and retain licence gates. |
 | `studio-setup-wiki` | Event | For initial vault setup or recovery. Incremental sync covers ordinary drift. |
 

@@ -282,6 +282,8 @@ def detach(args):
 
 
 def write(con, sql, args=()):
+    if con.in_transaction:  # The caller already holds the write lock, e.g. a capacity check and claim.
+        return con.execute(sql, args)
     con.execute("BEGIN IMMEDIATE")
     try:
         cur = con.execute(sql, args)

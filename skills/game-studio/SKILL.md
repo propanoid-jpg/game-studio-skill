@@ -42,7 +42,7 @@ clone (`~/.claude/plugins/marketplaces/game-studio/skills/game-studio/`), which
   skill is not preloaded into workers, because every worker call re-reads its whole context. A `model` passed at launch overrides its default.
 - Coordinator commands: `/game-studio:studio-brief`, `/game-studio:studio-review`,
   `/game-studio:studio-pause`, `/game-studio:studio-resume`, `/game-studio:studio-setup-assets`,
-  `/game-studio:studio-setup-wiki`.
+  `/game-studio:studio-setup-wiki`, `/game-studio:studio-t3` (local T3 Code).
 - Plugin options (`/config`): `queue_doc` (default empty: no such doc, see section 4), `decision_log` (default
   empty), `evidence_dir` (default `evidence`), `engine_process` (default `godot`),
   `max_engine_runs` (default 10) and `enforce_delegation` (`warn` or `block`, default `warn`), read

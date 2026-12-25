@@ -266,6 +266,23 @@ def compact_description(match):
     return "description: " + json.dumps(hint, ensure_ascii=False)
 
 
+def skill_pointer(folder, mode):
+    """Project discovery points to one maintained checkout, including standalone Claude Hybrid."""
+    frontmatter = read(folder / "SKILL.md").split("---", 2)[1].strip()
+    own = folder.parent == ROOT / "skills"
+    if mode != "studio" and own and folder.name == "game-studio":
+        frontmatter = re.sub(r"(?m)^description: *(.*(?:\n[ \t]+.+)*)",
+                             "description: Use only for explicit Studio requests and assigned Studio workers.", frontmatter)
+    if not own:
+        frontmatter = re.sub(r"(?m)^description: *(.*(?:\n[ \t]+.+)*)", compact_description, frontmatter)
+    return (
+        "---\n" + frontmatter + "\n---\n\n" + MARK + "\n\n"
+        "Read and follow the canonical skill at " + str(folder / "SKILL.md") + ".\n" +
+        ("Outside Claude Code also read the runtime reference in " + str(ROOT / "skills/game-studio/references") +
+         ": codex.md in Codex, antigravity.md in Antigravity.\n" if own and folder.name != "studio-t3" else "") +
+        "Resolve its references and templates against that canonical skill directory.\n")
+
+
 def claude_hooks(settings):
     """The project settings with this clone's Hybrid hooks: merged, not replaced, and never added twice."""
     hooks = settings.setdefault("hooks", {})
@@ -296,22 +313,31 @@ def write_profile(path, content):
         path.write_bytes(encoded)
 
 
+def claude_role(name):
+    header = read(ROOT / "agents" / (name + ".md")).split("---", 2)[1]
+    header = header.replace("name: " + name + "\n", "name: game-studio-" + name + "\n", 1)
+    # Some descriptions contain colon-space, which is a mapping delimiter in YAML.
+    header = re.sub(r"(?m)^description: (.*)$", lambda m: "description: " + json.dumps(m[1]), header)
+    return "---" + header + "---\n\n" + MARK + "\n\n" + instructions(name, "Claude")
+
+
 def install_claude_roles(project):
     """Standalone Hybrid roles and the light hooks, without enabling the plugin coordinator or its hooks."""
     settings = project / ".claude/settings.json"
     changes = {settings: claude_hooks(json.loads(read(settings)) if settings.exists() else {})}
+    # Hybrid normally disables the plugin. Claude discovers project skills in .claude/skills.
+    pointer = project / ".claude/skills/studio-t3/SKILL.md"
+    if pointer.exists() and MARK not in read(pointer):
+        raise ValueError("Unmanaged destination already exists: " + str(pointer))
+    changes[pointer] = skill_pointer(ROOT / "skills/studio-t3", "hybrid")
     for name in roles():
         path = project / ".claude/agents" / f"game-studio-{name}.md"
         if path.exists() and MARK not in read(path):
             raise ValueError("Unmanaged destination already exists: " + str(path))
-        header = read(ROOT / "agents" / (name + ".md")).split("---", 2)[1]
-        header = header.replace("name: " + name + "\n", "name: game-studio-" + name + "\n", 1)
-        # Some descriptions contain colon-space, which is a mapping delimiter in YAML.
-        header = re.sub(r"(?m)^description: (.*)$", lambda m: "description: " + json.dumps(m[1]), header)
-        changes[path] = "---" + header + "---\n\n" + MARK + "\n\n" + instructions(name, "Claude")
+        changes[path] = claude_role(name)
     for path, content in changes.items():
         write_profile(path, content)
-    return {"project": str(project), "mode": "hybrid", "workers": len(changes) - 1, "files": len(changes),
+    return {"project": str(project), "mode": "hybrid", "workers": len(roles()), "files": len(changes),
             "next": "Start a fresh Claude Code session to discover game-studio-<role> workers and load the hooks."}
 
 
@@ -343,20 +369,7 @@ def install(project, runtime="codex", mode=None):
     if runtime == "antigravity" or (rule.exists() and MARK in read(rule)):
         changes[rule] = antigravity_rule(mode)
     for folder in skill_folders():
-        source = read(folder / "SKILL.md")
-        frontmatter = source.split("---", 2)[1].strip()
-        own = folder.parent == ROOT / "skills"  # bundled domain skills carry no studio runtime rules
-        if mode != "studio" and own and folder.name == "game-studio":
-            frontmatter = re.sub(r"(?m)^description: *(.*(?:\n[ \t]+.+)*)",
-                                 "description: Use only for explicit Studio requests and assigned Studio workers.", frontmatter)
-        if not own:
-            frontmatter = re.sub(r"(?m)^description: *(.*(?:\n[ \t]+.+)*)", compact_description, frontmatter)
-        changes[project / ".agents/skills" / folder.name / "SKILL.md"] = (
-            "---\n" + frontmatter + "\n---\n\n" + MARK + "\n\n"
-            "Read and follow the canonical skill at " + str(folder / "SKILL.md") + ".\n" +
-            ("Outside Claude Code also read the runtime reference in " + str(ROOT / "skills/game-studio/references") +
-             ": codex.md in Codex, antigravity.md in Antigravity.\n" if own else "") +
-            "Resolve its references and templates against that canonical skill directory.\n")
+        changes[project / ".agents/skills" / folder.name / "SKILL.md"] = skill_pointer(folder, mode)
     # Pointers to skills this plugin no longer ships. Only files this adapter wrote, never a user's own skill.
     stale = [p for p in (project / ".agents/skills").glob("*/SKILL.md") if p not in changes and MARK in read(p)]
     if previous.count(BEGIN) != previous.count(END) or previous.count(BEGIN) > 1:
@@ -414,9 +427,10 @@ def install(project, runtime="codex", mode=None):
             " Re-run install after plugin updates."}
 
 
-def brief(args):
+def brief(args, *, task=None):
     project = Path(args.project).resolve()
-    task = read(args.task_file)
+    if task is None:
+        task = read(args.task_file)
     if re.search(r"<[a-zA-Z_][^>\n]*>", task):
         raise ValueError("Task brief contains unfilled template placeholders")
     config = project_config(project)
@@ -660,7 +674,7 @@ def review_warning(project, prompt, task_name="", role=""):
     con = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)
     try:
         if task_name and con.execute("SELECT 1 FROM tasks WHERE id=? AND status='queued'", (tid,)).fetchone():
-            warning = launch_capacity_warning(project, con, "codex")
+            warning = launch_capacity_warning(project, con, ledger.me() or "codex")
             if warning:
                 return warning
         return ledger.review_warning(con, tid, task, role.removeprefix("game-studio-"))

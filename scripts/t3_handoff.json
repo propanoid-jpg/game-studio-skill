@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["task", "role", "result", "summary", "evidence", "next"],
+  "properties": {
+    "task": {"type": "integer"},
+    "role": {"type": "string"},
+    "result": {"type": "string", "enum": ["ready", "partial", "blocked"]},
+    "summary": {"type": "string"},
+    "evidence": {"type": "array", "items": {"type": "string"}},
+    "next": {"type": "string"}
+  }
+}

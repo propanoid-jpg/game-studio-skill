@@ -1,0 +1,437 @@
+#!/usr/bin/env python3
+"""Use the local T3 Code CLI from the shared game checkout. Never run a second queue."""
+import argparse
+from collections import Counter
+from contextlib import closing
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+
+import cli
+import codex_adapter as studio
+import estimate
+import ledger
+
+
+PROVIDERS = {"codex": "codex", "claude": "claudeAgent", "antigravity": "antigravity"}
+SCHEMA = Path(__file__).with_name("t3_handoff.json")
+TERMINAL = {"completed", "failed", "stopped", "cancelled"}
+
+
+def t3(project, *args, message=None, wait=False):
+    exe = shutil.which("t3")
+    if not exe:
+        raise ValueError("t3 is missing from PATH. Install the local T3 Code CLI.")
+    # The Windows installer puts a .cmd shim on PATH. Use its native target directly.
+    if Path(exe).suffix.lower() in (".bat", ".cmd"):
+        target = re.search(r'(?im)^"([^"\n]+\\t3\.exe)" %\*\s*$', studio.read(exe))
+        if not target or not Path(target[1]).is_file():
+            raise ValueError("Use the T3 Code native executable or its standard Windows launcher.")
+        exe = target[1]
+    result = subprocess.run([exe, *args], cwd=project, input=message, text=True, encoding="utf-8",
+                            capture_output=True, timeout=None if wait else 30)
+    if result.returncode and not (wait and result.stdout.strip()):
+        raise ValueError("t3 " + " ".join(args[:2]) + " failed: " + result.stderr.strip()[-500:])
+    if "--json" not in args:
+        return result.stdout.strip()
+    try:
+        return json.loads(result.stdout)
+    except ValueError as exc:
+        raise ValueError("Invalid T3 JSON. Inspect thread status before retrying.") from exc
+
+
+def folder(project):
+    d = project / ".claude/game-studio"
+    if (project / ".git").is_file():
+        raise ValueError("Use the shared checkout, not a linked worktree.")
+    db = d / "ledger.db"
+    if not studio.project_config(project) or not db.is_file() or not db.stat().st_size:
+        raise ValueError("Expected project.md and a live .claude/game-studio/ledger.db at the project root.")
+    if ledger.studio_dir(project).resolve() != d or db.resolve() != db:
+        raise ValueError("The ledger points outside this project's studio folder.")
+    root = re.search(r"Workspace root: `([^`]+)`", studio.project_text(project), re.I)
+    if root and Path(root[1]).is_absolute() and Path(root[1]).resolve() != project:
+        raise ValueError("Use the workspace root configured in project.md.")
+    return d
+
+
+def database(project, mode="ro"):
+    path = folder(project) / "ledger.db"
+    return sqlite3.connect(path.as_uri() + "?mode=" + mode, uri=True, isolation_level=None, timeout=10)
+
+
+def coordinator():
+    who = ledger.me()
+    if who not in PROVIDERS:
+        raise ValueError("Run from a supported director session. Check ledger.py whoami.")
+    return who
+
+
+def threads(project):
+    rows = t3(project, "thread", "list", "--project", ".", "--json")
+    if not isinstance(rows, list) or any(not isinstance(r, dict) or not r.get("threadId")
+                                         or not r.get("projectId") for r in rows):
+        raise ValueError("Unexpected T3 thread list.")
+    if len({r["projectId"] for r in rows}) > 1 or len({r["threadId"] for r in rows}) != len(rows):
+        raise ValueError("Ambiguous T3 project or duplicate thread ID.")
+    return {r["threadId"]: r for r in rows}
+
+
+def check_registration(project, rows):
+    # The T3 CLI accepts any descendant of a registered folder. Never send a brief
+    # to an enclosing workspace if the game itself was not added.
+    if project.parent == project:
+        return
+    try:
+        parent = threads(project.parent)
+    except ValueError as exc:
+        if "No T3 Code project matches" in str(exc):
+            return
+        raise
+    if not rows or not parent or set(rows).intersection(parent):
+        raise ValueError("Verify that T3 has the game itself as a project root before dispatch.")
+
+
+def receipt(d, tid):
+    return d / f"ledger.db.t3-{tid}.json"
+
+
+def read_receipt(path, tid):
+    record = json.loads(studio.read(path))
+    if (not isinstance(record, dict) or record.get("task") != tid
+            or not all(isinstance(record.get(key), str) and record[key]
+                       for key in ("title", "agent", "role", "provider", "model"))
+            or PROVIDERS.get(record["agent"]) != record["provider"]):
+        raise ValueError(f"Inspect the damaged T3 assignment for task {tid}.")
+    return record
+
+
+def running(project):
+    d = folder(project)
+    with closing(database(project)) as con:
+        tasks = con.execute("SELECT id,agent,owner,note FROM tasks WHERE status='running' ORDER BY id")
+        result = []
+        for tid, agent, owner, note in tasks:
+            path = receipt(d, tid)
+            if path.exists():
+                record = read_receipt(path, tid)
+                if record["title"] in note and (agent, owner) == (record["agent"], record["role"]):
+                    result.append(record)
+        return result
+
+
+def status(project, *, verify_root=False):
+    d = folder(project)
+    rows = threads(project)
+    if verify_root:
+        check_registration(project, rows)
+    history = Counter()
+    current = []
+    for tid, row in rows.items():
+        if tid.startswith("import:") and row.get("status") == "idle" and not row.get("waitingForInput"):
+            history[row.get("providerInstanceId", "unknown")] += 1
+        else:
+            current.append(row)
+    with closing(database(project)) as con:
+        own, total = ledger.running_count(con), ledger.running_count(con, "")
+    limits = studio.caps(project)
+    holds = [p.name.removeprefix(ledger.HOLD).lstrip(".") or "all" for p in sorted(d.glob(ledger.HOLD + "*"))]
+    return {"project": str(project), "coordinator": ledger.me() or None, "holds": holds,
+            "running": own, "running_global": total, "worker_cap": limits["max_workers"],
+            "global_cap": limits.get("studio_workers", limits["max_workers"]),
+            "free_slots": 0 if ledger.on_hold(d) else studio.worker_slots(limits, own, total),
+            "leases": studio.inspect_leases(project, True),
+            "idle_imports": history,
+            "threads": [{k: r.get(k) for k in ("threadId", "providerInstanceId", "model", "status",
+                                               "parentThreadId", "waitingForInput")} for r in current],
+            "assignments": [{k: v for k, v in r.items() if k != "output"} for r in running(project)]}
+
+
+def doctor(project):
+    report = status(project, verify_root=True)
+    version = t3(project, "--version")
+    flags = t3(project, "thread", "start", "--help")
+    issues = [f"Missing T3 option {opt}" for opt in ("--provider", "--model", "--output-schema", "--wait", "--json")
+              if opt not in flags]
+    mode = studio.project_mode(studio.read(project / "AGENTS.md"))
+    profiles = {}
+    for agent, base, ext, hook, render in (
+            ("codex", ".codex", "toml", "hooks.json", studio.toml_role),
+            ("antigravity", ".agents", "md", "hooks.json", studio.markdown_role),
+            ("claude", ".claude", "md", "settings.json", studio.claude_role)):
+        if agent == "claude" and mode != "hybrid":
+            continue  # The full Claude plugin lives in the marketplace cache.
+        root = project / base
+        roles = {role: root / "agents" / f"game-studio-{role}.{ext}" for role in studio.roles()}
+        profiles[agent] = sum(p.is_file() and studio.read(p) == render(role) for role, p in roles.items())
+        if profiles[agent] != len(roles):
+            issues.append(f"Check {agent} roles")
+        script = {"claude": "hybrid_hook.py", "codex": "coordinator_reload.py", "antigravity": "codex_adapter.py"}[agent]
+        if not (root / hook).is_file() or script not in json.dumps(json.loads(studio.read(root / hook))):
+            issues.append(f"Check {base}/{hook}")
+    pointers = [(project / ".agents/skills" / f.name / "SKILL.md", f) for f in studio.skill_folders()]
+    if mode == "hybrid":
+        pointers.append((project / ".claude/skills/studio-t3/SKILL.md", studio.ROOT / "skills/studio-t3"))
+    for pointer, source in pointers:
+        if not pointer.is_file() or studio.read(pointer) != studio.skill_pointer(source, mode):
+            issues.append("Refresh " + str(pointer.relative_to(project)))
+    for row in report["threads"]:
+        if not row["parentThreadId"]:
+            detail = t3(project, "thread", "show", row["threadId"], "--messages", "0", "--json")
+            if detail["thread"]["worktreePath"]:
+                issues.append("Separate worktree in " + row["threadId"])
+    return dict(report, ok=not issues, version=version, mode=mode, profiles=profiles, issues=issues,
+                pointers_checked=len(pointers), providers=PROVIDERS, skill_version=json.loads(
+                    studio.read(studio.ROOT / ".claude-plugin/plugin.json"))["version"])
+
+
+def check_resources(project, args):
+    config = studio.project_text(project)
+    disk = re.search(r"minimum free disk\s+(\d+)\s*Gi?B", config, re.I)
+    if args.min_free_gib < 0:
+        raise ValueError("Minimum disk must be nonnegative.")
+    if shutil.disk_usage(project).free < max(args.min_free_gib, int(disk[1]) if disk else 0) * 1024**3:
+        raise ValueError("Free disk below minimum.")
+    limits = studio.caps(project)
+    if not limits["max_workers"]:
+        raise ValueError("Set <max_workers> in project.md before dispatch.")
+    if limits["engine_process"] and limits["max_engine_runs"]:
+        if studio.engine_runs(limits["engine_process"]) >= limits["max_engine_runs"]:
+            raise ValueError("Engine run cap reached.")
+    leases = studio.inspect_leases(project, True)["leases"]
+    if any("error" in item or item.get("task") is None for item in leases):
+        raise ValueError("Unidentified lease. Audit ownership before dispatch.")
+    for resource in args.resource:
+        name = studio.blender_lease_names(resource)[0]
+        owners = [item["task"] for item in leases if studio.blender_lease_names(item["resource"])[0] == name]
+        if owners != [args.task]:
+            raise ValueError(f"Declare and claim {resource} for task {args.task} first.")
+
+
+def worker_message(project, args, who):
+    task = studio.read(args.task_file)
+    missing = studio.missing_brief_fields(args.role, task)
+    if missing:
+        raise ValueError("Incomplete brief: " + ", ".join(missing))
+    lines = re.findall(r"^[ \t]*LEDGER:.*$", task, re.M)
+    if len(lines) != 1 or estimate.brief_features(lines[0])["task"] != args.task:
+        raise ValueError("LEDGER must identify exactly the requested task.")
+    if not re.fullmatch(r"[A-Za-z0-9][\w.:/-]*", args.model) or not re.search(
+            r"^[ \t]*CHUNK MODEL:[ \t]*" + re.escape(args.model) + r"[ \t]*;", task, re.M):
+        raise ValueError("Use the exact provider model slug from CHUNK MODEL.")
+    spec = argparse.Namespace(project=project, task_file=args.task_file, task_name=f"task_{args.task}",
+                              role=args.role, model=args.model, runtime=who)
+    brief = studio.brief(spec, task=task)["message"]
+    handoff = ("Submit the structured output requested by T3." if args.wait else
+               "Reply in your final message with just one JSON object matching this schema:\n" + studio.read(SCHEMA))
+    return (f"Assigned T3 worker for task #{args.task}, role {args.role}. Before any work verify the root is "
+            f'{project} and python "{studio.ROOT / "scripts/ledger.py"}" whoami reports {who}. '
+            "Stop on mismatch. Do not manage the queue, launch "
+            "agents, change ledger state or release leases. Follow only this assignment.\n\n" + brief +
+            "\n\nKeep the usual handoff and evidence requirements. "
+            "Use project-relative existing paths in evidence. Include the handoff path if written. "
+            "Use ready for review, partial for interrupted work or blocked for unresolved prerequisites. "
+            "The director verifies the evidence. " + handoff)
+
+
+def claim(project, args, record):
+    """Check the final slot and claim a queued task under one lock. Never hold it over a T3 call."""
+    d = folder(project)
+    with closing(database(project, "rw")) as con, con:
+        con.execute("BEGIN IMMEDIATE")
+        if ledger.on_hold(d):
+            raise ValueError("Launches on hold.")
+        if not con.execute(f"SELECT 1 FROM tasks t WHERE id=? AND status='queued' AND agent IN ('',?) "
+                           f"AND {ledger.WAITS} IS NULL", (args.task, record["agent"])).fetchone():
+            raise ValueError("Task must be queued, unblocked and available to this coordinator.")
+        if not ledger.checks_left(con, args.task)[1]:
+            raise ValueError("Task has no open acceptance check.")
+        warning = studio.launch_capacity_warning(project, con, record["agent"])
+        if warning:
+            raise ValueError(warning)
+        ledger.set_status(con, args.task, "running", note=record["title"], owner=args.role, execution="delegated")
+        ledger.write_atomic(receipt(d, args.task), json.dumps(record))
+
+
+def launch(project, args):
+    d = folder(project)
+    who = coordinator()
+    if ledger.on_hold(d):
+        raise ValueError("Launches on hold.")
+    if who == "antigravity" and args.role in ("qa", "visual-review") and studio.caps(project)["external_review"]:
+        raise ValueError("Use codex_adapter.py review for this project's external review.")
+    message = worker_message(project, args, who)
+    rows = threads(project)
+    check_registration(project, rows)
+    path = receipt(d, args.task)
+    if path.exists():
+        old = read_receipt(path, args.task)
+        previous = rows.get(old.get("threadId"))
+        if ((previous and previous["status"] not in TERMINAL)
+                or (not previous and (any(row.get("title") == old["title"] for row in rows.values())
+                                      or not args.previous_exited))):
+            raise ValueError("Check the previous T3 assignment and verify worker exit before relaunch.")
+    check_resources(project, args)
+    title = f"Studio #{args.task} {args.role} {os.urandom(6).hex()}"
+    record = {"task": args.task, "title": title, "role": args.role, "agent": who,
+              "provider": PROVIDERS[who], "model": args.model}
+    command = ["thread", "start", ".", "-", "--title", title, "--provider", record["provider"],
+               "--model", args.model, "--json"]
+    if args.wait:
+        # T3 sends schema results through t3_submit_output, not thread show's text messages.
+        command.extend(["--wait", "--output-schema", str(SCHEMA)])
+    claim(project, args, record)
+    try:
+        if ledger.on_hold(d):
+            raise ValueError("Hold arrived after reservation.")
+        result = t3(project, *command, message=message, wait=args.wait)
+        if not isinstance(result, dict) or not result.get("threadId") or not result.get("runId"):
+            raise ValueError("Missing T3 thread or run identifier.")
+        record.update(threadId=result["threadId"], runId=result["runId"])
+        ledger.write_atomic(path, json.dumps(record))
+    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        raise ValueError(f"{exc} Task reserved. Inspect {title} via status and collect before any requeue.") from exc
+    if args.wait:
+        if result.get("status") != "completed":
+            raise ValueError(f"Thread {result['threadId']} ended or needs input: {result.get('status')}. Inspect it.")
+        response = collect_one(project, record, threads(project), result.get("output"))
+        if "handoff" in response:
+            ledger.write_atomic(path, json.dumps(dict(record, output=response["handoff"])))
+        return response
+    return record
+
+
+def validate_handoff(project, record, data):
+    if isinstance(data, str):
+        data = json.loads(data)
+    schema = json.loads(studio.read(SCHEMA))
+    if (not isinstance(data, dict) or set(data) != set(schema["required"]) or
+            type(data["task"]) is not int or data["task"] != record["task"] or data["role"] != record["role"] or
+            data["result"] not in schema["properties"]["result"]["enum"] or
+            not all(isinstance(data[k], str) and data[k].strip() for k in ("summary", "next")) or
+            not isinstance(data["evidence"], list)):
+        raise ValueError("Malformed or mismatched T3 handoff.")
+    if data["result"] == "ready" and not data["evidence"]:
+        raise ValueError("Ready handoff has no evidence.")
+    for item in data["evidence"]:
+        if not isinstance(item, str) or not item.strip() or Path(item).anchor:
+            raise ValueError("Expected project-relative evidence.")
+        path = (project / item).resolve()
+        if not path.is_relative_to(project) or not path.is_file():
+            raise ValueError("Missing or out-of-project evidence: " + item)
+    return data
+
+
+def collect_one(project, record, rows, output=None):
+    """Only accept the original run's final message. Never pass a check on a worker's say-so."""
+    tid = record.get("threadId")
+    if not tid:  # CLI interrupted after reservation. Recover only an unambiguous, single-run thread.
+        matches = [k for k, row in rows.items() if row.get("title") == record["title"]]
+        if len(matches) != 1:
+            raise ValueError("Inspect the reserved launch in T3: " + record["title"])
+        tid = matches[0]
+    if tid not in rows:
+        raise ValueError("Thread missing from this project. Verify worker exit before requeue.")
+    reply = t3(project, "thread", "show", tid, "--messages", "1", "--json")
+    thread = reply["thread"]
+    if (thread["threadId"] != tid or thread["projectId"] != rows[tid]["projectId"] or thread["worktreePath"]
+            or thread["providerInstanceId"] != record["provider"] or thread["model"] != record["model"]
+            or thread.get("parentThreadId") or thread.get("runCount") != 1
+            or not thread.get("latestRunId") or thread["latestRunId"] != record.get("runId", thread["latestRunId"])):
+        raise ValueError("T3 thread, project, workspace, provider, model or run changed. Review manually.")
+    if not record.get("threadId"):
+        record.update(threadId=tid, runId=thread["latestRunId"])
+        ledger.write_atomic(receipt(folder(project), record["task"]), json.dumps(record))
+    result = {"task": record["task"], "threadId": tid, "status": thread["status"]}
+    if thread["status"] != "completed" or thread.get("activeRunId") or thread.get("pendingRequestCount"):
+        if thread["status"] in TERMINAL:
+            result["error"] = "No clean completion. Inspect worker exit and review the checkpoint."
+        return result
+    if output is None:
+        output = record.get("output")
+    if output is None:
+        messages = reply["messages"]
+        if (not messages or messages[-1].get("role") != "assistant"
+                or messages[-1].get("runId") != record["runId"]):
+            raise ValueError("No final assistant reply from this run.")
+        output = messages[-1]["text"]
+    result["handoff"] = validate_handoff(project, record, output)
+    result["action"] = "Review evidence independently. No ledger checks were changed."
+    return result
+
+
+def collect(project, task):
+    who = coordinator()
+    records = [r for r in running(project) if r["agent"] == who and (task is None or r["task"] == task)]
+    if task is not None and not records:
+        raise ValueError("No matching running T3 assignment for this coordinator.")
+    rows = threads(project)
+    results = []
+    for record in records:
+        try:
+            results.append(collect_one(project, record, rows))
+        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+            results.append({"task": record["task"], "error": str(exc)})
+    return {"ok": all("error" not in result for result in results), "results": results}
+
+
+def hold(project, resume):
+    d = folder(project)
+    who = coordinator()
+    args = [sys.executable, str(studio.ROOT / "scripts/ledger.py"), "hold", "--mine"]
+    if resume:
+        if (d / ledger.HOLD).exists():
+            raise ValueError("Global hold in force. No holds changed.")
+        if studio.inspect_leases(project, True)["review"]:
+            raise ValueError("Review uncertain leases before resuming.")
+        if any(r["agent"] == who for r in running(project)):
+            raise ValueError("Collect and review outstanding T3 assignments before resuming.")
+        args.append("--off")
+    subprocess.run(args, cwd=project, check=True, capture_output=True)
+    return {"coordinator": who, "on_hold": ledger.on_hold(d),
+            "action": "Review checkpoints before fresh launches." if resume else
+                      "Collect returns, review evidence and requeue interrupted tasks with checkpoints."}
+
+
+def main(argv=None):
+    parser = cli.Parser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    for command, help_text in (
+            ("doctor", "Check T3, studio profiles, hooks, skills and shared workspace"),
+            ("status", "List project threads, assignments, resource leases and holds"),
+            ("launch", "Reserve one eligible ledger task and start a fresh T3 worker"),
+            ("collect", "Inspect this director's running assignments without accepting work"),
+            ("pause", "Hold this coordinator first, without interrupting active threads"),
+            ("resume", "Inspect readiness. --clear-mine lifts only an authorised personal hold")):
+        p = sub.add_parser(command, help=help_text, description=help_text)
+        p.add_argument("--project", type=Path, default=Path.cwd(), help="Shared game checkout (default: cwd)")
+        if command in ("launch", "collect"):
+            p.add_argument("--task", type=int, required=command == "launch")
+        if command == "launch":
+            p.add_argument("--role", choices=studio.roles(), required=True)
+            p.add_argument("--model", required=True, help="Exact T3 provider model slug")
+            p.add_argument("--task-file", type=Path, required=True, help="Filled studio worker brief")
+            p.add_argument("--resource", action="append", default=[], help="Required lease, repeat for each slot")
+            p.add_argument("--min-free-gib", type=int, default=0)
+            p.add_argument("--wait", action="store_true", help="Wait for the structured handoff")
+            p.add_argument("--previous-exited", action="store_true",
+                           help="Only after verifying exit if an old requeued assignment is absent from T3")
+        if command == "resume":
+            p.add_argument("--clear-mine", action="store_true", help="Only after the user authorises resume")
+    a = parser.parse_args(argv)
+    project = a.project.resolve()
+    result = {"doctor": lambda: doctor(project), "status": lambda: status(project),
+              "launch": lambda: launch(project, a), "collect": lambda: collect(project, a.task),
+              "pause": lambda: hold(project, False),
+              "resume": lambda: hold(project, True) if a.clear_mine else status(project)}[a.command]()
+    print(json.dumps(result, indent=2))
+    return 0 if result.get("ok", True) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(cli.run(main))
