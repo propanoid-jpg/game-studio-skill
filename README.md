@@ -283,8 +283,8 @@ Choose the launch API and model for the active runtime. Keep the coordinator on 
 |---|---|---|
 | Light / cheapest | `gpt-6-luna` | `haiku` |
 | Medium / mid | `gpt-6.1-terra` | `sonnet` |
-| Complex / strongest | `gpt-6.1-sol` | `opus` |
-| Hardest / top | `gpt-6-astra` | `fable` |
+| Complex / strongest | `gpt-6.2-sol` | `opus` |
+| Hardest / top | `gpt-6.3-astra` | `fable` |
 
 In Claude, launch `game-studio:<role>` with the Agent tool and pass the Claude model. The `model`
 frontmatter in `agents/*.md` is Claude-specific. In Codex, use `collaboration.spawn_agent` with
@@ -514,6 +514,7 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.40.0** moves the Codex complex tier to `gpt-6.2-sol` and the hardest to `gpt-6.3-astra`. In T3 both run at high reasoning.
 - **1.39.0** resolves T3 worker models from the shared Studio tiers and checks them against the live
   T3 catalog, with reasoning levels and explicit overrides. The Codex medium tier moves to
   `gpt-6.1-terra`, since `gpt-5.6-terra` retired on December 23, 2026.

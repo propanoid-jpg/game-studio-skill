@@ -25,7 +25,8 @@ BEGIN = "<!-- game-studio:codex begin -->"
 DIRECT = "<!-- game-studio:direct -->"
 HYBRID = "<!-- game-studio:hybrid -->"
 END = "<!-- game-studio:codex end -->"
-MODELS = {"light": "gpt-6-luna", "medium": "gpt-6.1-terra", "complex": "gpt-6.1-sol", "hardest": "gpt-6-astra"}
+MODELS = {"light": "gpt-6-luna", "medium": "gpt-6.1-terra", "complex": "gpt-6.2-sol", "hardest": "gpt-6.3-astra"}
+CODEX_EFFORT = {"complex": "high", "hardest": "high"}  # applied by the T3 adapter; else the provider default
 CLAUDE_MODELS = {"light": "haiku", "medium": "sonnet", "complex": "opus", "hardest": "fable"}
 # Gemini family and reasoning level per tier, as in references/antigravity.md.
 GEMINI_MODELS = {"light": ("hydrogen", "high"), "medium": ("helium", "xhigh"),

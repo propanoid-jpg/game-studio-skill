@@ -238,6 +238,7 @@ def select_model(worker, role, tier, catalog, *, model=None, effort=None, cross=
             raise ValueError("Set complexity to light, medium, complex or hardest.")
         if worker == "codex":
             model = studio.MODELS[tier]
+            effort = effort or studio.CODEX_EFFORT.get(tier)
         else:
             if worker == "claude":
                 if role in ("feature-dev", "ui-dev") and tier in ("light", "medium"):

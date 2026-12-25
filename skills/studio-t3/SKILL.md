@@ -52,8 +52,8 @@ of the current chunk and write `CHUNK MODEL: auto; complexity: medium; reason: W
 |---|---|---|---|
 | light | the light model of the Studio table | newest `haiku` | Gemini Hydrogen, high |
 | medium | the medium model | newest `sonnet`, `opus` for feature-dev and ui-dev | Gemini Helium, xhigh |
-| complex | the complex model | newest `opus` | Gemini Neon, high |
-| hardest | the hardest model | newest `fable` | Gemini Carbon, high |
+| complex | the complex model, high | newest `opus` | Gemini Neon, high |
+| hardest | the hardest model, high | newest `fable` | Gemini Carbon, high |
 
 - Save the `orchestrator_capabilities` result as JSON in the evidence or scratch directory once
   per thread and pass it as `--capabilities FILE`. The entry of the target provider inside

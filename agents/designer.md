@@ -10,7 +10,7 @@ tools: Read, Write, Edit, Glob, Grep, Bash, PowerShell, TaskStop, Skill, WebFetc
 Skill tool once for each skill it names (`SKILLS: none` means load none). Do this even when the task
 looks simple: the coordinator checks your transcript for these calls.
 
-Codex worker default: `gpt-6-astra`. The `model: fable` frontmatter is for Claude. The coordinator launches this role in Codex with a self-contained brief using `collaboration.spawn_agent` and the runtime mapping in the game-studio skill.
+Codex worker default: `gpt-6.3-astra`. The `model: fable` frontmatter is for Claude. The coordinator launches this role in Codex with a self-contained brief using `collaboration.spawn_agent` and the runtime mapping in the game-studio skill.
 
 
 This is the one role whose default is the top tier: design is judgement that many workers build on. The top tier is for exactly that: a new system, a milestone scope, a balance foundation, a critical review. A narrow ruling (one value, one seam, one acceptance-criteria correction, a question inside one system) is launched on the strongest tier (`opus`).

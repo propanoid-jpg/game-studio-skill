@@ -238,7 +238,7 @@ class T3Tests(unittest.TestCase):
                         models=[{"id": m, "options": [{"id": option, "values": levels}]} for m in models])
         levels = ["low", "medium", "high", "xhigh"]
         return {"providers": [
-            provider("codex", "reasoningEffort", levels, "gpt-6.3-astra", *studio.MODELS.values()),
+            provider("codex", "reasoningEffort", levels, "gpt-6-sol", *studio.MODELS.values()),
             provider("claudeAgent", "effort", levels, "claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-6",
                      "claude-fable-5-2", "claude-haiku-5-5", "claude-haiku-4-5-20251001"),
             {**provider("antigravity", "thought_level", levels, "gemini-pro-orchestrator-neon", "gemini-4-neon",
@@ -248,7 +248,8 @@ class T3Tests(unittest.TestCase):
         catalog = self.catalog()
         pick = lambda worker, tier, role="qa", **kw: t.select_model(worker, role, tier, catalog, **kw)
         expected = {
-            "codex": [(m, {}) for m in studio.MODELS.values()],
+            "codex": [(m, {"reasoningEffort": "high"} if tier in ("complex", "hardest") else {})
+                      for tier, m in studio.MODELS.items()],
             "claude": [("claude-haiku-5-5", {}), ("claude-sonnet-5-6", {}), ("claude-opus-5-6", {}),
                        ("claude-fable-5-2", {})],
             "antigravity": [("gemini-4-hydrogen", {"thought_level": "high"}),
@@ -259,8 +260,8 @@ class T3Tests(unittest.TestCase):
             self.assertEqual([pick(worker, tier) for tier in studio.MODELS], models)
         self.assertEqual(pick("claude", "medium", "feature-dev")[0], "claude-opus-5-6")
         self.assertEqual(pick("claude", "light", "surveyor"), ("claude-haiku-5-5", {"effort": "low"}))
-        self.assertEqual(pick("codex", None, model="gpt-6.3-astra", effort="xhigh"),
-                         ("gpt-6.3-astra", {"reasoningEffort": "xhigh"}))
+        self.assertEqual(pick("codex", None, model="gpt-6-sol", effort="xhigh"),
+                         ("gpt-6-sol", {"reasoningEffort": "xhigh"}))
         for call in (lambda: pick("codex", None, model="absent"), lambda: pick("codex", "huge"),
                      lambda: pick("codex", "light", effort="ultra"),
                      lambda: t.select_model("codex", "qa", "light", None),

@@ -128,8 +128,8 @@ Choose the launch API and model for the active runtime. Keep the coordinator on 
 |---|---|---|
 | Light / cheapest | `gpt-6-luna` | `haiku` |
 | Medium / mid | `gpt-6.1-terra` | `sonnet` |
-| Complex / strongest | `gpt-6.1-sol` | `opus` |
-| Hardest / top | `gpt-6-astra` | `fable` |
+| Complex / strongest | `gpt-6.2-sol` | `opus` |
+| Hardest / top | `gpt-6.3-astra` | `fable` |
 
 Name models by the active runtime only: in Claude, briefs, ledger notes and replies say
 `haiku`/`sonnet`/`opus`/`fable`, never the Codex names, and the reverse in Codex.
@@ -185,7 +185,7 @@ an ordinary test failed. Workers report the gap; the coordinator briefs a fresh 
 ownership, resource, visual and approval rules. Full sweeps still require the user's request.
 
 Codex fresh launch examples: `collaboration.spawn_agent` with `fork_turns: "none"`, a self-contained
-role brief, and `model: "gpt-6-astra"` for a hardest chunk, `model: "gpt-6.1-sol"` for unknown-cause diagnosis, `model: "gpt-6.1-terra"` for settled
+role brief, and `model: "gpt-6.3-astra"` for a hardest chunk, `model: "gpt-6.2-sol"` for unknown-cause diagnosis, `model: "gpt-6.1-terra"` for settled
 corpus integration, or `model: "gpt-6-luna"` for an exact named-test run. Claude uses the equivalent
 `fable`/`opus`/`sonnet`/`haiku` override on its Agent tool. Keep the coordinator's current model.
 

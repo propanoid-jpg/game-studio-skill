@@ -13,17 +13,17 @@ In Claude, with the `game-studio` plugin installed, each worker role has an agen
 
 | Role | Agent | Claude default | Codex default |
 |---|---|---|---|
-| Feature/system worker | `feature-dev` | opus | gpt-6.1-terra (gpt-6.1-sol for unknown-cause debugging) |
+| Feature/system worker | `feature-dev` | opus | gpt-6.1-terra (gpt-6.2-sol for unknown-cause debugging) |
 | Feature worker on UI | `ui-dev` | opus | gpt-6.1-terra |
-| Art owner (one per slot) | `art-owner` | opus | gpt-6.1-sol |
-| Asset generation worker | `asset-gen` | opus | gpt-6.1-sol |
-| Audio generation worker | `audio-gen` | opus | gpt-6.1-sol |
+| Art owner (one per slot) | `art-owner` | opus | gpt-6.2-sol |
+| Asset generation worker | `asset-gen` | opus | gpt-6.2-sol |
+| Audio generation worker | `audio-gen` | opus | gpt-6.2-sol |
 | Prep worker | `prep` | sonnet | gpt-6.1-terra |
 | Integration/validation worker | `integration` | sonnet | gpt-6.1-terra |
 | QA/test-health worker | `qa` | sonnet | gpt-6.1-terra |
-| Game designer | `designer` | fable | gpt-6-astra |
-| Balance worker | `balance` | opus | gpt-6.1-sol |
-| Visual polish/review worker | `visual-review` | opus | gpt-6.1-sol |
+| Game designer | `designer` | fable | gpt-6.3-astra |
+| Balance worker | `balance` | opus | gpt-6.2-sol |
+| Visual polish/review worker | `visual-review` | opus | gpt-6.2-sol |
 | Knowledge keeper | `knowledge-keeper` | haiku | gpt-6-luna |
 | Release manager | `release-manager` | sonnet | gpt-6.1-terra |
 | Surveyor (mechanical read-only work) | `surveyor` | haiku | gpt-6-luna |
