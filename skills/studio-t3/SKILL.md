@@ -40,7 +40,7 @@ when required. Never use a thread to bypass limits or an unavailable approval.
   or `--provider antigravity` takes precedence over an optional project.md line such as
   "- `t3_provider_feature-dev` `claude`". With neither, use the director's provider.
   The director keeps the ledger assignment and spends its worker slot. Both holds apply.
-  Never substitute a different provider when one is unavailable.
+  Never substitute a different provider when one is unavailable, except as "Usage limits" allows.
 
 ### Choose the model
 
@@ -65,6 +65,23 @@ of the current chunk and write `CHUNK MODEL: auto; complexity: medium; reason: W
   `--capabilities` to check it. `--effort LEVEL` overrides the reasoning level. Without a level
   in the policy the provider's default applies.
 - After a failed review, diagnose, raise the complexity in a fresh brief and give the reason.
+
+### Usage limits
+
+T3's **Fallback model** covers new threads on the default model. It does not move a worker with an
+explicit model or a thread that has already started. If project.md has a line such as
+"- `t3_limit_order` `claude codex antigravity`", the user allows this switch:
+
+1. Act only on a reported usage limit. A login error, an overload or a failed task is not one.
+2. Confirm that the worker stopped and review its partial work. Requeue the task with a note that
+   names the limited provider, its reset time if reported, and what is left.
+3. Write a fresh brief for the rest at the same complexity. Launch it with `--provider` set to the
+   next provider in the order that has no hold and no known limit. Pass `--previous-exited` once the exit
+   is confirmed.
+4. Skip the limited provider until its reset. Tell the user about each switch.
+
+Never move an independent review (`qa`, `visual-review`) to another provider: leave its check open until the reviewer is
+back. Without the line, or with no provider left, requeue the task and wait for the reset.
 
 ### Native T3 children
 
