@@ -490,7 +490,9 @@ def collect_one(project, record, rows, output=None):
     thread = reply["thread"]
     if (thread["threadId"] != tid or thread["projectId"] != listed["projectId"] or thread["worktreePath"]
             or thread["providerInstanceId"] != record["provider"] or thread["model"] != record["model"]
-            or thread.get("parentThreadId") != parent or thread.get("runCount") != 1
+            or thread.get("parentThreadId") != parent
+            # A child that waited for its own background work ends in a later run. finish has matched that run.
+            or not thread.get("runCount") or (thread["runCount"] != 1 and not parent)
             or (parent and (thread.get("title") != record["title"] or thread.get("pendingBackgroundTasks")))
             or not thread.get("latestRunId") or thread["latestRunId"] != record.get("runId", thread["latestRunId"])):
         raise ValueError("T3 thread, project, workspace, provider, model or run changed. Review manually.")

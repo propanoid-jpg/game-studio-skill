@@ -229,6 +229,10 @@ class T3Tests(unittest.TestCase):
         for change in (dict(parentThreadId="wrong"), dict(projectId="other")):
             with patch.dict(row, change), self.assertRaises(ValueError):
                 t.finish(self.root, 1, result)
+        with patch.dict(row, latestRunId="later", runCount=2), self.assertRaises(ValueError):
+            t.finish(self.root, 1, result)
+        row.update(latestRunId="run:2", runCount=2)  # the child waited for its own background work
+        result.update(childRunId="run:2", latestTerminalRunId="run:2")
         self.assertEqual(t.finish(self.root, 1, result)["handoff"], self.handoff)
         self.assertEqual(t.collect(self.root, 1)["results"][0]["handoff"], self.handoff)
         self.assertEqual(len(t.running(self.root)), 1)
