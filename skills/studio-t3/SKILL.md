@@ -1,7 +1,7 @@
 ---
 name: studio-t3
 description: Use when the user asks to check or run Game Studio through local T3 Code, monitor project threads, collect a worker handoff, or recover a paused T3 assignment.
-argument-hint: "doctor | status | prepare | bind | finish | launch | collect | pause | resume"
+argument-hint: "doctor | status | model | prepare | bind | finish | launch | collect | pause | resume"
 ---
 
 # Game Studio in T3 Code
@@ -35,12 +35,36 @@ when required. Never use a thread to bypass limits or an unavailable approval.
   engine load, leases and milestone order. Claim each required slot for the task first.
 - Fill the usual `skills/game-studio/templates/worker-brief.md` as for `codex_adapter.py brief`.
   Include the matching LEDGER number, SKILLS, LONG RUNS, explicit owned paths, evidence
-  directory, VERIFY and the exact T3 model slug on the CHUNK MODEL line before the semicolon.
-- Choose the provider before filling CHUNK MODEL. Explicit `--provider codex`, `--provider claude`
+  directory, VERIFY and a CHUNK MODEL line as described under "Choose the model".
+- Choose the provider first. Explicit `--provider codex`, `--provider claude`
   or `--provider antigravity` takes precedence over an optional project.md line such as
   "- `t3_provider_feature-dev` `claude`". With neither, use the director's provider.
   The director keeps the ledger assignment and spends its worker slot. Both holds apply.
   Never substitute a different provider when one is unavailable.
+
+### Choose the model
+
+The tiers in the game-studio skill's "Model choice" section apply here too. Judge the complexity
+of the current chunk and write `CHUNK MODEL: auto; complexity: medium; reason: WHY`. Leave out
+`--model`. The adapter picks the model and puts its exact slug in the worker's brief:
+
+| Complexity | Codex | Claude | Antigravity |
+|---|---|---|---|
+| light | the light model of the Studio table | newest `haiku` | Gemini Hydrogen, high |
+| medium | the medium model | newest `sonnet`, `opus` for feature-dev and ui-dev | Gemini Helium, xhigh |
+| complex | the complex model | newest `opus` | Gemini Neon, high |
+| hardest | the hardest model | newest `fable` | Gemini Carbon, high |
+
+- Save the `orchestrator_capabilities` result as JSON in the evidence or scratch directory once
+  per thread and pass it as `--capabilities FILE`. The entry of the target provider inside
+  `providers` is enough. The default list is short. If the adapter reports a missing model, call the
+  tool with `search` and save that result. Report a model that is still missing. Never replace it silently.
+- `T3 model --provider antigravity --role designer --tier complex --capabilities FILE` shows the
+  choice without starting anything.
+- For an exact model pass `--model SLUG` and write the same slug on the CHUNK MODEL line. Add
+  `--capabilities` to check it. `--effort LEVEL` overrides the reasoning level. Without a level
+  in the policy the provider's default applies.
+- After a failed review, diagnose, raise the complexity in a fresh brief and give the reason.
 
 ### Native T3 children
 
@@ -50,7 +74,7 @@ rules and role restrictions. Never use an extra top-level thread for a child.
 
 1. Read `orchestrator_capabilities` once per thread before delegation. Verify the target
    supports the requested child, model and options. Use its parentThreadId for PARENT.
-2. Run `T3 prepare --parent-thread PARENT --task 42 --role feature-dev --model MODEL --task-file BRIEF`
+2. Run `T3 prepare --parent-thread PARENT --task 42 --role feature-dev --capabilities FILE --task-file BRIEF`
    with the selected provider and required resource flags. This claims the task. Keep
    the generated brief local and free of secrets. Recheck holds before sending.
 3. Pass the returned arguments to `delegate_task` once. Keep shared isolation, title
@@ -67,7 +91,7 @@ rules and role restrictions. Never use an extra top-level thread for a child.
 
 ### Explicit standalone CLI threads
 
-- Use `T3 launch --task 42 --role feature-dev --model MODEL --task-file BRIEF`.
+- Use `T3 launch --task 42 --role feature-dev --capabilities FILE --task-file BRIEF`.
   Repeat `--resource NAME` for each required lease. Supply `--min-free-gib N` for additional
   disk limits. Add `--wait` for a foreground structured result. Without it, collect later.
   The adapter claims one queued task as delegated and opens a fresh thread. Do not start

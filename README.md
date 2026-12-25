@@ -282,7 +282,7 @@ Choose the launch API and model for the active runtime. Keep the coordinator on 
 | Task tier | Codex model | Claude model |
 |---|---|---|
 | Light / cheapest | `gpt-6-luna` | `haiku` |
-| Medium / mid | `gpt-5.6-terra` | `sonnet` |
+| Medium / mid | `gpt-6.1-terra` | `sonnet` |
 | Complex / strongest | `gpt-6.1-sol` | `opus` |
 | Hardest / top | `gpt-6-astra` | `fable` |
 
@@ -514,6 +514,9 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.39.0** resolves T3 worker models from the shared Studio tiers and checks them against the live
+  T3 catalog, with reasoning levels and explicit overrides. The Codex medium tier moves to
+  `gpt-6.1-terra`, since `gpt-5.6-terra` retired on December 23, 2026.
 - **1.38.0** adds native T3 child reservations, completion verification and role-based provider routing.
 - **1.37.0** adds the optional T3 Code command and local adapter for studio projects.
   It checks provider profiles and hooks, reserves eligible ledger tasks, collects

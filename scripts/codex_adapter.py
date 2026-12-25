@@ -25,7 +25,11 @@ BEGIN = "<!-- game-studio:codex begin -->"
 DIRECT = "<!-- game-studio:direct -->"
 HYBRID = "<!-- game-studio:hybrid -->"
 END = "<!-- game-studio:codex end -->"
-MODELS = {"light": "gpt-6-luna", "medium": "gpt-5.6-terra", "complex": "gpt-6.1-sol", "hardest": "gpt-6-astra"}
+MODELS = {"light": "gpt-6-luna", "medium": "gpt-6.1-terra", "complex": "gpt-6.1-sol", "hardest": "gpt-6-astra"}
+CLAUDE_MODELS = {"light": "haiku", "medium": "sonnet", "complex": "opus", "hardest": "fable"}
+# Gemini family and reasoning level per tier, as in references/antigravity.md.
+GEMINI_MODELS = {"light": ("hydrogen", "high"), "medium": ("helium", "xhigh"),
+                 "complex": ("neon", "high"), "hardest": ("carbon", "high")}
 
 
 def read(path):

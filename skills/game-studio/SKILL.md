@@ -127,7 +127,7 @@ Choose the launch API and model for the active runtime. Keep the coordinator on 
 | Task tier | Codex model | Claude model |
 |---|---|---|
 | Light / cheapest | `gpt-6-luna` | `haiku` |
-| Medium / mid | `gpt-5.6-terra` | `sonnet` |
+| Medium / mid | `gpt-6.1-terra` | `sonnet` |
 | Complex / strongest | `gpt-6.1-sol` | `opus` |
 | Hardest / top | `gpt-6-astra` | `fable` |
 
@@ -185,7 +185,7 @@ an ordinary test failed. Workers report the gap; the coordinator briefs a fresh 
 ownership, resource, visual and approval rules. Full sweeps still require the user's request.
 
 Codex fresh launch examples: `collaboration.spawn_agent` with `fork_turns: "none"`, a self-contained
-role brief, and `model: "gpt-6-astra"` for a hardest chunk, `model: "gpt-6.1-sol"` for unknown-cause diagnosis, `model: "gpt-5.6-terra"` for settled
+role brief, and `model: "gpt-6-astra"` for a hardest chunk, `model: "gpt-6.1-sol"` for unknown-cause diagnosis, `model: "gpt-6.1-terra"` for settled
 corpus integration, or `model: "gpt-6-luna"` for an exact named-test run. Claude uses the equivalent
 `fable`/`opus`/`sonnet`/`haiku` override on its Agent tool. Keep the coordinator's current model.
 

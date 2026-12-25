@@ -13,21 +13,21 @@ In Claude, with the `game-studio` plugin installed, each worker role has an agen
 
 | Role | Agent | Claude default | Codex default |
 |---|---|---|---|
-| Feature/system worker | `feature-dev` | opus | gpt-5.6-terra (gpt-6.1-sol for unknown-cause debugging) |
-| Feature worker on UI | `ui-dev` | opus | gpt-5.6-terra |
+| Feature/system worker | `feature-dev` | opus | gpt-6.1-terra (gpt-6.1-sol for unknown-cause debugging) |
+| Feature worker on UI | `ui-dev` | opus | gpt-6.1-terra |
 | Art owner (one per slot) | `art-owner` | opus | gpt-6.1-sol |
 | Asset generation worker | `asset-gen` | opus | gpt-6.1-sol |
 | Audio generation worker | `audio-gen` | opus | gpt-6.1-sol |
-| Prep worker | `prep` | sonnet | gpt-5.6-terra |
-| Integration/validation worker | `integration` | sonnet | gpt-5.6-terra |
-| QA/test-health worker | `qa` | sonnet | gpt-5.6-terra |
+| Prep worker | `prep` | sonnet | gpt-6.1-terra |
+| Integration/validation worker | `integration` | sonnet | gpt-6.1-terra |
+| QA/test-health worker | `qa` | sonnet | gpt-6.1-terra |
 | Game designer | `designer` | fable | gpt-6-astra |
 | Balance worker | `balance` | opus | gpt-6.1-sol |
 | Visual polish/review worker | `visual-review` | opus | gpt-6.1-sol |
 | Knowledge keeper | `knowledge-keeper` | haiku | gpt-6-luna |
-| Release manager | `release-manager` | sonnet | gpt-5.6-terra |
+| Release manager | `release-manager` | sonnet | gpt-6.1-terra |
 | Surveyor (mechanical read-only work) | `surveyor` | haiku | gpt-6-luna |
-| Coordinator helper (optional) | `coordinator-helper` | sonnet | gpt-5.6-terra |
+| Coordinator helper (optional) | `coordinator-helper` | sonnet | gpt-6.1-terra |
 
 The art owner drives its slot through the project's slot client (`project.md`), with the slot's address
 on every call. It has no art-tool MCP server: such tools reach one fixed instance, which may be another

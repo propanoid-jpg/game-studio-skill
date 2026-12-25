@@ -134,7 +134,7 @@ Only attribute verdicts actually received. Missing or inconclusive verdicts stay
   complex decisions. The host controls the running model.
 - Delegate only when permitted and worthwhile. Use a medium developer for bounded
   features and debugging, a light worker for mechanical edits and focused tests.
-  Use the adapter's existing tier and role profiles where supported. If unavailable,
+  Use the adapter's existing tier and role profiles where supported. In T3 `studio-t3` resolves them. If unavailable,
   work directly. Never invent model IDs or bypass project or runtime limits.
 - Give each delegate IDs, allowed files, expected behavior, constraints and concrete
   checks. Apply required worker hard limits and launch safeguards. Parallelize only

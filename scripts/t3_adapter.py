@@ -20,6 +20,7 @@ import ledger
 
 PROVIDERS = {"codex": "codex", "claude": "claudeAgent", "antigravity": "antigravity"}
 SCHEMA = Path(__file__).with_name("t3_handoff.json")
+EFFORT = ("reasoningEffort", "effort", "thought_level")  # option IDs of the three providers
 TERMINAL = {"completed", "failed", "stopped", "cancelled"}
 
 
@@ -157,7 +158,7 @@ def doctor(project):
     report = status(project, verify_root=True)
     version = t3(project, "--version")
     flags = t3(project, "thread", "start", "--help")
-    issues = [f"Missing T3 option {opt}" for opt in ("--provider", "--model", "--output-schema", "--wait", "--json")
+    issues = [f"Missing T3 option {opt}" for opt in ("--provider", "--model", "--option", "--output-schema", "--wait", "--json")
               if opt not in flags]
     mode = studio.project_mode(studio.read(project / "AGENTS.md"))
     profiles = {}
@@ -214,8 +215,76 @@ def check_resources(project, args):
             raise ValueError(f"Declare and claim {resource} for task {args.task} first.")
 
 
-def worker_message(project, args, who):
+def catalog_models(catalog, worker, cross):
+    """Models of one provider in saved orchestrator_capabilities output."""
+    entries = catalog.get("providers") if isinstance(catalog, dict) else None
+    found = [p for p in entries or [] if isinstance(p, dict) and p.get("providerInstanceId") == PROVIDERS[worker]]
+    if len(found) != 1:
+        raise ValueError(f"Save the orchestrator_capabilities result with its {PROVIDERS[worker]} entry.")
+    if not found[0].get("canRunChildTask") or cross and not found[0].get("canRunCrossProviderChildTask"):
+        raise ValueError(f"{worker} cannot run this child: " + " ".join(found[0].get("constraints") or ["unavailable"]))
+    return {m["id"]: {o["id"]: o.get("values", []) for o in m.get("options") or []} for m in found[0]["models"]}
+
+
+def select_model(worker, role, tier, catalog, *, model=None, effort=None, cross=False):
+    """Apply the Studio tier policy to the live catalog. Never fall back to another tier or provider."""
+    if catalog is None:
+        if not model or effort:
+            raise ValueError("Pass --capabilities with the saved orchestrator_capabilities result.")
+        return model, {}
+    models = catalog_models(catalog, worker, cross)
+    if not model:
+        if tier not in studio.MODELS:
+            raise ValueError("Set complexity to light, medium, complex or hardest.")
+        if worker == "codex":
+            model = studio.MODELS[tier]
+        else:
+            if worker == "claude":
+                if role in ("feature-dev", "ui-dev") and tier in ("light", "medium"):
+                    tier = "complex"  # Claude feature and UI work starts on opus.
+                family, pattern = studio.CLAUDE_MODELS[tier], r"claude-{}-[\d-]+"
+                effort = effort or studio.role(role)[0].get("effort")
+            else:
+                (family, level), pattern = studio.GEMINI_MODELS[tier], r"gemini-(?:[\d.]+-)?{}"
+                effort = effort or level
+            matches = [m for m in models if re.fullmatch(pattern.format(family), m)]
+            if not matches:
+                raise ValueError(f"No {family} model in the {worker} catalog. Search orchestrator_capabilities for it.")
+            model = max(matches, key=lambda m: [int(n) for n in re.findall(r"\d+", m)])
+    if model not in models:
+        raise ValueError(f"{model} is not in the saved {worker} catalog. The default list is short: search "
+                         "orchestrator_capabilities for it. Report an unavailable model, never substitute it.")
+    if not effort:
+        return model, {}
+    option = next((key for key in EFFORT if effort in models[model].get(key, [])), None)
+    if not option:
+        raise ValueError(f"{model} does not support reasoning level {effort}.")
+    return model, {option: effort}
+
+
+def read_catalog(path):
+    return json.loads(studio.read(path)) if path else None
+
+
+def resolve_brief(args, who, worker):
+    """Return args with the exact model, its options and the brief text naming that model."""
     task = studio.read(args.task_file)
+    model = getattr(args, "model", None)
+    tier = None
+    if not model:
+        lines = re.findall(r"(?mi)^[ \t]*CHUNK MODEL:[ \t]*auto[ \t]*;[ \t]*complexity:[ \t]*(\w+)[ \t]*;", task)
+        if len(lines) != 1:
+            raise ValueError("Without --model use one line: CHUNK MODEL: auto; complexity: TIER; reason: WHY")
+        tier = lines[0].lower()
+    model, options = select_model(worker, args.role, tier, read_catalog(getattr(args, "capabilities", None)),
+                                  model=model, effort=getattr(args, "effort", None), cross=worker != who)
+    if tier:
+        task = re.sub(r"(?mi)^([ \t]*CHUNK MODEL:[ \t]*)auto(?=[ \t]*;)", lambda m: m[1] + model, task)
+    return argparse.Namespace(**dict(vars(args), model=model, options=options, task_text=task))
+
+
+def worker_message(project, args, who):
+    task = args.task_text
     missing = studio.missing_brief_fields(args.role, task)
     if missing:
         raise ValueError("Incomplete brief: " + ", ".join(missing))
@@ -280,6 +349,7 @@ def launch(project, args):
     check_holds(d, worker)
     if "antigravity" in (who, worker) and args.role in ("qa", "visual-review") and studio.caps(project)["external_review"]:
         raise ValueError("Use codex_adapter.py review for this project's external review.")
+    args = resolve_brief(args, who, worker)
     message = worker_message(project, args, worker)
     rows = threads(project)
     check_registration(project, rows)
@@ -298,11 +368,13 @@ def launch(project, args):
     check_resources(project, args)
     title = f"Studio #{args.task} {args.role} {os.urandom(6).hex()}"
     record = {"task": args.task, "title": title, "role": args.role, "agent": who,
-              "worker": worker, "provider": PROVIDERS[worker], "model": args.model}
+              "worker": worker, "provider": PROVIDERS[worker], "model": args.model, "options": args.options}
     if parent:
         record["parentThreadId"] = parent
     command = ["thread", "start", ".", "-", "--title", title, "--provider", record["provider"],
                "--model", args.model, "--json"]
+    for key, value in args.options.items():
+        command.extend(["--option", f"{key}={value}"])
     if args.wait:
         # T3 sends schema results through t3_submit_output, not thread show's text messages.
         command.extend(["--wait", "--output-schema", str(SCHEMA)])
@@ -312,7 +384,8 @@ def launch(project, args):
         if parent:
             return {"clientRequestId": title.split()[-1], "title": title, "task": message,
                     "mode": "async", "isolation": "shared",
-                    "target": {"providerInstanceId": record["provider"], "model": args.model}}
+                    "target": {"providerInstanceId": record["provider"], "model": args.model,
+                               **({"options": args.options} if args.options else {})}}
         result = t3(project, *command, message=message, wait=args.wait)
         if not isinstance(result, dict) or not result.get("threadId") or not result.get("runId"):
             raise ValueError("Missing T3 thread or run identifier.")
@@ -328,6 +401,14 @@ def launch(project, args):
             ledger.write_atomic(path, json.dumps(dict(record, output=response["handoff"])))
         return response
     return record
+
+
+def show_model(project, args):
+    who = coordinator()
+    worker = route(project, args, who)
+    model, options = select_model(worker, args.role, args.tier, read_catalog(args.capabilities),
+                                  effort=args.effort, cross=worker != who)
+    return {"providerInstanceId": PROVIDERS[worker], "model": model, "options": options}
 
 
 def bind(project, args):
@@ -470,6 +551,7 @@ def main(argv=None):
     for command, help_text in (
             ("doctor", "Check T3, studio profiles, hooks, skills and shared workspace"),
             ("status", "List project threads, assignments, resource leases and holds"),
+            ("model", "Show the model and reasoning level for a role and tier. Starts nothing"),
             ("launch", "Reserve one eligible ledger task and start a fresh T3 worker"),
             ("prepare", "Reserve one task and emit native delegate_task arguments for the director"),
             ("bind", "Record the native delegate_task ID for cancellation and recovery"),
@@ -484,10 +566,16 @@ def main(argv=None):
         if command == "bind":
             p.add_argument("--title", required=True)
             p.add_argument("--delegate-id", required=True)
-        if command in ("launch", "prepare"):
+        if command in ("launch", "prepare", "model"):
             p.add_argument("--provider", choices=PROVIDERS, help="Worker runtime, overriding project role routing")
             p.add_argument("--role", choices=studio.roles(), required=True)
-            p.add_argument("--model", required=True, help="Exact T3 provider model slug")
+            p.add_argument("--capabilities", type=Path, required=command == "model",
+                           help="JSON file with the orchestrator_capabilities result")
+            p.add_argument("--effort", help="Reasoning level, overriding the policy")
+        if command == "model":
+            p.add_argument("--tier", choices=studio.MODELS, required=True)
+        if command in ("launch", "prepare"):
+            p.add_argument("--model", help="Exact T3 model slug. Leave out to resolve the brief's complexity")
             p.add_argument("--task-file", type=Path, required=True, help="Filled studio worker brief")
             p.add_argument("--resource", action="append", default=[], help="Required lease, repeat for each slot")
             p.add_argument("--min-free-gib", type=int, default=0)
@@ -503,7 +591,7 @@ def main(argv=None):
     a = parser.parse_args(argv)
     project = a.project.resolve()
     result = {"doctor": lambda: doctor(project), "status": lambda: status(project),
-              "prepare": lambda: launch(project, a), "bind": lambda: bind(project, a),
+              "model": lambda: show_model(project, a), "prepare": lambda: launch(project, a), "bind": lambda: bind(project, a),
               "finish": lambda: finish(project, a.task, json.load(sys.stdin)),
               "launch": lambda: launch(project, a), "collect": lambda: collect(project, a.task),
               "pause": lambda: hold(project, False),

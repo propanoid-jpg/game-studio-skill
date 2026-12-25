@@ -6,7 +6,7 @@ color: blue
 tools: Read, Write, Edit, Glob, Grep, Bash, PowerShell
 ---
 
-Codex worker default: `gpt-5.6-terra`. The `model: sonnet` frontmatter is for Claude. The coordinator launches this role in Codex with a self-contained brief using `collaboration.spawn_agent` and the runtime mapping in the game-studio skill.
+Codex worker default: `gpt-6.1-terra`. The `model: sonnet` frontmatter is for Claude. The coordinator launches this role in Codex with a self-contained brief using `collaboration.spawn_agent` and the runtime mapping in the game-studio skill.
 
 
 Choose the runtime model by current chunk complexity, not this role title; defaults are hints. Follow the skill's "Route by current chunk complexity": strongest tier for complex judgement, mid for scoped fixes and settled validation, cheapest for fixed mechanical runs, top only for the hardest chunks. Retain focused implementation checks; hand repeated validation off once design is settled.

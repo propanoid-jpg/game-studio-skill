@@ -57,7 +57,7 @@ class T3Tests(unittest.TestCase):
         if args == ("--version",):
             return "t3 v0.1.17"
         if "--help" in args:
-            return "--provider --model --output-schema --wait --json"
+            return "--provider --model --option --output-schema --wait --json"
         if args[1] == "list":
             return list(self.rows.values())
         if args[1] == "show":
@@ -231,6 +231,70 @@ class T3Tests(unittest.TestCase):
         self.assertEqual(t.finish(self.root, 1, result)["handoff"], self.handoff)
         self.assertEqual(t.collect(self.root, 1)["results"][0]["handoff"], self.handoff)
         self.assertEqual(len(t.running(self.root)), 1)
+
+    def catalog(self, **disabled):
+        def provider(name, option, levels, *models):
+            return dict(providerInstanceId=name, canRunChildTask=True, canRunCrossProviderChildTask=True,
+                        models=[{"id": m, "options": [{"id": option, "values": levels}]} for m in models])
+        levels = ["low", "medium", "high", "xhigh"]
+        return {"providers": [
+            provider("codex", "reasoningEffort", levels, "gpt-6.3-astra", *studio.MODELS.values()),
+            provider("claudeAgent", "effort", levels, "claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-6",
+                     "claude-fable-5-2", "claude-haiku-5-5", "claude-haiku-4-5-20251001"),
+            {**provider("antigravity", "thought_level", levels, "gemini-pro-orchestrator-neon", "gemini-4-neon",
+                        "gemini-4-carbon", "gemini-helium", "gemini-4-hydrogen", "claude-opus-5-5"), **disabled}]}
+
+    def test_shared_tiers_resolve_against_live_catalog(self):
+        catalog = self.catalog()
+        pick = lambda worker, tier, role="qa", **kw: t.select_model(worker, role, tier, catalog, **kw)
+        expected = {
+            "codex": [(m, {}) for m in studio.MODELS.values()],
+            "claude": [("claude-haiku-5-5", {}), ("claude-sonnet-5-6", {}), ("claude-opus-5-6", {}),
+                       ("claude-fable-5-2", {})],
+            "antigravity": [("gemini-4-hydrogen", {"thought_level": "high"}),
+                            ("gemini-helium", {"thought_level": "xhigh"}),
+                            ("gemini-4-neon", {"thought_level": "high"}),
+                            ("gemini-4-carbon", {"thought_level": "high"})]}
+        for worker, models in expected.items():
+            self.assertEqual([pick(worker, tier) for tier in studio.MODELS], models)
+        self.assertEqual(pick("claude", "medium", "feature-dev")[0], "claude-opus-5-6")
+        self.assertEqual(pick("claude", "light", "surveyor"), ("claude-haiku-5-5", {"effort": "low"}))
+        self.assertEqual(pick("codex", None, model="gpt-6.3-astra", effort="xhigh"),
+                         ("gpt-6.3-astra", {"reasoningEffort": "xhigh"}))
+        for call in (lambda: pick("codex", None, model="absent"), lambda: pick("codex", "huge"),
+                     lambda: pick("codex", "light", effort="ultra"),
+                     lambda: t.select_model("codex", "qa", "light", None),
+                     lambda: t.select_model("codex", "qa", "light", {"providers": []}),
+                     lambda: t.select_model("antigravity", "qa", "light", self.catalog(canRunChildTask=False)),
+                     lambda: t.select_model("antigravity", "qa", "light", cross=True,
+                                            catalog=self.catalog(canRunCrossProviderChildTask=False))):
+            with self.assertRaises(ValueError):
+                call()
+        catalog["providers"][0]["models"].pop()
+        with self.assertRaisesRegex(ValueError, "never substitute"):
+            pick("codex", "hardest")
+
+    def test_auto_brief_names_the_resolved_model(self):
+        path = self.root / "capabilities.json"
+        path.write_text(json.dumps(self.catalog()))
+        self.args.provider, self.args.model, self.args.capabilities = "antigravity", None, path
+        with self.assertRaisesRegex(ValueError, "auto"):
+            t.launch(self.root, self.args)
+        self.assertFalse(t.running(self.root))
+        brief = self.args.task_file
+        brief.write_text(brief.read_text().replace("test-model", "auto"))
+        record = t.launch(self.root, self.args)
+        args, message = self.calls[0]
+        self.assertEqual((record["model"], args[args.index("--option") + 1]), ("gemini-helium", "thought_level=xhigh"))
+        self.assertIn("CHUNK MODEL: gemini-helium; complexity: medium; reason: logic", message)
+        self.assertNotIn("CHUNK MODEL: auto", message)
+        self.assertTrue(t.collect(self.root, 1)["ok"])
+        self.rows["parent"] = dict(threadId="parent", projectId="project", providerInstanceId="codex", status="running")
+        native = self.brief(2)
+        native.task_file.write_text(native.task_file.read_text().replace("test-model", "auto"))
+        native.provider, native.model, native.capabilities, native.parent_thread = "antigravity", None, path, "parent"
+        self.assertEqual(t.launch(self.root, native)["target"], {"providerInstanceId": "antigravity",
+                         "model": "gemini-helium", "options": {"thought_level": "xhigh"}})
 
     def test_route_override_and_worker_hold(self):
         self.args.provider = "antigravity"
