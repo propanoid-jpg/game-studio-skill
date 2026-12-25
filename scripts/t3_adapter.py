@@ -412,19 +412,88 @@ def show_model(project, args):
     return {"providerInstanceId": PROVIDERS[worker], "model": model, "options": options}
 
 
+MISSING_THREAD = re.compile(r"is no longer available|not found|does not exist|no such thread|unknown thread", re.I)
+
+
+def delegate_thread_id(delegate_id):
+    return "thread:" + delegate_id[5:] if delegate_id.startswith("node:") else delegate_id
+
+
+def lookup_thread(project, delegate_id):
+    tid = delegate_thread_id(delegate_id)
+    try:
+        reply = t3(project, "thread", "show", tid, "--messages", "0", "--json")
+    except ValueError as exc:
+        return ("missing", None) if MISSING_THREAD.search(str(exc)) else ("unavailable", str(exc))
+    except (OSError, subprocess.SubprocessError) as exc:
+        return ("unavailable", str(exc))
+    thread = reply.get("thread") if isinstance(reply, dict) else None
+    if not isinstance(thread, dict) or thread.get("threadId") != tid:
+        return ("unavailable", "Unexpected T3 thread lookup reply.")
+    return ("found", thread)
+
+
+def verify_bound_thread(project, record, thread, *, required_project):
+    if (thread.get("parentThreadId") != record["parentThreadId"]
+            or thread.get("title") != record["title"]
+            or thread.get("providerInstanceId") != record["provider"]
+            or thread.get("model") != record["model"]
+            or thread.get("worktreePath")):
+        raise ValueError("T3 thread does not match this parent, title, provider, model or workspace.")
+    try:
+        rows = threads(project)
+    except (ValueError, OSError, subprocess.SubprocessError):
+        if required_project:
+            raise ValueError("Cannot verify T3 project for rebind.")
+        return
+    parent_row = rows.get(record["parentThreadId"])
+    if not parent_row or thread.get("projectId") != parent_row.get("projectId"):
+        raise ValueError("T3 thread does not belong to this project's parent thread.")
+
+
+def native_reservation(project, task, title, who):
+    record = next((r for r in running(project) if r["task"] == task and r["agent"] == who), None)
+    if not record or not record.get("parentThreadId") or record["title"] != title:
+        raise ValueError("No matching native reservation or conflicting delegate ID.")
+    return record
+
+
 def bind(project, args):
     """Persist the native tool's identifiers without starting another worker."""
     d = folder(project)
+    who = coordinator()
+    if not args.delegate_id or not args.delegate_id.strip() or args.delegate_id != args.delegate_id.strip():
+        raise ValueError("No matching native reservation or conflicting delegate ID.")
+    record = native_reservation(project, args.task, args.title, who)
+    old = record.get("delegateId")
+    if old == args.delegate_id:
+        return record
+    replacing = old is not None
+    if replacing:
+        if record.get("threadId") or record.get("runId") or record.get("output"):
+            raise ValueError("No matching native reservation or conflicting delegate ID.")
+        old_state, _ = lookup_thread(project, old)
+        if old_state != "missing":
+            raise ValueError("No matching native reservation or conflicting delegate ID.")
+        new_state, new_thread = lookup_thread(project, args.delegate_id)
+        if new_state != "found":
+            raise ValueError("New delegate ID thread could not be verified in T3.")
+        verify_bound_thread(project, record, new_thread, required_project=True)
+    else:
+        new_state, new_thread = lookup_thread(project, args.delegate_id)
+        if new_state == "missing":
+            raise ValueError("Delegate ID thread does not exist in T3.")
+        if new_state == "found":
+            verify_bound_thread(project, record, new_thread, required_project=False)
     with closing(database(project, "rw")) as con, con:
         con.execute("BEGIN IMMEDIATE")
-        record = next((r for r in running(project) if r["task"] == args.task
-                       and r["agent"] == coordinator()), None)
-        if (not record or not record.get("parentThreadId") or record["title"] != args.title
-                or not args.delegate_id.strip() or record.get("delegateId", args.delegate_id) != args.delegate_id):
+        current = native_reservation(project, args.task, args.title, who)
+        if (current.get("delegateId") != old
+                or (replacing and (current.get("threadId") or current.get("runId") or current.get("output")))):
             raise ValueError("No matching native reservation or conflicting delegate ID.")
-        record["delegateId"] = args.delegate_id
-        ledger.write_atomic(receipt(d, args.task), json.dumps(record))
-    return record
+        current["delegateId"] = args.delegate_id
+        ledger.write_atomic(receipt(d, args.task), json.dumps(current))
+    return current
 
 
 def finish(project, task, result):

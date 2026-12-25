@@ -61,6 +61,8 @@ class T3Tests(unittest.TestCase):
         if args[1] == "list":
             return [row for row in self.rows.values() if not row.get("parentThreadId")]  # as the CLI does
         if args[1] == "show":
+            if args[2] not in self.rows:
+                raise ValueError(f"t3 thread show failed: Thread {args[2]} is no longer available.")
             return {"thread": self.rows[args[2]], "error": None,
                     "messages": [{"role": "assistant", "text": json.dumps(self.handoff), "runId": "run"}]}
         self.assertEqual(args[:4], ("thread", "start", ".", "-"))
@@ -210,15 +212,18 @@ class T3Tests(unittest.TestCase):
         self.assertEqual(payload["isolation"], "shared")
         self.assertEqual(t.running(self.root)[0]["agent"], "codex")
         self.assertFalse(t.collect(self.root, 1)["ok"])
-        args = SimpleNamespace(task=1, title=payload["title"], delegate_id="native")
-        t.bind(self.root, args)
-        args.delegate_id = "different"
-        with self.assertRaises(ValueError):
+        args = SimpleNamespace(task=1, title=payload["title"], delegate_id="node:native")
+        with self.assertRaisesRegex(ValueError, "does not exist"):
             t.bind(self.root, args)
-        row = self.rows["child"] = dict(threadId="child", projectId="project", parentThreadId="parent",
+        row = self.rows["thread:native"] = dict(threadId="thread:native", projectId="project", parentThreadId="parent",
             title=payload["title"], providerInstanceId="claudeAgent", model="test-model", runCount=1,
             latestRunId="run", status="completed", worktreePath=None)
-        result = dict(taskId="native", childThreadId="child", childRunId="run", latestTerminalRunId="run",
+        t.bind(self.root, args)
+        self.assertEqual(t.bind(self.root, args)["delegateId"], "node:native")
+        args.delegate_id = "node:different"
+        with self.assertRaises(ValueError):
+            t.bind(self.root, args)
+        result = dict(taskId="node:native", childThreadId="thread:native", childRunId="run", latestTerminalRunId="run",
                       workState="result_available", status="completed", latestTerminalStatus="completed",
                       hasPendingChildRuns=False,
                       summary=json.dumps(self.handoff), **payload["target"])
@@ -236,6 +241,147 @@ class T3Tests(unittest.TestCase):
         self.assertEqual(t.finish(self.root, 1, result)["handoff"], self.handoff)
         self.assertEqual(t.collect(self.root, 1)["results"][0]["handoff"], self.handoff)
         self.assertEqual(len(t.running(self.root)), 1)
+
+    def test_bind_verifies_first_id_and_replaces_only_absent_old_id(self):
+        self.rows["parent"] = dict(threadId="parent", projectId="project", providerInstanceId="codex", status="running")
+        self.args.parent_thread = "parent"
+        payload = t.launch(self.root, self.args)
+        title = payload["title"]
+        good = dict(threadId="thread:good", projectId="project", parentThreadId="parent", title=title,
+                    providerInstanceId="codex", model="test-model", worktreePath=None)
+
+        def bind(delegate_id):
+            return t.bind(self.root, SimpleNamespace(task=1, title=title, delegate_id=delegate_id))
+
+        # First bind refuses missing thread and mismatched threads, allows when T3 lookup is unavailable.
+        with self.assertRaisesRegex(ValueError, "does not exist"):
+            bind("node:missing")
+        for change in (dict(parentThreadId="other"), dict(title=title + " "), dict(projectId="other"),
+                       dict(providerInstanceId="claudeAgent"), dict(model="other"), dict(worktreePath="../wt")):
+            with self.subTest(first_change=change):
+                self.rows["thread:bad"] = dict(good, threadId="thread:bad", **change)
+                with self.assertRaises(ValueError):
+                    bind("node:bad")
+        self.rows.pop("thread:bad", None)
+        with patch.object(t, "t3", side_effect=ValueError("t3 is missing from PATH.")):
+            self.assertEqual(bind("node:wrong")["delegateId"], "node:wrong")
+        # Rebind refuses while old thread exists, when lookup fails, or when new thread is missing/mismatched.
+        self.rows["thread:wrong"] = dict(good, threadId="thread:wrong")
+        self.rows["thread:good"] = good
+        with self.assertRaises(ValueError):
+            bind("node:good")
+        self.rows.pop("thread:wrong")
+        with patch.object(t, "t3", side_effect=ValueError("t3 is missing from PATH.")):
+            with self.assertRaises(ValueError):
+                bind("node:good")
+        with self.assertRaises(ValueError):
+            bind("node:absent")
+        for change in (dict(parentThreadId="other"), dict(title=title + "x"), dict(projectId="other"),
+                       dict(providerInstanceId="claudeAgent"), dict(model="other"), dict(worktreePath="../wt")):
+            with self.subTest(rebind_change=change):
+                self.rows["thread:alt"] = dict(good, threadId="thread:alt", **change)
+                with self.assertRaises(ValueError):
+                    bind("node:alt")
+        self.rows.pop("thread:alt", None)
+        with patch.object(t, "threads", side_effect=ValueError("t3 thread list failed")):
+            with self.assertRaises(ValueError):
+                bind("node:good")
+        # Valid rebind replaces absent old ID with verified new ID of this parent and exact title.
+        self.assertEqual(bind("node:good")["delegateId"], "node:good")
+        self.assertEqual(t.running(self.root)[0]["delegateId"], "node:good")
+        # Finished assignment cannot be rebound even if the old thread disappears.
+        rec = t.running(self.root)[0]
+        rec.update(threadId="thread:good", runId="run", output=self.handoff)
+        ledger.write_atomic(t.receipt(self.d, 1), json.dumps(rec))
+        self.rows.pop("thread:good")
+        self.rows["thread:later"] = dict(good, threadId="thread:later")
+        with self.assertRaises(ValueError):
+            bind("node:later")
+
+    def test_ledger_reviewer_accepts_only_finished_bound_t3_reviewers(self):
+        self.rows["parent"] = dict(threadId="parent", projectId="project", providerInstanceId="codex", status="running")
+        self.con.execute("UPDATE tasks SET parent=1 WHERE id=2")
+        self.con.execute("INSERT INTO deps VALUES (2,1)")
+
+        def run_check(action, task, reviewer):
+            env = {**os.environ, "GAME_STUDIO_DIR": str(self.d), "GAME_STUDIO_ESTIMATES": "off"}
+            args = [sys.executable, str(SCRIPTS / "ledger.py"), "check", action, str(task), "1", "--reviewer", reviewer]
+            if action == "pass":
+                args += ["--evidence", "proof.txt"]
+            else:
+                args += ["--note", "defect"]
+            return subprocess.run(args, cwd=self.root, capture_output=True, text=True, env=env)
+
+        def make_t3_child(task, role, delegate_id, *, bind_id=True, finish_it=True, standalone=False):
+            brief = self.brief(task)
+            brief.role = role
+            if not standalone:
+                brief.parent_thread = "parent"
+            payload = t.launch(self.root, brief)
+            if standalone:
+                return payload
+            tid = t.delegate_thread_id(delegate_id)
+            row = self.rows[tid] = dict(threadId=tid, projectId="project", parentThreadId="parent",
+                                        title=payload["title"], providerInstanceId="codex", model="test-model",
+                                        runCount=1, latestRunId="run", status="completed", worktreePath=None)
+            if bind_id:
+                t.bind(self.root, SimpleNamespace(task=task, title=payload["title"], delegate_id=delegate_id))
+            if finish_it:
+                handoff = dict(self.handoff, task=task, role=role)
+                result = dict(taskId=delegate_id, childThreadId=tid, childRunId="run", latestTerminalRunId="run",
+                              workState="result_available", status="completed", latestTerminalStatus="completed",
+                              hasPendingChildRuns=False, providerInstanceId="codex", model="test-model",
+                              summary=json.dumps(handoff))
+                t.finish(self.root, task, result)
+            return payload
+
+        for role in ("visual-review", "qa"):
+            with self.subTest(role=role):
+                # Reset task 1 (done so review child 2 is unblocked), task 2 and receipt between roles.
+                self.con.execute("UPDATE tasks SET status='done' WHERE id=1")
+                self.con.execute("UPDATE tasks SET status='queued', agent='', owner='', note='' WHERE id=2")
+                self.con.execute("UPDATE checks SET state='open', evidence='', note='' WHERE task IN (1,2)")
+                t.receipt(self.d, 2).unlink(missing_ok=True)
+                delegate = f"node:rev-{role}"
+                make_t3_child(2, role, delegate, finish_it=False)
+                # Bound but unfinished: refused.
+                self.assertNotEqual(run_check("pass", 1, delegate).returncode, 0)
+                self.assertNotEqual(run_check("pass", 2, delegate).returncode, 0)
+                # Finish it: accepted on both the review child and its parent, for pass and fail.
+                tid = t.delegate_thread_id(delegate)
+                handoff = dict(self.handoff, task=2, role=role)
+                t.finish(self.root, 2, dict(taskId=delegate, childThreadId=tid, childRunId="run",
+                                            latestTerminalRunId="run", workState="result_available",
+                                            status="completed", latestTerminalStatus="completed",
+                                            hasPendingChildRuns=False, providerInstanceId="codex",
+                                            model="test-model", summary=json.dumps(handoff)))
+                ok_parent = run_check("pass", 1, delegate)
+                self.assertEqual(ok_parent.returncode, 0, ok_parent.stderr)
+                self.assertEqual(json.loads((self.d / ledger.EVENTS).read_text().splitlines()[-1])["reviewer"], delegate)
+                self.assertEqual(run_check("pass", 2, delegate).returncode, 0)
+                self.assertEqual(run_check("fail", 1, delegate).returncode, 0)
+                # Wrong task, threadId instead of delegateId, and unknown ID: refused.
+                for bad_task, bad_id in ((3, delegate), (1, tid), (1, "node:unknown"), (1, "")):
+                    self.assertNotEqual(run_check("pass", bad_task, bad_id).returncode, 0, (bad_task, bad_id))
+
+        # Non-reviewer role (feature-dev) finished and bound: refused.
+        make_t3_child(3, "feature-dev", "node:builder")
+        self.assertNotEqual(run_check("pass", 3, "node:builder").returncode, 0)
+        # Standalone T3 thread (no parentThreadId / delegateId): refused.
+        self.con.execute("UPDATE tasks SET status='queued', agent='', owner='', note='' WHERE id=3")
+        t.receipt(self.d, 3).unlink(missing_ok=True)
+        standalone = make_t3_child(3, "qa", "node:unused", standalone=True)
+        self.assertNotEqual(run_check("pass", 3, standalone["threadId"]).returncode, 0)
+        # Unbound native receipt (no delegateId) and malformed/duplicate receipts: refused.
+        self.con.execute("UPDATE tasks SET status='queued', agent='', owner='', note='' WHERE id=3")
+        t.receipt(self.d, 3).unlink(missing_ok=True)
+        make_t3_child(3, "visual-review", "node:unbound", bind_id=False, finish_it=False)
+        self.assertNotEqual(run_check("pass", 3, "node:unbound").returncode, 0)
+        dup = json.loads(t.receipt(self.d, 2).read_text())
+        dup["task"] = 3
+        dup["output"] = dict(dup["output"], task=3)
+        ledger.write_atomic(t.receipt(self.d, 3), json.dumps(dup))
+        self.assertNotEqual(run_check("pass", 1, "node:rev-qa").returncode, 0)
 
     def catalog(self, **disabled):
         def provider(name, option, levels, *models):

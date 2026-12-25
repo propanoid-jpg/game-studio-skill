@@ -137,8 +137,52 @@ def own_run_open(transcript):
     return bool(open_jobs)
 
 
+T3_PROVIDERS = {"codex": "codex", "claude": "claudeAgent", "antigravity": "antigravity"}
+
+
+def _t3_start_event(d, agent):
+    """A finished, bound native T3 child receipt matching agent (its delegateId)."""
+    matches = []
+    try:
+        paths = sorted(d.glob("ledger.db.t3-*.json"))
+    except OSError:
+        return {}
+    for path in paths:
+        m = re.fullmatch(r"ledger\.db\.t3-(\d+)\.json", path.name)
+        if not m:
+            continue
+        try:
+            raw = path.read_bytes()
+            if b'"delegateId"' not in raw:
+                continue
+            record = json.loads(raw)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(record, dict):
+            continue
+        tid = int(m.group(1))
+        out = record.get("output")
+        if (type(record.get("task")) is not int or record["task"] != tid
+                or record.get("delegateId") != agent
+                or not all(isinstance(record.get(k), str) and record[k]
+                           for k in ("title", "agent", "role", "provider", "model",
+                                     "parentThreadId", "delegateId", "threadId", "runId"))
+                or record["agent"] not in T3_PROVIDERS
+                or T3_PROVIDERS.get(record.get("worker", record["agent"])) != record["provider"]
+                or not isinstance(out, dict)
+                or type(out.get("task")) is not int or out["task"] != tid
+                or out.get("role") != record["role"]
+                or out.get("result") not in ("ready", "partial", "blocked")):
+            continue
+        matches.append({"kind": "worker_start", "agent": agent, "role": record["role"],
+                        "task": tid, "model": record["model"]})
+    return matches[0] if len(matches) == 1 else {}
+
+
 def start_event(d, agent):
-    """The worker_start event of this agent, {} when its launch was not logged."""
+    """The worker_start event of this agent (or finished, bound T3 child receipt), {} when not logged."""
+    if not isinstance(agent, str) or not agent:
+        return {}
     start = {}
     try:
         key = agent.encode("utf-8")
@@ -153,7 +197,7 @@ def start_event(d, agent):
                         start = event
     except OSError:
         pass
-    return start
+    return start or _t3_start_event(d, agent)
 
 
 def worker_finished(d, agent, role, transcript="", start=None):

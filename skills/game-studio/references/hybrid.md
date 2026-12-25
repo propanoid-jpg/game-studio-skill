@@ -7,7 +7,7 @@ In T3 Code use the original game checkout and one director per provider. For T3 
 management see [studio-t3](../../studio-t3/SKILL.md). A separate worker thread requires
 the same assignment checks as a native worker. Never dispatch the same task both ways.
 For permitted T3 cross-provider assignments and explicit `delegate_task` requests use
-the skill's native prepare, bind and finish sequence. Check project role routing before
+the skill's native prepare, bind (verifies T3; replaces an ID only when the old thread is absent and the new matches) and finish sequence. Check project role routing before
 choosing a model. A T3 reservation already claims the ledger task.
 
 ## Review policy
@@ -76,7 +76,7 @@ proofs, remaining defects and affected views. Check the asset, pose, camera, lig
 resolution, build and locked criteria against the evidence. Unknown dependencies,
 missing proof or changed inputs require fresh verification. Reuse unchanged captures,
 never a builder's judgement. Inspect every required image at the required quality.
-Keep failed proof for diagnosis. For a Claude review, add `--reviewer AGENT_ID`
+Keep failed proof for diagnosis. For a Claude review or a finished, bound T3 review child, add `--reviewer ID` (agent ID or `delegateId`)
 to each applicable director `check pass` or `check fail` and cite `--evidence PATH`.
 Only attribute verdicts actually received. Missing or inconclusive verdicts stay open.
 
