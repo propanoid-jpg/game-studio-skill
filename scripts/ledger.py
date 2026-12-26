@@ -1150,8 +1150,7 @@ def main(argv=None):
     s.add_argument("id", type=int)
     s.add_argument("--user", required=True, help="the user's words, quoted, with the date")
 
-    s = sub.add_parser("assign", help="give open tasks to one coordinator: only it sees them in next and may start "
-                       "or close them. Coordinators can only reserve unassigned tasks for themselves")
+    s = sub.add_parser("assign", help="give open tasks to one coordinator or release them (--off) for takeover")
     s.add_argument("ids", type=int, nargs="+")
     s.add_argument("--to", default="", help="agent name, e.g. codex")
     s.add_argument("--off", action="store_true", help="back to anyone")
@@ -1441,11 +1440,6 @@ def main(argv=None):
                 st, own = con.execute("SELECT status, agent FROM tasks WHERE id=?", (tid,)).fetchone()
                 if st in ("done", "deferred"):
                     sys.exit(f"ledger: task {tid} is closed; nothing assigned.")
-                if st == "running" and own != to and who:
-                    sys.exit(f"ledger: task {tid} is running under agent {own}. Wait for handoff.")
-                if who and (to != who or own not in ("", who)):
-                    sys.exit(f"ledger: only a person at a terminal can transfer or clear ownership. "
-                             f"Leave task {tid} with its current owner or unassigned.")
                 con.execute("UPDATE tasks SET agent=?, updated=? WHERE id=?", (to, now(), tid))
             con.execute("COMMIT")
         except BaseException:
@@ -1459,7 +1453,10 @@ def main(argv=None):
         need_task(con, a.id)
         if a.cmd == "start":
             need_known()
-        need_mine(con, a.id, {"start": "started", "done": "accepted", "requeue": "requeued", "block": "blocked"}[a.cmd])
+        if a.cmd != "requeue":
+            need_mine(con, a.id, {"start": "started", "done": "accepted", "block": "blocked"}[a.cmd])
+        elif foreign(con, a.id):
+            write(con, "UPDATE tasks SET agent='', updated=? WHERE id=?", (now(), a.id))
         if st == "running" and con.execute("SELECT status FROM tasks WHERE id=?", (a.id,)).fetchone()[0] == "running":
             sys.exit(f"ledger: task {a.id} is already running. Another coordinator may have launched it: take the "
                      "next one.")

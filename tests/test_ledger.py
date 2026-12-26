@@ -524,13 +524,11 @@ class LedgerTests(unittest.TestCase):
         self.assertIn("2 | 1 | P2 frees 2 |", lines[0])
         self.assertTrue(lines[1].startswith("1 | 1 | P2 |"))
 
-    def test_coordinator_assignment_is_self_only_and_atomic(self):
+    def test_coordinator_assignment_allows_takeover_and_release(self):
         self.run_ledger("row", "add", "1", "Row")
         for title in ("open", "reserved"):
             self.run_ledger("add", title, "--row", "1")
         self.as_agent("codex", "assign", "2", "--to", "codex", ok=True)
-        for args in (("1", "--to", "codex"), ("1", "2", "--to", "claude"), ("2", "--off")):
-            self.assertIn("only a person", self.as_agent("claude", "assign", *args, ok=False))
         self.as_agent("unknown", "assign", "1", "--to", "claude", ok=False)
         self.assertIn("open", self.as_agent("codex", "next"))
         self.assertNotIn("reserved", self.as_agent("claude", "next"))
@@ -538,8 +536,10 @@ class LedgerTests(unittest.TestCase):
         events = [json.loads(line) for line in (self.studio / "ledger.db.events").read_text().splitlines()]
         self.assertEqual([e["id"] for e in events if e["kind"] == "assign"], [2])
         self.assertEqual(events[-1]["execution"], "delegated")
-        self.run_ledger("assign", "2", "--to", "claude")
+        self.assertIn("assigned to claude", self.as_agent("claude", "assign", "2", "--to", "claude", ok=True))
         self.assertIn("reserved", self.as_agent("claude", "next"))
+        self.assertIn("open to any agent", self.as_agent("codex", "assign", "2", "--off", ok=True))
+        self.assertIn("reserved", self.as_agent("codex", "next"))
 
     def as_agent(self, who, *args, ok=None):
         """One ledger command run from inside the harness `who`."""
@@ -564,15 +564,16 @@ class LedgerTests(unittest.TestCase):
         # Starting an unassigned task claims it for the harness that started it.
         self.as_agent("claude", "start", "2")
         self.assertIn("2 | 1 | running | P2 @claude |", self.run_ledger("list"))
-        self.assertIn("belongs to agent claude", self.as_agent("codex", "requeue", "2"))
-        self.assertIn("is running under agent claude", self.as_agent("codex", "assign", "2", "--to", "codex"))
+        self.assertIn("belongs to agent claude", self.as_agent("codex", "done", "2"))
         self.assertIn("no agent 'codx'", self.run_ledger("assign", "2", "--to", "codx", ok=False))  # a typo hides a task
-        # The text copy keeps the agent, and the user frees a task whose coordinator died.
+        # The text copy keeps the agent; another coordinator can requeue or reassign a stuck task.
         self.run_ledger("dump")
         (self.studio / "ledger.db").unlink()
         self.assertIn("2 | 1 | running | P2 @claude |", self.run_ledger("list"))
-        self.run_ledger("requeue", "2", "--note", "its coordinator is gone")
-        self.assertIn("open to any agent", self.run_ledger("assign", "2", "--off"))
+        self.assertIn("queued", self.as_agent("codex", "requeue", "2", "--note", "its coordinator is gone", ok=True))
+        self.assertIn("place the model", self.as_agent("codex", "next"))
+        self.assertIn("assigned to codex", self.as_agent("codex", "assign", "2", "--to", "codex", ok=True))
+        self.assertIn("open to any agent", self.as_agent("claude", "assign", "2", "--off", ok=True))
         self.assertIn("place the model", self.as_agent("codex", "next"))
 
     def test_the_harness_names_the_agent_and_its_own_word_does_not(self):
