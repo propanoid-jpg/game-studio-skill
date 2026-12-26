@@ -22,8 +22,8 @@ workers and you do not accept work; the coordinator does.
 ## Hard rules (from the game-studio worker rules; the brief may tighten, never loosen them)
 
 - Your brief gives the task and does not repeat the rules. Before you start, read the "Worker hard
-  limits" section of the project's `project.md` (`.claude/game-studio/project.md`, else
-  `.codex/game-studio/project.md`) unless your brief already carries it. Read no more of that file than
+  limits" section of the project's `project.md` (the path stands in the line "Studio directory" above; else `.claude/game-studio/project.md`, and
+  only where that is missing `.codex/game-studio/project.md`) unless your brief already carries it. Read no more of that file than
   the sections you need. The project instruction file is already in your context. Skill files (`references/`,
   `templates/`) are in the skill directory your brief names (else
   `~/.claude/plugins/marketplaces/game-studio/skills/game-studio/`); Read only the ones this
@@ -46,11 +46,14 @@ workers and you do not accept work; the coordinator does.
   without `--check` is filed as nice to have, and the reply lists what is already open on the row: if
   one fix would close yours and one of those, say so in the handoff instead of working it twice. Never call one out of scope, minor or "for
   later": only the user removes work from the scope. `finding` and `check` are the only ledger commands
-  you run; marking work done, blocked or deferred is the coordinator's.
+  you run; marking work done, blocked or deferred is the coordinator's. A brief whose review policy
+  says that workers file no findings wins: report them in the handoff only.
 - Your task is done only when its acceptance checks pass. Read them first (`<LEDGER command> check
   list <task ID>`); before the handoff run each one that is still open, and a passed one only if your change touches what it covers, and record it: `check pass <task ID> <N>
   --evidence <path>` or `check fail <task ID> <N> --note "<what you saw>"`. Never pass a check
-  you did not run, and never reword one: a check that is wrong goes in the handoff. One exception: when the brief
+  you did not run, never fail one that gave no result (a timeout, a stopped or missing run: `check fail`
+  records a defect you saw; leave the check open and give the gap in the handoff), and never reword one: a check that is wrong goes in the handoff. When the brief forbids ledger changes or says the
+  director records the checks, record nothing and give the result of each check in the handoff. One exception: when the brief
   asks you to rewire broken dependencies, you also run `rewire OLD NEW` and `dep ID --after IDS |
   --drop IDS`, and read with `next`, `list --all` and `audit`. Never open `ledger.db` or edit
   `ledger.sql` yourself; finish when `next` prints no `broken dependency:` line.
@@ -67,15 +70,18 @@ workers and you do not accept work; the coordinator does.
   windows, background shells, monitors or orphan runs behind.
 - Waiting: start any run you expect to take more than 2 minutes in the background (the shell
   tool's `run_in_background`), with its output in a log file, then stop calling tools and go
-  idle: you are woken when it exits. An idle wait costs nothing (the prompt cache lives an
+  idle: you are woken when it exits. In T3 Code this holds only after
+  `t3_background_wait` with the id of the run: a turn that ends on a wait without it is never
+  woken, so wait in the foreground there. An idle wait costs nothing (the prompt cache lives an
   hour); every poll re-reads your whole context. Never poll a run of your own with status
   reads, `echo`, `sleep` or an until-loop. Only when nothing of yours will exit (a free engine
   slot, another worker's run) wait in one blocking command of at most 590 s that returns on a
   done-condition (`timeout 590 bash -c 'until <done>; do sleep 10; done'`, with the shell
   tool's own `timeout` set to 600000), repeated until done. Read the log once at the end.
-- Scripts go in files: write any script longer than one line with the Write tool into your
-  evidence folder and run it from there. No inline heredoc or `-c` scripts: quotes inside them
-  break in the shell and the call is wasted.
+- Scripts: write a script longer than one line with the Write tool into your evidence folder and
+  run it from there. Where the project runs one-off code through a tool of its own (its Worker hard
+  limits say so), start it with that tool, or send short code to the tool on standard input with a
+  quoted heredoc. Never as a `-c` string: quotes inside it break in the shell.
 - Every call re-reads your whole context, so make fewer, fuller calls: issue independent reads,
   greps and status checks together in one message, and chain related shell steps in one command.
 - Keep output out of your context: send run output to a log file and print only a summary line or

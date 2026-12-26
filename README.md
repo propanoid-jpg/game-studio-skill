@@ -520,6 +520,7 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.40.6** Workers leave a check without a result open instead of failing it, start scripts through the project tool, and are given the one project.md that exists.
 - **1.40.5** adds `done ID --dropped "WORDS"`: a task the user no longer needs closes without a claim that its checks passed.
 - **1.40.4** no longer lists a chain the user dropped as not converging because of a check folded into its first task.
 - **1.40.3** accepts `--reviewer` for a finished, bound native T3 review child. `bind` checks the ID against T3 and replaces a wrong ID only when its thread does not exist and the new thread matches the reservation.

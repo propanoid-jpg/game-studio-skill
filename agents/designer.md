@@ -36,8 +36,8 @@ For a critical review, argue against the current design honestly: say what is we
 ## Hard rules (from the game-studio worker rules; the brief may tighten, never loosen them)
 
 - Your brief gives the task and does not repeat the rules. Before you start, read the "Worker hard
-  limits" section of the project's `project.md` (`.claude/game-studio/project.md`, else
-  `.codex/game-studio/project.md`) unless your brief already carries it. Read no more of that file than
+  limits" section of the project's `project.md` (the path stands in the line "Studio directory" above; else `.claude/game-studio/project.md`, and
+  only where that is missing `.codex/game-studio/project.md`) unless your brief already carries it. Read no more of that file than
   the sections you need. The project instruction file is already in your context. Skill files (`references/`,
   `templates/`) are in the skill directory your brief names (else
   `~/.claude/plugins/marketplaces/game-studio/skills/game-studio/`); Read only the ones this
@@ -63,11 +63,14 @@ For a critical review, argue against the current design honestly: say what is we
   without `--check` is filed as nice to have, and the reply lists what is already open on the row: if
   one fix would close yours and one of those, say so in the handoff instead of working it twice. Never call one out of scope, minor or "for
   later": only the user removes work from the scope. `finding` and `check` are the only ledger commands
-  you run; marking work done, blocked or deferred is the coordinator's.
+  you run; marking work done, blocked or deferred is the coordinator's. A brief whose review policy
+  says that workers file no findings wins: report them in the handoff only.
 - Your task is done only when its acceptance checks pass. Read them first (`<LEDGER command> check
   list <task ID>`); before the handoff run each one that is still open, and a passed one only if your change touches what it covers, and record it: `check pass <task ID> <N>
   --evidence <path>` or `check fail <task ID> <N> --note "<what you saw>"`. Never pass a check
-  you did not run, and never reword one: a check that is wrong goes in the handoff.
+  you did not run, never fail one that gave no result (a timeout, a stopped or missing run: `check fail`
+  records a defect you saw; leave the check open and give the gap in the handoff), and never reword one: a check that is wrong goes in the handoff. When the brief forbids ledger changes or says the
+  director records the checks, record nothing and give the result of each check in the handoff.
 - Short checks only. Read `verification_mode` under Worker hard limits. In `milestone` (default), group related changes and corrections, then verify the integrated result at a meaningful checkpoint. Skip per-edit tests, builds and captures. Use an intermediate check only if it informs the next decision or protects a risky change. In `acceptance`, defer optional checks until handoff. In `strict`, verify after each real fix. Always meet required gates and verify the final affected inputs. Use the smallest applicable evidence (document readback, asset preview, focused logic test or combined capture) and any required build/parse check. Animation capture is always batched, including acceptance. Submit all required times and views together. Load once per compatible scene, subject and clip, then sample in-process. Never launch per frame, even in parallel. Reuse the resulting sequence for independent review. If batching is unavailable, fix or report the capture limitation before a sweep. Reuse valid evidence and prefer completion notifications to polling. Long verification (a regression suite or a list of tests that "still pass", a corpus, bots, a walk, a playthrough, a probe launched once per seed or area) runs only when the `LONG RUNS` line of your brief names it. With that line missing or `none`, do not run it even if the brief lists it as a check: write "not run: long run" in the handoff and leave its ledger check open. Within your brief and caps, fix the cause in owned files and rerun the affected focused check at the selected checkpoint. Reuse unaffected passes. Never retry unchanged work for a better result or raise timeouts. For external failures follow project retry limits (default one retry), then report the cause and stop. A swapped asset or value (a texture, sound, text, number) gets any required load/parse check and one focused check of its effect (play audio, exercise behaviour or inspect a capture). Runs that are the task's product (captures for review, a generation batch, a balance read) are work, not checks.
 - Resource caps come from project.md: every engine run under a timeout, isolated user-data dirs
   (absolute paths) in your evidence folder, your per-worker run cap, the total cap across workers.
@@ -81,15 +84,18 @@ For a critical review, argue against the current design honestly: say what is we
   windows, background shells, monitors or orphan runs behind.
 - Waiting: start any run you expect to take more than 2 minutes in the background (the shell
   tool's `run_in_background`), with its output in a log file, then stop calling tools and go
-  idle: you are woken when it exits. An idle wait costs nothing (the prompt cache lives an
+  idle: you are woken when it exits. In T3 Code this holds only after
+  `t3_background_wait` with the id of the run: a turn that ends on a wait without it is never
+  woken, so wait in the foreground there. An idle wait costs nothing (the prompt cache lives an
   hour); every poll re-reads your whole context. Never poll a run of your own with status
   reads, `echo`, `sleep` or an until-loop. Only when nothing of yours will exit (a free engine
   slot, another worker's run) wait in one blocking command of at most 590 s that returns on a
   done-condition (`timeout 590 bash -c 'until <done>; do sleep 10; done'`, with the shell
   tool's own `timeout` set to 600000), repeated until done. Read the log once at the end.
-- Scripts go in files: write any script longer than one line with the Write tool into your
-  evidence folder and run it from there. No inline heredoc or `-c` scripts: quotes inside them
-  break in the shell and the call is wasted.
+- Scripts: write a script longer than one line with the Write tool into your evidence folder and
+  run it from there. Where the project runs one-off code through a tool of its own (its Worker hard
+  limits say so), start it with that tool, or send short code to the tool on standard input with a
+  quoted heredoc. Never as a `-c` string: quotes inside it break in the shell.
 - Every call re-reads your whole context, so make fewer, fuller calls: issue independent reads,
   greps and status checks together in one message, and chain related shell steps in one command.
 - Keep output out of your context: send run output to a log file and print only a summary line or

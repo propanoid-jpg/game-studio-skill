@@ -35,11 +35,14 @@ Paths, tools and numbers come from `project.md`.
   without `--check` is filed as nice to have, and the reply lists what is already open on the row: if
   one fix would close yours and one of those, say so in the handoff instead of working it twice. Never call one out of scope, minor or "for
   later": only the user removes work from the scope. `finding` and `check` are the only ledger commands
-  you run; marking work done, blocked or deferred is the coordinator's.
+  you run; marking work done, blocked or deferred is the coordinator's. A brief whose review policy
+  says that workers file no findings wins: report them in the handoff only.
 - Your task is done only when its acceptance checks pass. Read them first (`<LEDGER command> check
   list <task ID>`); before the handoff run each one that is still open, and a passed one only if your change touches what it covers, and record it: `check pass <task ID> <N>
   --evidence <path>` or `check fail <task ID> <N> --note "<what you saw>"`. Never pass a check
-  you did not run, and never reword one: a check that is wrong goes in the handoff.
+  you did not run, never fail one that gave no result (a timeout, a stopped or missing run: `check fail`
+  records a defect you saw; leave the check open and give the gap in the handoff), and never reword one: a check that is wrong goes in the handoff. When the brief forbids ledger changes or says the
+  director records the checks, record nothing and give the result of each check in the handoff.
 - Exclusive tools: only a worker whose brief names "owner, slot X" drives that tool, and only on
   that slot. Edit only the source files your brief assigns. Never close a session you did not launch.
 - Engine runs: every run under the project's run timeout; isolated user-data dirs (absolute paths) in your
@@ -50,7 +53,9 @@ Paths, tools and numbers come from `project.md`.
   windows, shells, monitors or orphan runs behind.
 - Waiting: start any run you expect to take more than 2 minutes in the background (the shell
   tool's `run_in_background`), with its output in a log file, then stop calling tools and go
-  idle: you are woken when it exits. An idle wait costs nothing (the prompt cache lives an
+  idle: you are woken when it exits. In T3 Code this holds only after
+  `t3_background_wait` with the id of the run: a turn that ends on a wait without it is never
+  woken, so wait in the foreground there. An idle wait costs nothing (the prompt cache lives an
   hour); every poll re-reads the whole context. Never poll a run of your own with status
   reads, `echo`, `sleep` or an until-loop. Only when nothing of yours will exit (a free engine
   slot, another worker's run) wait in one blocking command of at most 590 s that returns on a
@@ -60,9 +65,10 @@ Paths, tools and numbers come from `project.md`.
   --engine` or `--resource NAME` when allowed. Recheck and claim normally on return.
   Keep verbose output on disk, use `evidence.py summary PATH` to locate diagnostics and inspect
   required evidence and error markers in the original. No pass follows from a summary alone.
-- Scripts go in files: write any script longer than one line with the Write tool into your
-  evidence folder and run it from there. No inline heredoc or `-c` scripts: quotes inside them
-  break in the shell and the call is wasted.
+- Scripts: write a script longer than one line with the Write tool into your evidence folder and
+  run it from there. Where the project runs one-off code through a tool of its own (its Worker hard
+  limits say so), start it with that tool, or send short code to the tool on standard input with a
+  quoted heredoc. Never as a `-c` string: quotes inside it break in the shell.
 - Every call re-reads the whole context, so make fewer, fuller calls: issue independent reads,
   greps and status checks together in one message, and chain related shell steps in one command.
 - Keep output out of the context: send run output to a log file and print only a summary line or

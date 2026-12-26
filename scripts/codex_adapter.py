@@ -65,8 +65,13 @@ MAJOR_REVIEW = (
 )
 
 
-def instructions(name, runtime="Codex", *, installed=True):
+def instructions(name, runtime="Codex", *, installed=True, project=None):
     metadata, body = role(name)
+    # Name the one file that exists. A list of candidates makes the reader open paths that are not there.
+    config = project_config(Path(project) if project else Path.cwd())
+    limits = (config.relative_to(Path(project) if project else Path.cwd()).as_posix() if config else
+              ".codex/game-studio/project.md, .claude/game-studio/project.md or .claude/skills/game-studio/project.md "
+              "(first existing)")
     if runtime.lower() in ("codex", "antigravity", "claude") and "Skill" in [tool.strip() for tool in metadata.get("tools", "").split(",")]:
         action = re.compile(r"(?m)^\*\*First action[^\n]*\*\*[^\n]*(?:\n[^\n]+)*")
         matches = list(action.finditer(body))
@@ -88,8 +93,8 @@ def instructions(name, runtime="Codex", *, installed=True):
         runtime.upper() + " RUNTIME: You are a fresh " + name + " worker, never the coordinator.\n"
         "Studio directory: " + str(skill) + ". Use the supplied worker rules and project limits. "
         "If absent, read references/worker-rules.md there and the Worker hard limits section of "
-        ".codex/game-studio/project.md, .claude/game-studio/project.md or .claude/skills/game-studio/project.md "
-        "(first existing). Look up other sections only as needed. The launch brief defines owned files, acceptance, "
+        + limits + ". Look up other sections only as needed. "
+        "The launch brief defines owned files, acceptance, "
         "resource limits and evidence location. Higher-priority runtime and user instructions win.\n"
         "Claude tool names/frontmatter below are role guidance, not " + runtime + " tool grants. "
         "Use only available authorized tools. Never spawn sub-workers. "
@@ -205,6 +210,7 @@ def direct_block(mode="direct"):
         f"{ROOT / 'skills/game-studio/references/hybrid.md'} (read before selection or resume). "
         "Use project.md `hybrid_review` and `verification_mode`. "
         "Implement and verify individual requests directly without delegation or queue draining. "
+        "In a goal never ask the user or park a choice for them: decide, note it on the task, go on. "
         if mode == "hybrid" else
         "## Direct mode (default)\n"
         "Implement and verify the requested change yourself. Skip worker briefs, delegation, handoffs "
@@ -453,7 +459,7 @@ def brief(args, *, task=None):
             "## Worker hard limits", "## Resource caps", "## Exclusive tool slots", "## Opt-in policies")))
     model = getattr(args, "model", None) or MODELS[args.tier]
     return {"task_name": args.task_name, "fork_turns": "none", "model": model,
-            "message": instructions(args.role, getattr(args, "runtime", "Codex"), installed=False) +
+            "message": instructions(args.role, getattr(args, "runtime", "Codex"), installed=False, project=project) +
             "\n\nWORKSPACE: " + str(project) +
             "\nCHUNK MODEL: " + model + "\n\nCANONICAL WORKER RULES\n" + rules +
             "\n\nPROJECT SETTINGS AND HARD LIMITS (" + str(config) + ")\n" + settings + "\n\nTASK BRIEF\n" + task +
