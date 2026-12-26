@@ -488,7 +488,31 @@ class T3Tests(unittest.TestCase):
             self.args.role = "qa"
             with self.assertRaisesRegex(ValueError, "external review"):
                 t.launch(self.root, self.args)
+            cross = self.brief(3)
+            cross.role, cross.provider = "visual-review", "codex"
+            self.assertEqual(t.launch(self.root, cross)["provider"], "codex")
             self.assertEqual(t.launch(self.root, self.brief(2))["provider"], "antigravity")
+
+    def test_antigravity_executed_model_suffix_matches_in_finish(self):
+        self.rows["parent"] = dict(threadId="parent", projectId="project", providerInstanceId="antigravity", status="running")
+        with patch.object(ledger, "_me", [("antigravity", True)]):
+            args = self.brief(1)
+            args.task_file.write_text(args.task_file.read_text().replace("test-model", "auto"))
+            path = self.root / "capabilities.json"
+            path.write_text(json.dumps(self.catalog()))
+            args.provider, args.model, args.capabilities, args.parent_thread = "antigravity", None, path, "parent"
+            payload = t.launch(self.root, args)
+            self.rows["thread:ag"] = dict(threadId="thread:ag", projectId="project", parentThreadId="parent",
+                title=payload["title"], providerInstanceId="antigravity", model="gemini-helium", runCount=1,
+                latestRunId="run", status="completed", worktreePath=None)
+            t.bind(self.root, SimpleNamespace(task=1, title=payload["title"], delegate_id="node:ag"))
+            base = dict(taskId="node:ag", childThreadId="thread:ag", childRunId="run", latestTerminalRunId="run",
+                        workState="result_available", status="completed", latestTerminalStatus="completed",
+                        hasPendingChildRuns=False, providerInstanceId="antigravity", model="gemini-helium",
+                        summary=json.dumps(self.handoff))
+            with self.assertRaises(ValueError):
+                t.finish(self.root, 1, dict(base, executedModel="gemini-helium-low"))
+            self.assertEqual(t.finish(self.root, 1, dict(base, executedModel="gemini-helium-xhigh"))["handoff"], self.handoff)
 
     def test_ownership_checks_dependencies_caps_and_worktree(self):
         for sql in ("UPDATE tasks SET agent='claude' WHERE id=1",

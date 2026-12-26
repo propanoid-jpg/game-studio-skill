@@ -348,7 +348,7 @@ def launch(project, args):
     worker = route(project, args, who)
     parent = getattr(args, "parent_thread", None)
     check_holds(d, worker)
-    if "antigravity" in (who, worker) and args.role in ("qa", "visual-review") and studio.caps(project)["external_review"]:
+    if who == worker == "antigravity" and args.role in ("qa", "visual-review") and studio.caps(project)["external_review"]:
         raise ValueError("Use codex_adapter.py review for this project's external review.")
     args = resolve_brief(args, who, worker)
     message = worker_message(project, args, worker)
@@ -496,13 +496,29 @@ def bind(project, args):
     return current
 
 
+def executed_model_ok(record, result):
+    model = record["model"]
+    if not result.get("model") and not result.get("executedModel"):
+        return False
+    if result.get("model", model) != model:
+        return False
+    executed = result.get("executedModel")
+    if not executed or executed == model:
+        return True
+    if record.get("provider") == "antigravity":
+        level = (record.get("options") or {}).get("thought_level")
+        allowed = re.escape(level) if level else r"(?:low|medium|high|xhigh)"
+        return bool(re.fullmatch(rf"{re.escape(model)}-(?:tiered-)?{allowed}", executed))
+    return False
+
+
 def finish(project, task, result):
     """Match the completion delivered to the parent with the saved native assignment."""
     record = next((r for r in running(project) if r["task"] == task and r["agent"] == coordinator()), None)
     if (not record or not record.get("delegateId") or not isinstance(result, dict)
             or result.get("taskId") != record["delegateId"] or result.get("remoteChild")
             or result.get("providerInstanceId") != record["provider"]
-            or (result.get("executedModel") or result.get("model")) != record["model"]
+            or not executed_model_ok(record, result)
             or result.get("workState") != "result_available" or result.get("status") != "completed"
             or result.get("hasPendingChildRuns") is not False or result.get("hasPendingQuestion")
             or result.get("pendingApproval") or not result.get("childThreadId") or not result.get("childRunId")
