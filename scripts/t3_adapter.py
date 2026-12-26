@@ -512,6 +512,16 @@ def executed_model_ok(record, result):
     return False
 
 
+def terminal_run_ok(child_run, latest_run):
+    if not child_run or not latest_run:
+        return False
+    if latest_run == child_run:
+        return True
+    first = re.fullmatch(r"(.+:ordinal:)(\d+)", str(child_run))
+    last = re.fullmatch(r"(.+:ordinal:)(\d+)", str(latest_run))
+    return bool(first and last and first.group(1) == last.group(1) and int(last.group(2)) >= int(first.group(2)))
+
+
 def finish(project, task, result):
     """Match the completion delivered to the parent with the saved native assignment."""
     record = next((r for r in running(project) if r["task"] == task and r["agent"] == coordinator()), None)
@@ -522,12 +532,12 @@ def finish(project, task, result):
             or result.get("workState") != "result_available" or result.get("status") != "completed"
             or result.get("hasPendingChildRuns") is not False or result.get("hasPendingQuestion")
             or result.get("pendingApproval") or not result.get("childThreadId") or not result.get("childRunId")
-            or result.get("latestTerminalRunId") != result["childRunId"]
+            or not terminal_run_ok(result.get("childRunId"), result.get("latestTerminalRunId"))
             or result.get("latestTerminalStatus") != "completed"
             or record.get("threadId", result["childThreadId"]) != result["childThreadId"]
-            or record.get("runId", result["childRunId"]) != result["childRunId"]):
+            or record.get("runId", result["latestTerminalRunId"]) != result["latestTerminalRunId"]):
         raise ValueError("Pending, failed or mismatched native completion. Inspect the original task.")
-    record.update(threadId=result["childThreadId"], runId=result["childRunId"])
+    record.update(threadId=result["childThreadId"], runId=result["latestTerminalRunId"])
     response = collect_one(project, record, threads(project), result.get("summary"))
     if "handoff" in response:
         record["output"] = response["handoff"]
