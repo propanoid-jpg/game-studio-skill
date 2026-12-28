@@ -60,6 +60,15 @@ class HybridHookTests(unittest.TestCase):
         for text in ("Never restart Godot per frame", "Record one image per frame", "One launch per clip"):
             self.assertEqual(self.launch(prompt=text), {})
 
+    def test_staged_member_is_not_relaunched(self):
+        self.ledger("add", "Check the menu", "--row", "UI", "--after", "1", "--check", "Inventory opens in the game")
+        prompt = "LEDGER: #1\nVERIFY: batch 2\nLONG RUNS: none"
+        self.assertEqual(self.launch(prompt=prompt), {})
+        self.ledger("start", "1")
+        self.ledger("stage", "1", "--for", "2")
+        self.assertIn("staged", self.launch(prompt=prompt)["permissionDecisionReason"])
+        self.assertEqual(self.launch(prompt="LEDGER: #2\nVERIFY: inventory"), {})
+
     def test_a_hold_stops_launches_of_its_own_coordinator(self):
         self.assertEqual(self.launch(), {})
         self.ledger("hold", "--mine")

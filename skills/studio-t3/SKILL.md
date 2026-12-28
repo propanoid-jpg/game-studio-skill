@@ -115,8 +115,9 @@ rules and role restrictions. Never use an extra top-level thread for a child.
   the task a second time. Keep the thread dedicated to one run.
 - Use `T3 collect --task 42` or `T3 collect` for this director's running assignments. Check
   the actual handoff, files, tests, logs and images under the normal review rules. A ready
-  reply is a request for review. Only the director records checks and closes or requeues
-  the task. Release leases only after confirming worker exit.
+  reply is a request for review. With `VERIFY: batch ID`, review the changed files and
+  stage the task for that verifier. Shared checks remain open. Only the director records
+  checks and stages, closes or requeues tasks. Release leases only after confirming worker exit.
 
 ## Pause and recovery
 

@@ -12,7 +12,7 @@ root="${CLAUDE_PROJECT_DIR:-$PWD}"
 [ -f "$root/.claude/game-studio/project.md" ] || [ -f "$root/.claude/skills/game-studio/project.md" ] || exit 0
 due=$("$(dirname "$0")/git-due.sh" "$root" 2>/dev/null | tr -d '"\
 ')
-msg="game-studio: worker report. Review it with the checklist (visual work needs its visual-review); ledger: done only when accepted, every gap a finding on its row, only the user defers; refill free slots from ledger next unless paused. No reply for no change.${due:+ $due}"
+msg="game-studio: worker report. Stage READY changes for their verifier. Collect failures before repairs. Review proof once, keep independent visual-review and mark done only when accepted. Record gaps, only the user defers. Refill from ledger next unless paused. No reply for no change.${due:+ $due}"
 # Did the worker load the skills its brief named? (silent when it did, or when it cannot tell)
 for c in python python3 py; do
   if "$c" -c "" >/dev/null 2>&1; then

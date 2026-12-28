@@ -26,7 +26,13 @@ Coordinator (or `game-studio:coordinator-helper`). Follows section 15 of the `ga
 5. Claude role agents carry the hard limits and read the "Worker hard limits" section of `project.md`
    themselves: paste neither. For a Codex or general-purpose launch paste both that section and the
    "Hard limits" block from `${CLAUDE_PLUGIN_ROOT}/skills/game-studio/references/worker-rules.md`.
-   Set SKILL DIR to `${CLAUDE_PLUGIN_ROOT}/skills/game-studio`, give the task one testable outcome, and name start points (files, functions, line anchors). Set `LONG RUNS: none` and write only the short check (minimum affected evidence and any required build/parse at the project verification checkpoint); set no limit on calls, images or rounds; name long runs on that line on two kinds of task only: the final check of a finished build, and a sweep the user asked for in their own words. Use `SKILLS: none (reason)` when project examples suffice. Otherwise name one
+   Set SKILL DIR to `${CLAUDE_PLUGIN_ROOT}/skills/game-studio` and name the outcome and start points.
+   In `milestone` plan one verifier `--after` the builders. Give builders and repairers
+   `VERIFY: batch ID` and ask for READY with changed paths and affected checks. Give the
+   verifier or sole owner the actual focused checks, one run per compatible setup at the
+   integrated checkpoint. Keep mandatory prerequisites. Set `LONG RUNS: none` except for
+   final checks on a finished build or a sweep requested by the user.
+   Use `SKILLS: none (reason)` when project examples suffice. Otherwise name one
    or two domain skills that match the chunk, by exact name (`game-studio:<name>`), picked from
    `${CLAUDE_PLUGIN_ROOT}/skills/game-studio/references/skill-catalogue.md` (the bundled Godot,
    Blender, engine-neutral and problem-solving skills by chunk type) or from another installed plugin; a worker

@@ -5,7 +5,7 @@ numbers exact. Claims must be checkable from the listed paths.
 
 ```text
 <TASK NAME> - <ROLE> - HANDOFF <YYYY-MM-DD>
-Status: COMPLETE | PARTIAL (paused/stopped) | BLOCKED (<blocker, owner>)
+Status: READY (awaiting batch verification) | COMPLETE | PARTIAL (paused/stopped) | BLOCKED (<blocker, owner>)
 Evidence: <evidence folder>; index/README if any.
 Constraints honoured: <e.g. headless only, max N runs, not the slot owner, no format change>
 
@@ -20,6 +20,7 @@ DECISIONS
 - <decision> - reason: <why>; alternatives rejected: <each one you weighed, or none>.
 
 RESULTS
+- READY only: <verification task ID, changed inputs, pending task/check numbers, existing evidence and mandatory gates completed>. Omit unrun result sections. Pending batch checks stay open without a failure or finding.
 - Verification summary per affected check: <number, changed inputs, verified or unverified, exit status, exact proof path, reused or newly captured. Summarise any gap and next owner>
 - Tests: <command> -> <N pass / M fail / K timeout>; results file: <path>. Logs grep clean: yes/no.
 - Corpus: <area>: <seeds> seeds, <invalid> invalid, <fallback> fallbacks, max <t> s, showcase hash stable: yes/no.
@@ -30,8 +31,7 @@ RESULTS
 - Evidence pruned: yes/no; folder size <N>; kept: <handoff, criteria, references, boards, ...>.
 
 NOT DONE / LIMITS
-- <what is not verified or not claimed, honestly. Anything here that is work still owed is also
-  either the PARTIAL resume point below or a ledger finding; prose alone loses it.>
+- <unverified work, its assigned verification task, resume point or finding as applicable>
 
 FINDINGS (gaps and defects I did not fix; each one is already in the ledger on its scope row)
 1. [S0|S1|S2|S3] ledger finding <id>, row <key>: <finding> - evidence: <path, seed, command, log line>.

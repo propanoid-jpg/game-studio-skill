@@ -74,7 +74,8 @@ harness, integration, UI and feedback, tuning hooks. Updates the docs that own t
 **Allowed:** edit the files named in the brief; engine runs within caps. No exclusive tools unless
 the brief grants a slot.
 
-**Hands off when:** acceptance criteria pass (or a documented blocker remains); names the next owner
+**Hands off when:** implementation is READY for assigned batch verification, the solo checks pass
+or a documented blocker remains. Names the next owner
 for any sweep, art or balance follow-up.
 
 ---
@@ -159,7 +160,8 @@ that self/probe comparisons pass, spec discrepancies as findings.
 
 ## Integration/validation worker
 
-**Responsibilities:** on the final check of a finished build, or on a sweep the user asked for: seed sweeps (fixed seeds plus a bounded
+**Responsibilities:** combine focused checks on a completed batch and map results to each task.
+On the final check of a finished build or a sweep the user asked for, run seed sweeps (fixed seeds plus a bounded
 random batch), forced-fallback checks, campaigns, smoke slices, comparison rounds; fixes comparison
 near-misses in code or placement (not in art sources or criteria).
 

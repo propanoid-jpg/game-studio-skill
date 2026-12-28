@@ -11,6 +11,10 @@ Reviewing is reading: fixes the review finds go to a worker, not into your own e
 Follows section 4 of the `game-studio` skill (`${CLAUDE_PLUGIN_ROOT}/skills/game-studio/SKILL.md`).
 
 1. Open the handoff (`$ARGUMENTS`, or `<evidence_dir>/<stream>/<task>/handoff.txt`).
+   For READY review scope, changed inputs and mandatory prerequisites, then after exit
+   `stage ID --for VERIFIER` and go to cleanup. Continue implementing the other parts.
+   Pending batch checks stay open without a retry. At verification, collect results
+   across the batch and group repairs by cause before rechecking the affected cases.
 2. Go through `${CLAUDE_PLUGIN_ROOT}/skills/game-studio/templates/review-checklist.md` item by item:
    - open the key images yourself, including one ordinary-gameplay view for visual work;
    - check claims against results files and logs, each once: a pass you confirmed in an earlier
@@ -24,7 +28,8 @@ Follows section 4 of the `game-studio` skill (`${CLAUDE_PLUGIN_ROOT}/skills/game
    On first failure check for accidental constraints, missing ownership and stale evidence.
    After two failed reviews diagnose before another build. Keep unmet requirements open.
    A changed implementation invalidates only evidence it can affect.
-   Once complex design is settled, validation by corpus, bots or a long suite waits for the final check of the finished build (one QA task; never a new run per return), on a fresh mid-tier worker; fixed named runs go to the cheapest tier. A returned task keeps its short check and gets no long run.
+   Corpus, bots and long suites wait for the final check of the finished build (one QA task).
+   A shared short check runs once on the assembled batch. Accept the verified members before the verifier.
 4. Mark the accepted task `done` in the ledger; check every gap the handoff or your review names
    is a ledger finding on its scope row and add any that is missing (`finding --from <task ID> --row`);
    record decisions in the decision log; add knowledge-base updates to the note of the queued "Vault updates" ledger task (`requeue ID --note`) if a vault is configured (one knowledge-keeper brief per milestone or five lines; at once for a user decision). Launch S0 findings now; the rest come up through `next`. Never drop, park or rule out a finding: only the user defers. Take a `snapshot` after the batch.

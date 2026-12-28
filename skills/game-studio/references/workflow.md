@@ -15,7 +15,7 @@ content, UI, art and tuning at any stage. Paths and tools come from `project.md`
    reuse existing plan docs. Status, rulings and progress never go into the plan doc: status is
    the ledger, rulings are short dated entries in the decision log.
 5. Order: data and logic before presentation; prep before exclusive-tool work; that work before the final check of the build. Pull non-exclusive parts of later phases forward.
-6. Launch as many parallel workers as the caps allow; one owner per exclusive-tool slot.
+6. Plan [batch verification](qa.md#batch-verification) before launching. Use one owner per exclusive-tool slot.
 
 ## 2. Implementation order (every worker)
 
@@ -48,8 +48,8 @@ obsolete compatibility paths in the system you change (not unrelated ones).
    seed, same view) in every before set and derive each threshold from that measured noise; drop
    and list a check that cannot separate the before state from noise instead of clamping it.
 5. **Lock** the criteria. Implement.
-6. **Compare** each iteration into a new folder; inspect crops, overlay and diff at full size.
-7. **Iterate the implementation** until checks pass. Never loosen thresholds, move regions or mask
+6. **Compare** the assembled changes at the checkpoint in a new folder. Inspect crops, overlay and diff at full size.
+7. **Group corrections** before rechecking affected views. Never loosen thresholds, move regions or mask
    changed content. If the requirement genuinely changes, version the reference and criteria with a
    written justification. Rebuild a reference after a failure only from before-data and the spec
    (same regions and formula, written reason), never from after pixels. **Unreachable
@@ -122,9 +122,11 @@ output that has not been compared against them is a draft.
   before grepping raw docs for a knowledge question. Repo docs stay the authority, cited by
   path with their hash; they are never copied into the vault's `raw/` folder.
 
-## 7. Definition of done (worker)
+## 7. Handoff and acceptance
 
-- Acceptance criteria met, or an honest BLOCKED with the exact blocker.
+- A builder assigned `VERIFY: batch ID` hands off READY for that verification task after the
+  full edit or repair set. Include changed inputs and affected checks. Keep mandatory prerequisites.
+  For interrupted or blocked work give the exact resume point. At acceptance require all of the following.
 - Changed code builds/parses; affected scenes/levels load; the task's short check passes; logs grep clean.
 - Visual changes: locked criteria pass on final captures at every resolution, plus a written manual
   review as a player.

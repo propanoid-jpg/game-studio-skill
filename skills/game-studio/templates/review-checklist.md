@@ -1,11 +1,13 @@
 # Coordinator review checklist (every handoff)
 
-Run through this before accepting. Accepting takes minutes, not a re-run of the worker's job; if
-something needs re-running, that is a follow-up brief.
+For READY, check scope, changed inputs, required prerequisites and cleanup. After worker exit
+use `stage ID --for VERIFIER`, release leases and continue the batch. Leave planned checks open.
+Use the full evidence and quality checklist at the combined checkpoint. Review each proof
+once. Collect all independent failures before routing repairs.
 
 ## Evidence
 
-- [ ] Handoff exists at the stated path; status is explicit (COMPLETE / PARTIAL / BLOCKED).
+- [ ] Handoff exists at the stated path with explicit status. READY awaits verification.
 - [ ] Opened the key images myself (final captures, overlays), including one ordinary-gameplay view
       for visual work. They show what the handoff claims.
 - [ ] Numbers are traceable: results files, corpus tables, balance tables exist.
@@ -48,7 +50,7 @@ something needs re-running, that is a follow-up brief.
 
 ## Decide and record
 
-- [ ] Verdict: accept / follow-up brief on the same task (same worker if running, else fresh).
+- [ ] Verdict: stage READY work, accept proven work, or group repairs on the original tasks.
 - [ ] Ledger: accepted task marked `done`; decisions in the decision log; `snapshot` taken after the batch.
 - [ ] Vault (when configured): any decision or system fact introduced, and any reported vault gap, is in the note of the "Vault updates" ledger task for the next batched knowledge-keeper brief; decision log updated.
 - [ ] Every gap the handoff or the review names is a ledger finding on its scope row (S0 launched now); none dropped, parked or called out of scope. Only the user defers.

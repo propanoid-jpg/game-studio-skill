@@ -34,6 +34,7 @@ def reconcile(project):
         raise ValueError("No live ledger. Restore the project ledger before launching workers.")
     con = sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)
     try:
+        ledger.prepare_reader(con)
         status = ledger.status_line(con)
         running = list(con.execute("SELECT id,owner FROM tasks WHERE status='running'"))
     finally:

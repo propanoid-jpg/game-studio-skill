@@ -4,6 +4,13 @@ Run from the game root. Prefix each command below with Python and the absolute p
 
 ## Coordinator loop
 
+In `milestone` follow [batch verification](qa.md#batch-verification). For multiple owners
+plan one verification task `--after` the builders. Use `stage 42 43 --for 44` after their
+READY handoffs. Task 44 is the only early consumer. Read `focus 44` for grouped checks.
+Use `check invalidate 42 2 --note "Camera changed"` for stale evidence. Requeue the
+verifier and affected builders for repairs, then restage. A verifier waits for its
+members to be accepted before it closes. Other dependencies still require acceptance.
+
 1. Run ledger.py whoami, status and next 3. The task rows go to stdout and capacity advice goes to stderr. Inspect the runtime's actual capacity and resource leases before launching. Running tasks approximate occupied slots. If the harness restricts parallelism, report the limit. If the problem is a conflicting lease, pick independent work.
 2. Run `ledger.py focus ID ...` for one to eight tasks or `focus --row KEY` for active work and candidates. Read full criteria with `show ID` wherever shortened or required. Respect assignment and hold. Follow the runtime's launch order. Run start ID --owner ROLE only for a successful launch.
 3. On return, refresh the affected IDs. Verify each check against the handoff. Use check pass ID N --evidence PATH or check fail ID N --note "observed defect" --evidence PATH. For an independent Claude verdict include --reviewer ID (agent ID or T3 `delegateId`) from the visual-review or QA launch. Add missing checks with check add. If its children must finish first, requeue with a note after handoff. Inspect the parent again after the last child.

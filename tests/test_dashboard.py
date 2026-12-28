@@ -38,6 +38,8 @@ class DashboardTests(unittest.TestCase):
         result = dashboard.delivery(events, 50010)
         self.assertEqual((result["finished"], result["cycle"], result["failed"]), (1, 50002, 1))
         self.assertEqual((result["resolved"], result["requeues"], result["net"]), (1, 1, -1))
+        events.append(dict(kind="status", id=4, was="running", to="queued", verifier=5, ts=50008))
+        self.assertEqual(dashboard.delivery(events, 50010)["requeues"], 1)
         events.append(dict(kind="status", id=1, was="done", to="queued", ts=50008))
         self.assertEqual(dashboard.delivery(events, 50010)["finished"], 0)
 

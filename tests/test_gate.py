@@ -82,6 +82,20 @@ class GateTests(unittest.TestCase):
         self.ledger("done", "1")
         self.assertIn("is done", self.launch("feature-dev", brief % 1)["permissionDecisionReason"])
 
+    def test_stage_removes_finished_builder_from_launch_choices(self):
+        self.ledger("row", "add", "1", "Row")
+        self.ledger("add", "build", "--row", "1", "--check", "The gate opens from inside")
+        self.ledger("add", "verify", "--row", "1", "--after", "1", "--check", "A player can enter the town")
+        brief = "LEDGER: your task 1\nVERIFY: batch 2\nLONG RUNS: none"
+        self.assertIn("verification task", self.launch("feature-dev", brief.replace("batch 2", "batch 9"))["permissionDecisionReason"])
+        self.assertEqual(self.launch("feature-dev", brief), {})
+        self.ledger("start", "1")
+        self.ledger("stage", "1", "--for", "2")
+        self.assertIn("staged", self.launch("feature-dev", brief)["permissionDecisionReason"])
+        self.assertEqual(self.launch("integration", "LEDGER: your task 2"), {})
+        self.ledger("start", "2", "--owner", "integration")
+        self.assertIn("already running", self.launch("integration", "LEDGER: your task 2")["permissionDecisionReason"])
+
     def test_repeated_failed_check_requires_diagnosis(self):
         brief = "LEDGER: python ledger.py; your task 1 on scope row 1\nEvidence folder: ev/a/b/"
         self.ledger("row", "add", "1", "Row")
@@ -137,6 +151,9 @@ class GateTests(unittest.TestCase):
         os.utime(fresh, (fresh.stat().st_mtime + 1,) * 2)
         self.assertEqual(self.launch("art-owner", fix + "\nNEW EVIDENCE: new.png"), {})
         self.ledger("check", "pass", "1", "1", "--evidence", "view.png")
+        self.assertIn("results already", self.launch("art-owner", brief)["permissionDecisionReason"])
+        # A later regression needs a repair, but its retry count starts afresh after a pass.
+        fail("left")
         self.assertEqual(self.launch("art-owner", brief), {})
 
     def test_a_pile_of_open_follow_ups_needs_a_root_cause_brief(self):

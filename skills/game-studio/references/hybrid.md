@@ -45,14 +45,14 @@ project job by ID. When there is no notification or independent work, use one
 `codex_adapter.py wait --project . --resource NAME --task ID` or `--engine`.
 An available slot still needs the normal checks and claim. A timeout grants nothing.
 
-Specify the minimum final evidence in VERIFY. Follow `verification_mode` under
-Worker hard limits. Default `milestone` groups related edits and fixes. Check earlier
-only for a decision, risk or required gate. In `acceptance` defer optional verification
-until handoff. In `strict` check each real fix. Use cheap previews while iterating,
-combine compatible views, and reuse passing evidence until its inputs change.
-Preserve final affected checks, independent review and project restrictions on suites.
-For documents read back the result. For logic use a focused scenario. For art check
-the assembled scene at the required views. Run regression QA at the project boundary.
+Follow [batch verification](qa.md#batch-verification) under `verification_mode`. In
+`milestone` (default), finish the whole outcome before running routine checks. For multiple
+owners plan one verifier `--after` the builders. Give them `VERIFY: batch ID`, review their
+READY handoffs and `stage BUILDER --for ID`. A solo director does the cycle directly.
+Collect every independent result in one pass, fix the group and recheck only affected cases.
+Only S0, a mandatory gate or a real dependency warrants an early check. Keep required
+evidence, independent reviews and suite limits. In `acceptance` defer optional checks to
+handoff. In `strict` check each real fix.
 
 - **Animation batches.** Animation capture is always batched, including acceptance. Submit all required times and views together. Load once per compatible scene, subject and clip, then sample in-process. Never launch per frame, even in parallel. Reuse the resulting sequence for independent review. If batching is unavailable, fix or report the capture limitation before a sweep.
 
@@ -92,7 +92,9 @@ Only attribute verdicts actually received. Missing or inconclusive verdicts stay
    Include optional cleanup only when it unblocks required work or the user requested it.
 3. Pick one testable outcome and usually 3-8 related tasks. Take fewer for risky or
    isolated changes. Never pad a batch. State the outcome, IDs, constraints, owners
-   and integration check before execution. Start each task only when ready to work.
+   and integration check before execution. Include all related ready changes in the outcome.
+   A limit on how many rows a command shows is not a verification boundary.
+   Start each task only when ready to work.
    If a claim fails, refresh ownership and replan.
 
 ## Ownership and worker selection
@@ -139,7 +141,7 @@ Only attribute verdicts actually received. Missing or inconclusive verdicts stay
 - Give each delegate IDs, allowed files, expected behavior, constraints and concrete
   checks. Apply required worker hard limits and launch safeguards. Parallelize only
   independent changes with disjoint writes and available resource leases. No extra
-  handoff document is required by Hybrid mode. Ask for changed paths and test evidence.
+  handoff document is required by Hybrid mode. Ask for changed paths, affected checks and existing proof.
 - After a failure diagnose before retrying. After two failed attempts stop repeating
   the assignment, take over or escalate to a stronger permitted model for root cause.
   Preserve failed evidence. Record real blockers and continue independent work.
@@ -154,7 +156,7 @@ Lift it with `hold --off` when the user says to resume.
 
 ## Review and resume
 
-Inspect diffs and evidence, verify the combined outcome with focused integration or
+Resume staged work from `focus` on its verifier. Inspect diffs and evidence, verify the combined outcome with focused integration or
 gameplay checks and honor independent review gates. Only close tasks with verified
 checks. Apply the review policy above to regressions (linked findings by default). Requeue unfinished work with a precise
 note and release resources after workers stop. Never close on a worker report alone.

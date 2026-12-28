@@ -122,7 +122,7 @@ a missing vault with ad-hoc docs.
 
 ## Worker hard limits (every worker reads this section)
 
-- `verification_mode` `milestone`. Group related edits and corrections before focused verification. Use `strict` to check each real fix or `acceptance` to defer optional checks to handoff. Required gates always apply.
+- `verification_mode` `milestone`. Finish the entire batch, verify together, group repairs and recheck only affected cases. With `VERIFY: batch ID` return READY and leave shared checks to that verifier. Use `strict` to check each real fix or `acceptance` to defer optional checks to handoff. Required gates always apply.
 
 - `hybrid_review` `all` (default). Set to `major` for report-only reviewers and director triage of S0/S1.
 

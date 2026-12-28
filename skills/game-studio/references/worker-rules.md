@@ -37,12 +37,23 @@ Paths, tools and numbers come from `project.md`.
   later": only the user removes work from the scope. `finding` and `check` are the only ledger commands
   you run; marking work done, blocked or deferred is the coordinator's. A brief whose review policy
   says that workers file no findings wins: report them in the handoff only.
-- Your task is done only when its acceptance checks pass. Read them first (`<LEDGER command> check
-  list <task ID>`); before the handoff run each one that is still open, and a passed one only if your change touches what it covers, and record it: `check pass <task ID> <N>
-  --evidence <path>` or `check fail <task ID> <N> --note "<what you saw>"`. Never pass a check
-  you did not run, never fail one that gave no result (a timeout, a stopped or missing run: `check fail`
-  records a defect you saw; leave the check open and give the gap in the handoff), and never reword one: a check that is wrong goes in the handoff. When the brief forbids ledger changes or says the
-  director records the checks, record nothing and give the result of each check in the handoff.
+- Read acceptance criteria once from the brief or `check list ID`. In `milestone` (default),
+  finish the whole assigned batch before testing. Write tests alongside the changes. Skip routine
+  builds, tests, renders and captures after individual edits. Check early only for a mandatory gate,
+  an actual blocker or a decision that cannot proceed without that result. State the reason.
+- `VERIFY: batch ID` assigns shared checks to that verification task. Implement or repair the
+  entire brief, then return READY with changed inputs, affected check numbers and any existing
+  evidence. Leave shared checks open. READY neither accepts the work nor requires a retry.
+- At verification, run each distinct check once on settled inputs. Join matching jobs and reuse
+  valid proof. Collect all independent failures before editing. Report them by cause in a
+  verification-only brief. If you own repairs, fix the group together, then rerun the affected focused checks
+  once. Repeat only for changed inputs or missing results. Escalate S0 immediately.
+- Follow `verification_mode` in Worker hard limits. In `acceptance` defer optional checks to handoff.
+  In `strict` check each real fix. Always preserve mandatory gates and independent review.
+  Missing, interrupted or timed-out runs stay unverified. Report gaps without failing or rewording checks.
+- Record only observed results with `check pass ID N --evidence PATH` or
+  `check fail ID N --note "observed defect"`. If the director records checks or the brief
+  forbids ledger writes, report the results with evidence in the handoff only.
 - Exclusive tools: only a worker whose brief names "owner, slot X" drives that tool, and only on
   that slot. Edit only the source files your brief assigns. Never close a session you did not launch.
 - Engine runs: every run under the project's run timeout; isolated user-data dirs (absolute paths) in your
@@ -79,15 +90,13 @@ Paths, tools and numbers come from `project.md`.
   script of your own that resizes. A picture over 1568 px on a side is shrunk when you open it, so
   judge detail on a 1:1 crop and use the whole frame only for the overall read.
 - A target image decides the look (a concept sheet, location plate, mockup or reference frame
-  the task names). Before you build, list its signature elements, numbered, in the handoff. The
-  work is done only with a frame of the result from the target's viewpoint beside the target at
-  native resolution and each element marked present or missing; code and passing tests alone are
-  PARTIAL. When the target contradicts the written design, build neither: report it.
-- Effort is not rationed: there is no limit on tool calls, images or repair rounds. Work until the
-  acceptance checks pass. After two failures with the same cause stop repeating the approach: find the
-  root cause, then change the method. Hand off PARTIAL only for a blocker you cannot remove (a missing
-  file, lease, ruling or tool), with the exact resume point. The machine caps of `project.md`
-  (engine runs, art-tool slots, memory, disk) still bind.
+  the task names). Before you build, list its signature elements, numbered, in the handoff. Final
+  acceptance requires a frame of the result from the target's viewpoint beside the target at
+  native resolution and each element marked present or missing. A READY handoff
+  names the pending views. Report any conflict between the target and the written design.
+- Finish the assigned phase within the project caps. After two failures with the same cause,
+  diagnose and change the method before another attempt. Use PARTIAL for interrupted work or
+  an unresolved gap, with the exact resume point.
 - Start `handoff.txt` early and keep it current, so a hang or a full context loses nothing.
 - "All" means all: cover the whole set the brief names; report the counts and list every
   exclusion with its reason.
@@ -97,7 +106,16 @@ Paths, tools and numbers come from `project.md`.
   references and sketches, before-data, review boards and reusable scripts. Check free disk before
   long batches; stop and report below the project's minimum free disk.
 - Grep every run log for the engine's error markers before trusting a round.
-- Short checks only. Read `verification_mode` under Worker hard limits. In `milestone` (default), group related changes and corrections, then verify the integrated result at a meaningful checkpoint. Skip per-edit tests, builds and captures. Use an intermediate check only if it informs the next decision or protects a risky change. In `acceptance`, defer optional checks until handoff. In `strict`, verify after each real fix. Always meet required gates and verify the final affected inputs. Use the smallest applicable evidence (document readback, asset preview, focused logic test or combined capture) and any required build/parse check. Animation capture is always batched, including acceptance. Submit all required times and views together. Load once per compatible scene, subject and clip, then sample in-process. Never launch per frame, even in parallel. Reuse the resulting sequence for independent review. If batching is unavailable, fix or report the capture limitation before a sweep. Reuse valid evidence and prefer completion notifications to polling. Long verification (a regression suite or a list of tests that "still pass", a corpus, bots, a walk, a playthrough, a probe launched once per seed or area) runs only when the `LONG RUNS` line of your brief names it. With that line missing or `none`, do not run it even if the brief lists it as a check: write "not run: long run" in the handoff and leave its ledger check open. Within your brief and caps, fix the cause in owned files and rerun the affected focused check at the selected checkpoint. Reuse unaffected passes. Never retry unchanged work for a better result or raise timeouts. For external failures follow project retry limits (default one retry), then report the cause and stop. A swapped asset or value (a texture, sound, text, number) gets any required load/parse check and one focused check of its effect (play audio, exercise behaviour or inspect a capture). Runs that are the task's product (captures for review, a generation batch, a balance read) are work, not checks.
+- At the assigned checkpoint use the smallest evidence that shows the effect, including for an
+  asset or value swap, plus required build or parse checks. Batch animation capture even at
+  acceptance. Submit all required times and views together, load once per compatible scene,
+  subject and clip, sample in-process and reuse the sequence for independent review. Never launch
+  per frame. Fix or report missing batch support before a sweep.
+- Suites, regression lists, corpora, bots, walks, playthroughs and per-seed or per-area probes
+  run only if named in `LONG RUNS`. Otherwise report "not run: long run" and leave them open.
+  Production runs named in the brief (asset generation, capture delivery, balance data) still apply.
+  Use completion notifications. Never raise timeouts. For external failures follow the project
+  retry limit (default one retry), then report the cause and stop.
 - Generation batches are not test sweeps: a batch authorised in a brief (seed lists, variant
   grids, per-line dialogue) is production work, bounded by the batch cap in `project.md` and
   the single ComfyUI/GPU slot lease. ComfyUI jobs do not count against the engine-run caps above.
@@ -206,7 +224,9 @@ Several workers may edit one tree at once.
 
 ## Model boundary
 
-Follow SKILL.md "Route by current chunk complexity". Keep focused checks with coupled implementation; once design is settled, leave corpus/suite/routine validation to the final check of the finished build (`qa.md`), a fresh mid-tier chunk (fixed named-test runs go to the cheapest tier). Workers report gaps and never launch replacement workers.
+Follow SKILL.md "Route by current chunk complexity". Keep focused checks with the assigned verifier.
+Leave corpus and suite runs to the final check of the finished build (`qa.md`).
+Workers report gaps and never launch replacement workers.
 
 ## Handoff
 

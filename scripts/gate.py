@@ -383,6 +383,10 @@ def launch(event, data, root):
         return
     if not row:
         say(event, f"game-studio: launch refused. Ledger task {tid} does not exist.", True)
+    import codex_adapter
+    warning = codex_adapter.batch_warning(root, con, tid, prompt)
+    if warning:
+        say(event, "game-studio: launch refused. " + warning, True)
     if ledger.foreign(con, tid):
         say(event, f"game-studio: launch refused. Ledger task {tid} belongs to agent {ledger.foreign(con, tid)}, and "
             f"you are {ledger.me() or 'no agent'}. Take a task from next.", True)
@@ -390,7 +394,6 @@ def launch(event, data, root):
         say(event, f"game-studio: launch refused. Ledger task {tid} is {row[0]}. New work on it is a new "
             "finding on its scope row; a blocked task is requeued first.", True)
     if row[0] == "queued":
-        import codex_adapter
         warning = codex_adapter.launch_capacity_warning(root, con, "claude")
         if warning:
             say(event, "game-studio: launch refused. " + warning, True)
@@ -407,7 +410,8 @@ def launch(event, data, root):
             + ("a finding: its fix is reviewed, not the finding." if kind != "task" else "not tied to a built task that "
                "way, so everything the review reported would hold the row open.")
             + " The verdict is check pass / check fail on X; what lies outside those checks is nice to have.", True)
-    free = con.execute(f"SELECT count(*) FROM tasks t WHERE status='queued' AND nice=0 AND {ledger.WAITS} IS NULL").fetchone()[0]
+    free = con.execute(f"SELECT count(*) FROM tasks t WHERE status='queued' AND nice=0 AND {ledger.WAITS} IS NULL"
+                       f" AND NOT {ledger.REVIEW_ONLY}").fetchone()[0]
     if nice and free and not con.execute(  # a nice-to-have task that others wait for is a blocker: it runs
             f"SELECT 1 FROM deps d JOIN tasks o ON o.id=d.task WHERE d.needs=? AND o.status NOT IN {ledger.CLOSED}", (tid,)).fetchone():
         say(event, f"game-studio: launch refused. Task {tid} is nice to have and {free} task(s) that hold a scope row "

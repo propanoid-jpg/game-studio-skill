@@ -116,6 +116,7 @@ def read_ledger(d, want=()):
     con = sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=5, isolation_level=None)
     try:
         con.execute("BEGIN")  # one consistent picture while workers write
+        ledger.prepare_reader(con)
         n = ledger.tally(con)
         if not n["rows"]:
             return None
@@ -408,7 +409,7 @@ def delivery(events, now):
                 first.setdefault(tid, ts)
             if recent:
                 net += int(old in CLOSED) - int(new in CLOSED)
-                requeues += old == "running" and new == "queued"
+                requeues += old == "running" and new == "queued" and not e.get("verifier")
                 if new == "done":
                     done[tid] = ts
                 else:
@@ -580,6 +581,7 @@ def task_detail(d, tid):
     con = sqlite3.connect((d / "ledger.db").as_uri() + "?mode=ro", uri=True, timeout=5, isolation_level=None)
     try:
         con.execute("BEGIN")
+        ledger.prepare_reader(con)
         found = tasks(con, "id=?", (tid,))
         if not found:
             return None

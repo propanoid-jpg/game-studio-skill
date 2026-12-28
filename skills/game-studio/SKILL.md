@@ -17,6 +17,12 @@ next to this file when the skill is copied into a project (start from `project.e
 project's instruction file and the user's latest explicit corrections win over this skill on any
 conflict.
 
+**Default verification.** In `milestone`, finish the full requested batch first. Check the
+integrated result once, collect failures, fix them together and recheck affected cases.
+For several builders, plan one verifier with `--after` their IDs. Send `VERIFY: batch ID`
+and stage READY returns for that verifier. For one owner use the same cycle on the original
+task. See [batch verification](references/qa.md#batch-verification) before planning or reviewing.
+
 **Coordinator commands.** Run `ledger.py focus ID ...` before launch and before acceptance for checks,
 ownership, holds, leases, capacity and evidence together. Use `show ID` for full history, shortened text
 or when required by the project. Group related lookups. On error,
@@ -108,7 +114,7 @@ Full definitions in `references/roles.md`.
 | Asset generation worker | Images, textures/PBR and image-to-3D models via the local pipeline; post and manifest; owns the ComfyUI/GPU slot | one (single slot) | strongest |
 | Audio generation worker | Music, SFX, ambience and voice via the local pipeline; post and manifest; owns the ComfyUI/GPU slot | one (single slot) | strongest |
 | Prep worker | Sketches, criteria, specs, briefs so exclusive-tool owners never wait | parallel | mid |
-| Integration/validation worker | Seed sweeps, campaigns, comparison near-misses on the final check of a finished build | parallel | mid |
+| Integration/validation worker | Combined focused checks for a batch, seed sweeps and campaigns on the finished build | parallel | mid |
 | QA/test-health worker | Suite sweep (only when asked); fixes stale tests; routes bugs | parallel | mid |
 | Game designer | Design decisions and docs: mechanics, progression, economy, endgame, encounter rules, design critiques | parallel | top |
 | Balance worker | Reusable probes; before/after tables against the designer's targets | parallel | strongest |
@@ -176,7 +182,7 @@ The top tier is the last step of the ladder (mid, strongest, top): use it when a
 handoff documents a gap it could not close, for game design, or for a foundational design named in "Model choice".
 One top-tier worker settles the design or root cause and writes it down; cheaper workers build it.
 
-A strongest-tier implementer runs its task's short check (section 11) and nothing longer. Once design/root cause is settled, hand corpus, suite and routine
+A strongest-tier implementer follows the batch checkpoint (section 11). Once design/root cause is settled, hand corpus, suite and routine
 validation to the final check of the finished build (section 11), a fresh mid-tier integration or QA chunk; fixed isolated runs go to the cheapest tier.
 Name the exact remaining checks, criteria, files, evidence and next model in the handoff. Keep
 coupled complex implementation together: do not delegate every command or switch models mid-chunk.
@@ -200,9 +206,8 @@ corpus integration, or `model: "gpt-6-luna"` for an exact named-test run. Claude
   decisions, plans, reviews) are answered directly. When unsure, delegate.
 - **Estimates.** `next` prints an estimate beside each task (`~12 min (up to 30)`), learned from this project's own finished runs. Launch in the order `next` gives: once the estimates have proved themselves it already puts first, among tasks of equal severity and priority, the ones that free the most waiting work per minute. A notice under the list means the estimates are not yet reliable: read them as a hint, and the order is the fixed one. Never run a setup step for this; it learns by itself.
 - **Spread.** `next` orders by: S0 first; then the task that frees the most waiting work (`frees N`, nice-to-have or not: a blocker is never nice to have, give it the first slot and the strongest tier its work warrants); then side by side, one task per scope row first, rows with no running worker before the ones marked `row busy` (tasks of one row tend to touch the same files; a `row busy` task still launches when it does not touch the running worker's files); then your priority, severity, the shortest estimated run, the row closest to done, the oldest. Nice-to-have work that frees nothing comes last. Fill the slots from the top.
-- **Fresh worker per chunk**, with a self-contained brief for one testable outcome. Set no limit on tool
-  calls, images or repair rounds: the worker goes on until its checks pass, and after two failures with
-  the same cause it changes the method. Name
+- **Fresh worker per chunk**, with a self-contained brief for one testable outcome. Finish the assigned
+  phase. After two failures with the same cause diagnose before changing the method. Name
   start points (files, functions, line anchors) so the worker does not spend its first calls searching. Workers have no access to the
   coordinator's memory: paths, decisions, limits and prior evidence go in the brief.
 - **Workers never talk to the user and never launch sub-workers.** They decide within scope and
@@ -238,6 +243,11 @@ corpus integration, or `model: "gpt-6-luna"` for an exact named-test run. Claude
   After a compaction do this for every launch: your memory of what ran is no longer reliable.
 
 ## 4. The coordinator loop (every handoff)
+
+For a READY implementation or repair, check scope, prerequisites, changed inputs and resource
+cleanup. After exit, `stage ID --for VERIFIER` and continue independent work. The checks remain
+open for that verifier. Apply the acceptance steps below at the combined checkpoint. Collect
+the full set of independent results before sending repairs, except for S0 or a blocked dependency.
 
 1. **Review** with `templates/review-checklist.md`: open the key images yourself, check claims against
    logs, grep logs for errors, confirm scope was respected and nothing was loosened.
@@ -327,6 +337,8 @@ queue: what is open, what runs, who owns it, where the evidence is.
 |---|---|
 | `row add KEY TITLE`, `row import FILE`, `row list [--open]`, `row milestone NAME [KEY ...]` | the scope: one row per scope item (`import`: `key<TAB>title[<TAB>DONE]` per line). Give `add` and `import` `--milestone NAME`; `row milestone` sets it on rows already there (no KEY: every row with none). The dashboard groups scope by it |
 | `add TITLE --row KEY [--pri 0-3] [--after IDS] [--from ID]` | a task on a scope row; priority 0 is first, 2 the default; `--after 12,15` makes it wait for those tasks |
+| `stage ID ... --for VERIFIER [--note TEXT]` | release builders for combined verification without accepting them. Plan VERIFIER with `--after` those IDs. `focus VERIFIER` groups open checks. `requeue ID` returns that member for repair |
+| `check invalidate ID N --note REASON` | reopen a stale pass on an active task without reporting a defect |
 | `finding TITLE --from ID --row KEY --sev S0-S3 --evidence PATH` | a gap or defect; workers run this themselves (same `--pri`, `--after`). `--from` is the task it came out of (or `none`); that task cannot be `done` while the finding is open, unless it is S3. A third generation of follow-ups is not a new item: it is written on the first task of the chain, which opens again |
 | `pri ID 0-3`, `dep ID --after IDS`, `dep ID --drop IDS` | change a priority; add or remove a dependency (loops are refused) |
 | `add ... --check TEXT`, `check add ID TEXT`, `check list ID` | acceptance checks: the command to run or the result to see that proves the task done. A task with none cannot launch |
@@ -451,8 +463,9 @@ queue: what is open, what runs, who owns it, where the evidence is.
 
 ## 8. Standing rules (apply to every brief)
 
-- **Short checks only.** Use `verification_mode` in Worker hard limits. Default `milestone` groups edits and fixes
-  before checking the outcome. Use `acceptance` to defer optional checks until handoff or `strict`
+- **Short checks only.** Use `verification_mode` in Worker hard limits. Default `milestone` shares
+  one verification pass across the batch, including repairs. Early checks need a mandatory gate,
+  an S0 or a concrete decision blocking progress. Use `acceptance` to defer optional checks until handoff or `strict`
   to check each real fix. Preserve required evidence and independent review. Long verification (suites, corpus, bots, walks, playthroughs) runs
   once, as the final check of a finished build, on the brief whose `LONG RUNS` line names it.
   Reuse unaffected passes. Recheck affected results after relevant changes within the project's
@@ -496,18 +509,18 @@ queue: what is open, what runs, who owns it, where the evidence is.
 3. Order: data model and deterministic logic, test harness, integration, UI and feedback, tuning and art.
 4. **UI or graphics change:** capture current state, sketch before implementation, locked
    discriminating named-region criteria at several resolutions (the before state fails them and a known-good image passes them),
-   implement, compare into a new iteration folder, iterate. Never loosen thresholds or mask regions.
+   implement and compare the combined result in a new folder at each checkpoint. Never loosen thresholds or mask regions.
    Always review the actual images.
 5. **Art:** promote an exported asset and its import metadata together and import at once; a
    half-promoted asset voids other workers' rounds. A generated asset promotes the same way,
    with its manifest travelling with it (section 8 exception).
-6. Run the short check (section 11); write the handoff.
+6. Hand off READY for the designated verifier or run the assigned checks at the checkpoint.
 
 ## 11. QA (detail in `references/qa.md`)
 
 | Layer | When | Owner |
 |---|---|---|
-| Short check: minimum affected evidence plus required build/parse | verification checkpoint | implementing worker |
+| Short check: minimum affected evidence plus required build/parse | integrated checkpoint | one assigned verifier or sole implementer |
 | Generation corpus | once, on the final check of a finished build with a procedural change | integration worker |
 | Campaign/playthrough bots | once, on the final check of a finished build with a progression, combat or balance change | integration/balance worker |
 | Full test-health sweep | ONLY when the user explicitly asks | QA worker |

@@ -166,6 +166,24 @@ class T3Tests(unittest.TestCase):
             t.hold(self.root, True)
         self.assertTrue(ledger.on_hold(self.d))
 
+    def test_repair_can_verify_a_member_without_repeating_a_passed_integration_check(self):
+        ledger.add_deps(self.con, 3, [1, 2])
+        record = {"agent": "codex", "title": "Check installed gear"}
+        verifier = self.brief(3)
+        verifier.role = "integration"
+        ledger.set_status(self.con, 1, "running")
+        ledger.stage(self.con, [1], 3, "Slots ready")
+        for task in [self.args, verifier]:
+            with self.assertRaisesRegex(ValueError, "unblocked"):
+                t.claim(self.root, task, record)
+        ledger.set_status(self.con, 2, "running")
+        self.con.execute("UPDATE checks SET state='passed', evidence='proof.txt' WHERE task=3")
+        ledger.stage(self.con, [2], 3, "Repair ready")
+        t.claim(self.root, verifier, record)
+        self.assertEqual(ledger.running_count(self.con), 1)
+        self.assertEqual(ledger.checks_left(self.con, 3), (1, []))
+        self.assertEqual(ledger.staged_for(self.con, 3), [1, 2])
+
     def test_final_slot_is_reserved_once(self):
         self.con.execute("UPDATE tasks SET status='running', agent='codex' WHERE id=3")
         args = [self.brief(1), self.brief(2)]

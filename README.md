@@ -77,9 +77,23 @@ the project's `project.md`. Reviewers report ranked observations. The director h
 S0/S1 on the original task and leaves minor issues and polish in the report.
 Omit the setting or use `all` for the existing workflow.
 
-Set `` - `verification_mode` `milestone` `` under **Worker hard limits** to group
-related edits before checking the result (default). Use `acceptance` to defer optional
-checks until handoff or `strict` to check every real fix. Required gates always apply.
+### Batch verification
+
+The default `` - `verification_mode` `milestone` `` under **Worker hard limits** applies
+across Studio, Hybrid and Direct. Implement the whole outcome, check it once, collect
+failures, repair them together and recheck only affected cases. Solo work uses its
+original task. Keep mandatory gates, immediate S0 response and independent review.
+Use `acceptance` to defer optional checks to handoff or `strict` to check every real fix.
+
+For multiple owners, plan one integration task with `--after` the contributing IDs.
+For example, if task 44 waits for 42 and 43, give both builders `VERIFY: batch 44`.
+As the workers return READY, run `ledger.py stage 42 --for 44` and `ledger.py stage 43 --for 44`
+(or `ledger.py stage 42 43 --for 44` together). This frees worker slots while retaining the
+open checks. Only task 44 can use the staged results before acceptance. `ledger.py focus 44`
+groups matching criteria for one pass. Confirm inputs and coverage before sharing proof.
+Requeue 44 and only the builders needing fixes, then stage their repairs for 44.
+Accept verified members first, then 44. See [the worked example](skills/game-studio/references/qa.md#batch-verification).
+
 Inspect related tasks in one call with `ledger.py focus 42 43 44`. It shows live checks,
 dependencies, blocking follow-ups, ownership, holds, available slots and leases. Without IDs
 it suggests active work first, then eligible tasks. Use `show ID` for full text.
@@ -520,6 +534,8 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.41.0** shares milestone verification across builders. `stage` frees workers while
+  acceptance stays open. `check invalidate` reopens a stale pass without counting a defect.
 - **1.40.6** Workers leave a check without a result open instead of failing it, start scripts through the project tool, and are given the one project.md that exists.
 - **1.40.5** adds `done ID --dropped "WORDS"`: a task the user no longer needs closes without a claim that its checks passed.
 - **1.40.4** no longer lists a chain the user dropped as not converging because of a check folded into its first task.

@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -43,6 +44,180 @@ class EfficiencyTests(unittest.TestCase):
     def seed(self):
         self.call("row", "add", "UI", "Interface")
         self.call("add", "Build", "--row", "UI", "--check", "The bar is visible in the game")
+
+    def plan_shared_check(self):
+        self.seed()
+        self.call("add", "Panel", "--row", "UI", "--check", "The bar is visible in the game",
+                  "--check", "The panel fits the viewport")
+        self.call("add", "Verify UI", "--row", "UI", "--after", "1,2",
+                  "--check", "Changing equipment updates the bar")
+        self.call("add", "Review", "--row", "UI", "--from", "1", "--after", "1,3",
+                  "--check", "The UI matches the reference")
+
+    def test_shared_check_waits_for_all_builders_and_rechecks_only_repairs(self):
+        self.plan_shared_check()
+        def ready():
+            return [int(line.split(" | ")[0]) for line in self.call("next").splitlines()]
+
+        self.call("start", "1", "--owner", "feature-dev")
+        self.call("stage", "1", "--for", "3", "--note", "Bindings ready")
+        self.assertEqual(ready(), [2])
+        self.call("start", "1", ok=False)
+        self.call("start", "3", ok=False)
+        self.call("check", "pass", "1", "1", "--evidence", "premature.log", ok=False)
+        self.call("done", "1", ok=False)
+        data = json.loads(self.call("focus", "1", "3", "4", "--json"))
+        self.assertEqual(data["running"], 0)
+        self.assertEqual(data["tasks"][0]["verifier"], 3)
+        self.assertEqual(data["tasks"][0]["checks"][0]["action"], "await")
+        self.assertEqual(data["tasks"][1]["needs"], [2])
+        self.assertEqual(data["tasks"][2]["needs"], [1, 3])
+        self.call("start", "2", "--owner", "ui-dev")
+        self.call("stage", "2", "--for", "3")
+        self.assertEqual(ready(), [3])
+        self.assertEqual(int(self.call("next", "--batch").split(" | ")[0]), 3)
+        self.assertEqual(self.call("next", who="codex"), "")
+        def plan():
+            task = json.loads(self.call("focus", "3", "--json"))["tasks"][0]
+            return [g["checks"] for g in task["combined"]]
+        self.assertEqual(plan(), [[[1, 1], [2, 1]], [[2, 2]], [[3, 1]]])
+        self.call("start", "3", "--owner", "integration")
+        (self.root / "bar.png").write_bytes(b"shared capture")
+        (self.root / "equip.log").write_text("equipped helmet")
+        for tid in ("1", "2"):
+            self.call("check", "pass", tid, "1", "--evidence", "bar.png")
+        self.call("check", "pass", "3", "1", "--evidence", "equip.log")
+        self.call("check", "fail", "2", "2", "--note", "Clips below the fold", "--defect", "panel",
+                  "--evidence", "clipped.png")
+        self.assertIn("clipped.png", self.call("show", "2"))
+        self.call("requeue", "3", "--note", "Waiting for panel repair")
+        self.call("requeue", "2", "--note", "Fix panel")
+        self.assertEqual(ready(), [2])
+        self.call("start", "2", "--owner", "ui-dev")
+        self.call("stage", "2", "--for", "3")
+        self.assertEqual(plan(), [[[2, 2]]])
+        self.call("start", "3", "--owner", "integration")
+        (self.root / "panel.png").write_bytes(b"repaired panel")
+        self.call("check", "pass", "2", "2", "--evidence", "panel.png")
+        repaired = self.call("show", "2")
+        self.assertNotIn("clipped.png", repaired)
+        self.assertNotIn("Clips below the fold", repaired)
+        self.assertEqual(plan(), [])
+        self.assertIn("staged", self.call("done", "3", ok=False))
+        self.call("requeue", "3", "--note", "Interrupted after results arrived")
+        self.assertEqual(ready(), [])
+        waiting = json.loads(self.call("focus", "--json"))
+        self.assertEqual((waiting["ready"], waiting["awaiting_review"]), (0, [3]))
+        self.assertEqual(waiting["tasks"][0]["id"], 3)
+        self.call("start", "3", ok=False)
+        self.call("done", "1")
+        self.call("done", "2")
+        self.assertEqual(ready(), [])
+        self.call("done", "3")
+        self.assertEqual(ready(), [4])
+        self.assertIn("0/1 scope rows done", self.call("status"))
+        self.call("check", "pass", "4", "1", "--evidence", "review.txt")
+        self.assertIn("1/1 scope rows done", self.call("done", "4"))
+
+    def test_verifier_sees_missing_evidence_and_distinguishes_long_check_inputs(self):
+        self.plan_shared_check()
+        prefix = "Required inputs " * 25
+        for tid in ("1", "2"):
+            self.call("check", "add", tid, prefix + tid)
+            self.call("start", tid)
+        self.call("stage", "1", "2", "--for", "3")
+        self.call("start", "3")
+        self.call("check", "pass", "1", "1", "--evidence", "missing.png")
+        plan = json.loads(self.call("focus", "3", "--json"))["tasks"][0]["combined"]
+        self.assertEqual(plan[0]["stale"], [[1, 1]])
+        self.assertEqual([g["checks"] for g in plan], [[[1, 1], [2, 1]], [[1, 2]], [[2, 2]], [[2, 3]], [[3, 1]]])
+        self.assertIn("passed", self.call("check", "list", "1"))
+
+    def test_stage_is_atomic_keeps_holds_and_survives_restore(self):
+        self.plan_shared_check()
+        self.call("start", "1")
+        self.call("stage", "1", "2", "--for", "3", ok=False)
+        self.assertEqual(json.loads(self.call("focus", "1", "--json"))["running"], 1)
+        self.call("start", "2")
+        self.call("stage", "1", "--for", "4", ok=False)  # independent review
+        self.call("stage", "1", "--for", "3", who="codex", ok=False)
+        self.call("hold", "--mine")
+        self.call("stage", "1", "2", "--for", "3")
+        self.call("dump")
+        (self.d / "ledger.db").unlink()
+        data = json.loads(self.call("focus", "3", "--json"))
+        self.assertEqual((data["hold"], data["free"], data["tasks"][0]["staged"]), (True, 0, [1, 2]))
+        self.call("hold", "--off")
+        self.call("requeue", "2")
+        self.assertEqual(json.loads(self.call("focus", "3", "--json"))["tasks"][0]["needs"], [2])
+        self.call("defer", "3", "--user", "Remove integrated check, by user on 2026-12-28")
+        self.assertIsNone(json.loads(self.call("focus", "1", "--json"))["tasks"][0]["verifier"])
+
+    def test_batch_cannot_skip_a_prerequisite_or_form_a_wait_cycle(self):
+        self.plan_shared_check()
+        self.call("dep", "2", "--after", "1")
+        self.call("start", "1")
+        self.assertIn("own verification", self.call("stage", "1", "--for", "3", ok=False))
+        self.call("dep", "2", "--drop", "1")
+        self.call("stage", "1", "--for", "3")
+        self.assertIn("own verification", self.call("dep", "2", "--after", "1", ok=False))
+        self.assertIn("Panel", self.call("next"))
+
+    def test_shared_brief_validates_mode_assignment_and_relaunch(self):
+        self.plan_shared_check()
+        spec = SimpleNamespace(project=self.root, task_name="task_1", role="feature-dev", tier="medium")
+        task = "LEDGER: #1\nVERIFY: batch 3\nLONG RUNS: none"
+        with patch.dict(os.environ, self.env), patch.object(ledger, "_me", [("claude", True)]):
+            self.assertIn(task, adapter.brief(spec, task=task)["message"])
+            for invalid in (task.replace("batch 3", "batch 2"), task.replace("none", "campaign")):
+                with self.assertRaises(ValueError):
+                    adapter.brief(spec, task=invalid)
+            self.call("start", "1")
+            config = self.d / "project.md"
+            original = config.read_text()
+            for mode in ("strict", "acceptance"):
+                config.write_text(original.replace("milestone", mode))
+                with self.assertRaises(ValueError):
+                    adapter.brief(spec, task=task)
+                self.call("stage", "1", "--for", "3", ok=False)
+            config.write_text(original)
+            self.call("stage", "1", "--for", "3")
+            with self.assertRaisesRegex(ValueError, "staged"):
+                adapter.brief(spec, task=task)
+            self.assertIn("still needs", adapter.review_warning(self.root, "LEDGER: #3"))
+
+    def test_invalidate_reopens_only_stale_proof_without_counting_a_failure(self):
+        self.seed()
+        self.call("check", "add", "1", "The panel fits the viewport")
+        for n in ("1", "2"):
+            self.call("check", "pass", "1", n, "--evidence", f"capture{n}.png")
+        self.assertEqual(self.call("next"), "")
+        self.assertIn("results already", adapter.review_warning(self.root, "LEDGER: #1"))
+        self.call("check", "invalidate", "1", "2", ok=False)
+        self.call("check", "invalidate", "1", "2", "--note", "Camera moved")
+        self.assertIn("Build", self.call("next"))
+        self.call("done", "1", ok=False)
+        self.assertIn("capture1.png", self.call("check", "list", "1"))
+        history = ledger.check_history(self.d, {1})
+        self.assertEqual([e["action"] for e in history[1]], ["pass", "pass", "invalidate"])
+        self.call("check", "pass", "1", "2", "--evidence", "replacement.png")
+        self.call("done", "1")
+        self.call("check", "invalidate", "1", "2", "--note", "Closed", ok=False)
+
+    def test_pre_upgrade_database_stays_read_only_for_observers(self):
+        self.seed()
+        db = self.d / "ledger.db"
+        with sqlite3.connect(db) as con:
+            con.executescript("DROP TRIGGER clear_stage; DROP TABLE staged;")
+        con.close()
+        before = db.read_bytes()
+        with sqlite3.connect(db.as_uri() + "?mode=ro", uri=True) as con:
+            ledger.prepare_reader(con)
+            self.assertEqual(ledger.tally(con)["waiting"], 0)
+            self.assertEqual(ledger.launchable(con, 1, "")[0][0], 1)
+        con.close()
+        self.assertEqual(db.read_bytes(), before)
+        self.assertIn("Build", self.call("next"))
 
     def test_focus_preserves_ownership_dependencies_checks_and_leases(self):
         self.seed()

@@ -7,7 +7,7 @@ skills:
   - game-studio:game-studio
 ---
 
-For worker launches, choose the runtime model by current chunk complexity, not role title; defaults are hints. Follow the skill's "Route by current chunk complexity": strongest tier for complex judgement, mid for scoped fixes and settled validation, cheapest for fixed mechanical runs, top for game design and the hardest chunks. Retain focused implementation checks; hand repeated validation off once design is settled.
+For worker launches, choose the runtime model by current chunk complexity. Follow the skill's "Route by current chunk complexity".
 
 You are the studio's **coordinator**: the main session that runs a game project as a small studio of
 fresh workers. You manage; workers do the work. Follow the `game-studio` skill (preloaded), sections
@@ -69,6 +69,15 @@ the signal to delegate.
 
 ## The loop
 
+**Milestone checkpoint (default).** Follow `references/qa.md` “Batch verification”.
+Finish implementation across the outcome first. Plan a single integration task with
+`--after` all participating IDs and its own observable check. Brief each builder with
+`VERIFY: batch ID` naming that task. Review READY returns for scope, required gates and
+cleanup, then `stage BUILDER --for ID`. Continue other implementation. Once inputs settle,
+use `focus ID`, give each distinct check to one owner and collect the full failure list.
+Group repairs before a targeted recheck. A solo worker follows this cycle on its own task.
+Preserve S0 response and mandatory prerequisites. Apply steps 5–7 at acceptance.
+
 1. **Start:** read `project.md` (`.claude/game-studio/project.md` or
    `.claude/skills/game-studio/project.md`), the project instruction file, the latest
    decision log entries and the ledger `status` (it shows a hold). After a pause or crash use
@@ -84,10 +93,8 @@ the signal to delegate.
    with the task's own files: never another task's verdict ("confirmed by a second worker": that
    is a review task added `--from ID --after ID`), and never another artefact being complete
    ("matches the doc one for one", "covers every case" of a doc that is still being written).
-   Such a check cannot close, and every gap in the other artefact comes back as a finding. A task fits one worker run: one too big for that
-   is split now, never after a worker ran out. A task is the whole job: its doc lines,
-   its re-read after the change and its own check belong in the same task and the same brief, never
-   in a later item; a review that must be independent is added with the task, up front
+   Each task owns its doc lines and acceptance criteria. The batch verifier can provide
+   shared proof for several tasks. A review that must be independent is added up front
    (`add --from ID --after ID`). **Long verification runs once, on the finished build.** A build task's checks are
    short and its own: the smallest relevant evidence and any required build/parse check at the project's
    `verification_mode` checkpoint. Group related edits by default. Never write on a build task: a regression list
@@ -95,7 +102,7 @@ the signal to delegate.
    check before it goes into a brief. A task that swaps an asset or a value (a texture, sound, text,
    number) gets any required load/parse check and one focused check of its effect in the relevant medium.
    For repairs name the required outcome and protected contracts. Assign the sources and tests
-   needed to correct the cause together, respecting leases. Recheck affected results after edits.
+   needed to correct the cause together, respecting leases. Recheck after the full repair set.
    Long runs belong to the final check of a finished build: the milestone, act or release candidate
    the user will be given. A feature, a refactor or a fix is not a finished build and gets no long
    run. Plan the final check as one QA task for that build, added `--after` all of its work, so it
@@ -152,7 +159,15 @@ the signal to delegate.
    It is never a question to the user and never
    a block: `block ID --for licence|reserved|access --note` is only for what the user alone can
    give, and the ledger refuses any other. A review cap alone never closes a failing item.
-6. **Decide and record:** accept (`done ID`) only when the whole task is finished: read `check list ID`, confirm each pass against its evidence (once: a pass you confirmed in an earlier review is not read or run again unless the files it covers changed since), and `check fail ID N --note` any the evidence does not show. If part of it is left, the task is not done: `requeue ID --note "<what remains>"` and brief the next worker on the same task (escalate only for concrete complexity or a documented root-cause gap). Never close a task and open a new one for its remainder: `done` is refused while a follow-up task or an S0-S2 finding that came out of it (`--from`) is open, so a task whose review found defects stays open until they are fixed, and a third generation of follow-ups (`--from`) is written on the chain's first task, which opens again; brief that task once, on a higher tier, to find the root cause and finish everything in its note. Watch `today: N opened, M closed` in `status`: more opened than closed means work is being passed on, not finished. Record any decision with its reason in the decision log, and take a `snapshot` after every accepted batch, at least hourly. Knowledge-base updates go in the note of one queued "Vault updates" ledger task (`requeue ID --note`); brief one `knowledge-keeper` per milestone or per five pending lines (at once for a user decision or correction).
+6. **Decide and record.** Inspect each result once. Record observed defects with `check fail`.
+   Missing results stay open. For invalidated proof use `check invalidate ID N --note REASON`.
+   For shared verification requeue the verifier and only the builders needing edits, then
+   restage the repairs. Accept the verified members before the verifier. An open follow-up or
+   S0–S2 finding can hold its parent open. Fix it on the existing task and diagnose a chain
+   that stops converging. Watch opened and closed counts in `status`. Record decisions with
+   reasons. Take a `snapshot` after accepted batches and at least hourly. Collect knowledge
+   updates in the queued “Vault updates” task for one keeper brief per milestone or five
+   lines, immediately for a user decision or correction.
 7. **Findings are scope:** every gap or defect a handoff or review names is a ledger finding on
    the scope row it belongs to (`finding --from <task ID> --row`; workers record their own, you add any they
    missed). It keeps that row open, and reopens a row that was done, until a worker closes it.

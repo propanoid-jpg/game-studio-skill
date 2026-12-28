@@ -33,15 +33,32 @@ CREATE TABLE IF NOT EXISTS tasks (
 CREATE TABLE IF NOT EXISTS deps (
   task INTEGER NOT NULL REFERENCES tasks(id), needs INTEGER NOT NULL REFERENCES tasks(id),
   PRIMARY KEY (task, needs), CHECK (task <> needs));
+CREATE TABLE IF NOT EXISTS staged (
+  task INTEGER PRIMARY KEY, verifier INTEGER NOT NULL,
+  FOREIGN KEY (verifier, task) REFERENCES deps(task, needs) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS staged_verifier_idx ON staged(verifier);
+CREATE TRIGGER IF NOT EXISTS clear_stage AFTER UPDATE OF status ON tasks
+BEGIN
+  DELETE FROM staged WHERE task=NEW.id;
+  DELETE FROM staged WHERE verifier=NEW.id AND NEW.status IN ('done','deferred');
+END;
 CREATE TABLE IF NOT EXISTS checks (
   task INTEGER NOT NULL REFERENCES tasks(id), n INTEGER NOT NULL, text TEXT NOT NULL,
   state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open','passed','replaced')),
   evidence TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', updated TEXT NOT NULL,
   PRIMARY KEY (task, n));
 """
-# A task waits while any task it needs is not closed.
-WAITS = ("(SELECT group_concat(d.needs) FROM deps d JOIN tasks n ON n.id=d.needs"
-         " WHERE d.task=t.id AND n.status NOT IN ('done','deferred'))")
+# A staged implementation frees its worker. Only the designated verification task can
+# use it before acceptance. Other consumers still wait for the original task to close.
+WAITS = ("coalesce((SELECT cast(verifier AS TEXT) FROM staged WHERE task=t.id),"
+         " (SELECT group_concat(d.needs) FROM deps d JOIN tasks n ON n.id=d.needs"
+         " WHERE d.task=t.id AND n.status NOT IN ('done','deferred')"
+         " AND NOT EXISTS (SELECT 1 FROM staged s WHERE s.task=d.needs AND s.verifier=t.id)))")
+# An interrupted handoff may already have all its results. Route it to
+# coordinator review instead of putting another run in a free worker slot.
+OPEN_WORK = ("(EXISTS (SELECT 1 FROM checks WHERE task=t.id AND state='open') OR EXISTS"
+             " (SELECT 1 FROM staged s JOIN checks c ON c.task=s.task WHERE s.verifier=t.id AND c.state='open'))")
+REVIEW_ONLY = f"(EXISTS (SELECT 1 FROM checks WHERE task=t.id AND state='passed') AND NOT {OPEN_WORK})"
 CLOSED = "('done','deferred')"
 UPSTREAM = ("WITH RECURSIVE up(id) AS (SELECT needs FROM deps WHERE task=? UNION SELECT d.needs FROM deps d"
             " JOIN up ON d.task=up.id) SELECT id FROM up")  # every task the given one waits for, however far
@@ -68,7 +85,7 @@ NEXT = ("WITH RECURSIVE dn(root,id) AS (SELECT needs, task FROM deps UNION SELEC
         " SELECT t.id, coalesce(t.row,'NO ROW'), 'P' || t.pri || coalesce(' frees ' || f.n, '')"
         " || CASE t.agent WHEN '' THEN '' ELSE ' @' || t.agent END,"
         " t.kind || ' ' || t.sev || CASE t.nice WHEN 1 THEN ' nice-to-have' ELSE '' END, t.title, t.note FROM tasks t"
-        f" LEFT JOIN frees f ON f.root=t.id WHERE t.status='queued' AND {WAITS} IS NULL"
+        f" LEFT JOIN frees f ON f.root=t.id WHERE t.status='queued' AND {WAITS} IS NULL AND NOT {REVIEW_ONLY}"
         " ORDER BY t.id LIMIT ?")
 BIG = 20 * 1024 * 1024  # untracked files above this are left out of a snapshot
 
@@ -223,6 +240,12 @@ def connect(d, *, create_ignore=True):
     return con
 
 
+def prepare_reader(con):
+    """A read-only consumer can precede the first ledger upgrade in an existing game."""
+    if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='staged'").fetchone():
+        con.execute("CREATE TEMP TABLE IF NOT EXISTS staged(task INTEGER PRIMARY KEY, verifier INTEGER)")
+
+
 def ignore_database(d):
     ignore = d / ".gitignore"
     if not ignore.exists():
@@ -336,7 +359,85 @@ def blocking_children(con, tid):
         " (SELECT 1 FROM deps d WHERE d.task=c.id AND d.needs=c.parent)", (tid,))]
 
 
+def staged_for(con, tid):
+    return [r[0] for r in con.execute("SELECT task FROM staged WHERE verifier=? ORDER BY task", (tid,))]
+
+
+def verifier_for(con, tid):
+    row = con.execute("SELECT verifier FROM staged WHERE task=?", (tid,)).fetchone()
+    return row[0] if row else None
+
+
+def awaiting_review(con, row=None):
+    return [i for i, in con.execute(
+        f"SELECT t.id FROM tasks t WHERE t.status='queued' AND {REVIEW_ONLY} AND {WAITS} IS NULL"
+        " AND (?1='' OR t.agent IN ('',?1)) AND (?2 IS NULL OR t.row=?2) ORDER BY t.id", (me(), row))]
+
+
+def check_stage_order(con):
+    """Staging reverses readiness for just one edge. Reject indirect waits back to the builder."""
+    if not con.execute("SELECT 1 FROM staged LIMIT 1").fetchone():
+        return
+    loop = con.execute(
+        "WITH RECURSIVE edges(task,needs) AS ("
+        " SELECT d.task,d.needs FROM deps d JOIN tasks n ON n.id=d.needs"
+        f" WHERE n.status NOT IN {CLOSED} AND NOT EXISTS"
+        " (SELECT 1 FROM staged s WHERE s.task=d.needs AND s.verifier=d.task)"
+        " UNION ALL SELECT task,verifier FROM staged),"
+        " path(start,id) AS (SELECT task,verifier FROM staged UNION"
+        " SELECT p.start,e.needs FROM path p JOIN edges e ON e.task=p.id)"
+        " SELECT start FROM path WHERE start=id LIMIT 1").fetchone()
+    if loop:
+        sys.exit(f"ledger: task {loop[0]} would wait on its own verification. "
+                 "Verify the prerequisite first or split the batch.")
+
+
+def verification_target_error(con, verifier, tid):
+    # On a repair pass the verifier's own result can still be valid. A staged
+    # member's open check alone is enough work for another combined pass.
+    if not con.execute("SELECT 1 FROM tasks WHERE id=? AND status='queued' AND kind='task' AND nice=0 AND parent IS NULL",
+                       (verifier,)).fetchone() or verifier_for(con, verifier) or not checks_left(con, verifier)[0]:
+        return "Use a separate queued verification task with acceptance criteria, without --from."
+    owner = foreign(con, verifier)
+    if owner:
+        return f"Verification task {verifier} belongs to agent {owner}."
+    if not con.execute("SELECT 1 FROM deps WHERE task=? AND needs=?", (verifier, tid)).fetchone():
+        return f"Verification task {verifier} must be planned --after {tid}."
+
+
+def stage(con, ids, verifier, note):
+    """Release builders together without accepting work or removing any --after edge."""
+    need_known()
+    with con:
+        con.execute("BEGIN IMMEDIATE")
+        for tid in ids:
+            need_task(con, tid)
+            need_mine(con, tid, "staged")
+            error = verification_target_error(con, verifier, tid)
+            if error:
+                sys.exit("ledger: " + error)
+            if not con.execute(f"SELECT 1 FROM tasks t WHERE id=? AND status='running' AND {WAITS} IS NULL",
+                               (tid,)).fetchone():
+                sys.exit(f"ledger: stage only a running task with no unmet prerequisites. Inspect task {tid}.")
+            if not checks_left(con, tid)[1] or staged_for(con, tid):
+                sys.exit(f"ledger: task {tid} needs open checks and cannot itself be verifying a batch.")
+            con.execute("UPDATE tasks SET status='queued',updated=?,note=trim(note || ' | ' || ?, ' |') WHERE id=?",
+                        (now(), note, tid))
+            con.execute("INSERT INTO staged(task,verifier) VALUES(?,?)", (tid, verifier))
+        check_stage_order(con)
+        if me():
+            con.execute("UPDATE tasks SET agent=? WHERE id=? AND agent=''", (me(), verifier))
+    for tid in ids:
+        emit(con, "status", id=tid, was="running", to="queued", by=me(), verifier=verifier, note=note)
+    print(f"Staged {', '.join(map(str, ids))} for verification by task {verifier}. Checks stay open. "
+          f"Use focus {verifier} before the combined run.")
+
+
 def completion_problem(con, tid):
+    members = staged_for(con, tid)
+    if members:
+        return (f"ledger: review staged task(s) {', '.join(map(str, members))} first. "
+                "Accept verified items or requeue the ones needing fixes.")
     left = [str(i) for i in blocking_children(con, tid)]
     if left:
         return (f"ledger: task {tid} is not done: item(s) {', '.join(left)} came out of it (follow-up tasks, "
@@ -347,6 +448,10 @@ def completion_problem(con, tid):
         return (f"ledger: task {tid} is not done: " + (f"check(s) {', '.join(open_)} have not passed (check list "
                  f"{tid}; check pass {tid} N --evidence PATH)." if total else "it has no acceptance check. Add "
                  f"what must be shown (check add {tid} \"<command or result>\"), then pass it with evidence."))
+    verifier = verifier_for(con, tid)
+    waits = con.execute(f"SELECT {WAITS} FROM tasks t WHERE id=?", (verifier or tid,)).fetchone()[0]
+    if waits:
+        return f"ledger: task {tid} still needs input from task(s) {waits}. Finish those first."
 
 
 def check_history(d, ids):
@@ -366,6 +471,18 @@ def check_history(d, ids):
     except FileNotFoundError:
         pass
     return by_id
+
+
+def failed_proofs(events):
+    """Show only current failures. Earlier rounds stay in the event log."""
+    proofs = {}
+    for event in events:
+        n = event.get("n")
+        if event.get("action") == "fail" and event.get("proof"):
+            proofs[n] = event["proof"]
+        else:
+            proofs.pop(n, None)
+    return proofs
 
 
 def review_warning(con, tid, brief="", role="", history=None):
@@ -434,7 +551,7 @@ def review_warning(con, tid, brief="", role="", history=None):
         "For a fix supply separate lines ROOT CAUSE: diagnosis, EVIDENCE: file path, CHANGE: different approach.")
 
 
-def detail(con, tid):
+def detail(con, tid, history):
     need_task(con, tid)
     title, row, st, pri, agent, owner, note, evidence, parent, waits = con.execute(
         f"SELECT title,row,status,pri,agent,owner,note,evidence,parent,{WAITS} FROM tasks t WHERE id=?", (tid,)).fetchone()
@@ -443,12 +560,22 @@ def detail(con, tid):
         if value:
             print(f"{label}: {value}")
     show(con.execute("SELECT 'check',n,state,text,evidence,note FROM checks WHERE task=? ORDER BY n", (tid,)))
+    for n, path in failed_proofs(history.get(tid, ())).items():
+        print(f"Failed evidence for check {n}: {path}")
     show(con.execute(f"SELECT 'follow-up',id,status,sev,title FROM tasks WHERE parent=? AND {HOLDS}", (tid,)))
+    verifier = verifier_for(con, tid)
+    members = staged_for(con, tid)
+    if verifier:
+        print(f"Staged for verification by #{verifier}. Do not relaunch this builder. "
+              "Requeue only for a repair. Accept after reviewing the combined evidence.")
+        return
+    if members:
+        print("Verify together after all inputs settle:", *members)
     if st in ("done", "deferred"):
         print("Closed. Record new work with finding --from", tid)
         return
     problem = completion_problem(con, tid)
-    warning = review_warning(con, tid)
+    warning = review_warning(con, tid, history=history)
     if warning:
         print(warning)
     print(problem or "Acceptance requirements met. Verify the evidence before accepting.")
@@ -464,8 +591,10 @@ def detail(con, tid):
     elif not total:
         print(f'Run ledger.py check add {tid} "Observable acceptance criterion with a concrete test".')
     elif pending:
-        print(f"Verify check {pending[0]}. Run ledger.py check pass {tid} {pending[0]} --evidence PATH "
-              f"or ledger.py check fail {tid} {pending[0]} --note DEFECT.")
+        print(f"Pending checks: {', '.join(pending)}. At the verification checkpoint record each observed result "
+              f"with ledger.py check pass {tid} N --evidence PATH or check fail {tid} N --note DEFECT.")
+    elif members:
+        print(f"Inspect the remaining combined checks with ledger.py focus {tid}.")
     elif st == "queued":
         print("Check for automatic closure after the last follow-up with ledger.py show", tid)
 
@@ -626,6 +755,7 @@ def rewire(con, old, new):
         for w in waiters:
             con.execute("INSERT OR IGNORE INTO deps(task,needs) VALUES(?,?)", (w, new))
             con.execute("DELETE FROM deps WHERE task=? AND needs=?", (w, old))
+        check_stage_order(con)
         con.execute("COMMIT")
     except BaseException:
         con.execute("ROLLBACK")
@@ -674,15 +804,15 @@ def set_status(con, tid, status, note="", owner=None, evidence=None, execution=N
     guard, params = "", [tid]
     if status == "running":
         # Claim and transition together. A losing start must never overwrite the winner's evidence.
-        guard = " AND status=? AND status!='running'"
+        guard = f" AND status=? AND status!='running' AND {WAITS} IS NULL AND NOT {REVIEW_ONLY}"
         params.append(was)
         if me():
             sets.append("agent=?")
             args.append(me())
             guard += " AND agent IN ('', ?)"
             params.append(me())
-    if not write(con, f"UPDATE tasks SET {', '.join(sets)} WHERE id=?{guard}", (*args, *params)).rowcount:
-        sys.exit(f"ledger: task {tid} changed while starting. Refresh ownership and take the next one.")
+    if not write(con, f"UPDATE tasks AS t SET {', '.join(sets)} WHERE id=?{guard}", (*args, *params)).rowcount:
+        sys.exit(f"ledger: task {tid} is not ready to start. Refresh ownership, dependencies and results with focus {tid}.")
     emit(con, "status", id=tid, was=was, to=status, owner=owner or "", note=note, by=me(), **({"execution": execution} if execution else {}))
 
 
@@ -710,7 +840,8 @@ def tally(con):
         "SELECT (SELECT count(*) FROM tasks WHERE nice=0 AND created LIKE ?1 AND title<>'imported as done'),"
         f" (SELECT count(*) FROM tasks WHERE nice=0 AND updated LIKE ?1 AND status IN {CLOSED} AND"
         " title<>'imported as done')", (now()[:10] + "%",)).fetchone()
-    return {"rows": total, "rows_done": done, "nice": nice, "waiting": waiting, "findings": findings, "loose": loose,
+    staged = con.execute("SELECT count(*) FROM staged").fetchone()[0]
+    return {"rows": total, "rows_done": done, "nice": nice, "waiting": waiting, "staged": staged, "findings": findings, "loose": loose,
             "opened": today[0], "closed": today[1], "held_opened": held[0], "held_closed": held[1],
             **{st: n.get(st, 0) for st in ("queued", "running", "blocked", "deferred", "done")}}
 
@@ -721,8 +852,9 @@ def status_line(con):
         return ("ledger: EMPTY, no scope rows yet. Migrate before any launch: import the scope rows "
                 "(row import), then add every open item as a task or finding on its row.")
     pct = f"{100 * n['rows_done'] / n['rows']:.1f}%"
+    staged = f", {n['staged']} staged for verification" if n["staged"] else ""
     return (f"ledger: {n['rows_done']}/{n['rows']} scope rows done ({pct}) | tasks: {n['queued']} queued "
-            f"({n['waiting']} waiting on another task), "
+            f"({n['waiting']} waiting on another task{staged}), "
             f"{n['running']} running, {n['blocked']} blocked on the user | open findings: "
             f"{n['findings']} ({n['loose']} without a row) | deferred by the user: {n['deferred']}"
             f" | today: {n['opened']} opened, {n['closed']} closed (holding work: {n['held_opened']} opened, "
@@ -772,7 +904,7 @@ def running_count(con, who=None):
                        (who, who)).fetchone()[0]
 
 
-def capacity(con, d, rows, *, batch=False):
+def capacity(con, d, rows, *, batch=False, row=None):
     import codex_adapter
     project = d.parent.parent
     limits = codex_adapter.caps(project)
@@ -784,6 +916,9 @@ def capacity(con, d, rows, *, batch=False):
     emit(d, "capacity", by=me(), running=running, cap=cap, ready=len(rows), hold=hold)
     print(f"Workers {running}/{cap or '?'} ({me() or 'all agents'}, {n['running']} running globally) | Ready {len(rows)} | "
           f"Waiting {n['waiting']} | Blocked {n['blocked']} | Free slots {free if cap else '?'}")
+    reviews = awaiting_review(con, row)
+    if reviews:
+        print("Results awaiting acceptance. Inspect evidence without relaunching: ledger.py focus", *reviews[:8])
     if any((project / ".codex/game-studio/locks").glob("*/")):
         print(f'Check resource conflicts before launch: codex_adapter.py lease list --project "{project}"')
     if hold:
@@ -792,6 +927,8 @@ def capacity(con, d, rows, *, batch=False):
         print("Review the batch before starting work. Delegation is optional.")
     elif free == 0:
         print("At worker cap. Review a return before launching.")
+    elif not rows and reviews:
+        print("Record the review or invalidate stale checks with check invalidate ID N --note REASON.")
     elif not rows:
         print("No eligible queue entries. Check ledger.py list for dependencies, assignments and blockers.")
     elif not cap:
@@ -810,15 +947,17 @@ def focus_task(con, project, tid, history, affected):
     title, row, st, agent, owner, note, path, parent, waits = con.execute(
         f"SELECT title,row,status,agent,owner,note,evidence,parent,{WAITS} FROM tasks t WHERE id=?", (tid,)).fetchone()
     checks = []
+    verifier, members = verifier_for(con, tid), staged_for(con, tid)
+    failures = failed_proofs(history.get(tid, ()))
     for n, state, text, file, defect in con.execute(
             "SELECT n,state,text,evidence,note FROM checks WHERE task=? AND state!='replaced' ORDER BY n", (tid,)):
         where = location(project, file)
         action = ("verify" if state == "open" else "recheck" if affected is None or n in affected or where not in ("file", "folder")
                   else "inspect")
-        failure = next((e for e in reversed(history.get(tid, [])) if e.get("n") == n and e.get("action") == "fail"), {})
-        checks.append(dict(n=n, state=state, action=action, criterion=short(text, 300), evidence=file,
+        checks.append(dict(n=n, state=state, action="await" if waits and action != "inspect" else action,
+                           criterion=short(text, 300), evidence=file,
                            location=where, failure=short(defect) if state == "open" else "",
-                           failed_proof=failure.get("proof", "") if state == "open" else ""))
+                           failed_proof=failures.get(n, "") if state == "open" else ""))
     if set(affected or []).difference(c["n"] for c in checks):
         sys.exit(f"ledger: use live check numbers from show {tid} for --affected.")
     blockers = blocking_children(con, tid)
@@ -827,21 +966,43 @@ def focus_task(con, project, tid, history, affected):
         warnings.append(f"leave with {agent}")
     if st not in ("running", "queued"):
         warnings.append(st)
-    if waits:
+    if verifier:
+        warnings.append(f"staged for #{verifier}, do not relaunch")
+    elif waits:
         warnings.append("unmet dependencies")
+    if members:
+        warnings.append("review staged tasks before closing")
     if not checks:
         warnings.append("no checks")
     if blockers:
         warnings.append("blocking follow-ups")
-    if any(c["action"] != "inspect" for c in checks):
+    if not waits and any(c["action"] != "inspect" for c in checks):
         warnings.append("verification needed")
     triage = review_warning(con, tid, history=history)
     if triage:
         warnings.append(triage)
     return dict(id=tid, title=short(title, 160), row=row, status=st, agent=agent, owner=owner, parent=parent,
                 needs=[int(i) for i in waits.split(",")] if waits else [], blockers=blockers, checks=checks,
+                verifier=verifier, staged=members,
                 evidence=path, note=short(note, 240, tail=True), warnings=warnings,
                 acceptance="resolve first" if warnings else "review evidence")
+
+
+def combined_checks(con, project, task, affected):
+    """Exact full criteria are candidates for sharing a run. Never infer a verdict from a text match."""
+    from evidence import location, short
+    groups = {}
+    for tid in [*task["staged"], task["id"]]:
+        for n, text, state, proof in con.execute(
+                "SELECT n,text,state,evidence FROM checks WHERE task=? AND state!='replaced' ORDER BY n", (tid,)):
+            if (state == "passed" and affected is not None and (tid != task["id"] or n not in affected)
+                    and location(project, proof) in ("file", "folder")):
+                continue
+            group = groups.setdefault(text, dict(criterion=short(text, 300), checks=[], stale=[]))
+            group["checks"].append([tid, n])
+            if state == "passed":
+                group["stale"].append([tid, n])
+    return list(groups.values())
 
 
 def mechanical_arm(tid):
@@ -871,23 +1032,28 @@ def focus(con, d, a):
     # Explicit lookups do not need the queue's transitive ranking. Use the gate's
     # direct blocker exception for optional work and apply the same ownership filter.
     ready = dict(con.execute(
-        f"SELECT t.id,t.sev FROM tasks t WHERE t.status='queued' AND {WAITS} IS NULL "
+        f"SELECT t.id,t.sev FROM tasks t WHERE t.status='queued' AND {WAITS} IS NULL AND NOT {REVIEW_ONLY} "
         "AND (?1='' OR t.agent IN ('',?1)) AND (?2 IS NULL OR t.row=?2) "
         "AND (t.nice=0 OR EXISTS (SELECT 1 FROM deps d JOIN tasks o ON o.id=d.task "
         f"WHERE d.needs=t.id AND o.status NOT IN {CLOSED}))", (me(), a.row)))
+    reviews = awaiting_review(con, a.row)
     if not ids:
         active = [i for i, in con.execute("SELECT id FROM tasks WHERE status='running' AND agent=? "
                                           "AND (? IS NULL OR row=?) ORDER BY id", (me(), a.row, a.row))] if me() else []
-        ids = active[:a.limit]
+        ids = (active + reviews)[:a.limit]
         if len(ids) < a.limit and ready:
             ids += [r[0] for r in launchable(con, None) if r[0] in ready][:a.limit-len(ids)]
     history = check_history(d, set(ids))
     affected = None if a.changed and not a.affected else a.affected
     tasks = [focus_task(con, project, tid, history, affected) for tid in ids]
+    for task in tasks:
+        if task["staged"]:
+            task["combined"] = combined_checks(con, project, task, affected)
     if a.row and any(t["row"] != a.row for t in tasks):
         sys.exit("ledger: task outside the requested row.")
     data = dict(coordinator=me(), hold=hold, running=running, cap=cap or None, total=total,
                 global_cap=limits.get("studio_workers", cap) or None, free=0 if hold else free, ready=len(ready),
+                awaiting_review=reviews,
                 leases=[{k: l[k] for k in ("resource", "owner", "task", "review", "status", "error") if k in l}
                         for l in locks["leases"]], tasks=tasks, changed=a.changed,
                 verification=codex_adapter.verification_mode(project), major_review=codex_adapter.major_review(project))
@@ -910,9 +1076,20 @@ def focus(con, d, a):
         print("Changed inputs:", ", ".join(a.changed))
     for t in tasks:
         print(f"#{t['id']} {t['status']} {t['row'] or '-'} @{t['agent'] or '-'} {t['owner'] or '-'} | {t['title']}")
-        for key in ("parent", "needs", "blockers", "note", "evidence"):
+        for key in ("parent", "needs", "blockers", "verifier", "staged", "note", "evidence"):
             if t[key]:
                 print(" ", key, t[key])
+        if t["staged"]:
+            if t["needs"]:
+                print("  Plan only. Wait for the remaining inputs before checking.")
+            elif not t["combined"]:
+                print("  Review saved results. No checks pending.")
+            else:
+                print("  Combined checks (task/check). Share a run only for matching inputs, setup and coverage.")
+            for group in t["combined"]:
+                print("   ", ", ".join(f"{i}/{n}" for i, n in group["checks"]), "|", group["criterion"])
+                if group["stale"]:
+                    print("    Inspect changed or missing proof. Invalidate stale passes:", group["stale"])
         for c in t["checks"]:
             proof = f" | {c['location']} {c['evidence']}" if c["evidence"] else ""
             issue = " | " + c["failure"] if c["failure"] else ""
@@ -922,7 +1099,8 @@ def focus(con, d, a):
         print(" ", t["acceptance"], ", ".join(t["warnings"]))
     if a.mechanical:
         print(data["trial"])
-    print("Inspect prior proofs against current inputs. Recheck changes and gaps. Use show ID for full text.")
+    print(codex_adapter.verification_guidance(project))
+    print("Inspect prior proofs against current inputs. Use show ID for full text.")
 
 
 def show(rows):
@@ -958,9 +1136,10 @@ def audit(con, d, evidence_dir):
             problems.append(f"task {tid} is running with no evidence folder recorded: {title}")
         elif handoff.is_file():
             head = handoff.read_text(encoding="utf-8", errors="replace")[:600]
-            state = "COMPLETE" if "Status: COMPLETE" in head else "PARTIAL or BLOCKED"
+            state = next((s for s in ("COMPLETE", "READY") if "Status: " + s in head), "PARTIAL or BLOCKED")
+            action = "stage it for its verifier" if state == "READY" else "mark it done or requeue it"
             problems.append(f"task {tid} is still running but its handoff exists ({state}): review it and "
-                            f"mark it done or requeue it: {handoff}")
+                            f"{action}: {handoff}")
     first = con.execute("SELECT min(created) FROM tasks").fetchone()[0]
     base = project / evidence_dir if evidence_dir else None
     if first and base and base.is_dir():
@@ -1120,12 +1299,17 @@ def main(argv=None):
     s.add_argument("--check", action="append", default=[], help="what is seen when it is fixed; repeat for more. "
                    "An S2/S3 finding without one is nice to have")
 
-    s = sub.add_parser("check", help="acceptance checks of a task: add | list | pass | fail | replace")
-    s.add_argument("action", choices=["add", "list", "pass", "fail", "replace"])
+    s = sub.add_parser("stage", help="free finished builders for one combined verification, keeping checks open")
+    s.add_argument("ids", nargs="+", type=int, help="running tasks whose implementation or repairs are ready")
+    s.add_argument("--for", dest="verifier", required=True, type=int, help="queued verification task planned --after these IDs")
+    s.add_argument("--note", default="", help="changed inputs, handoff or checks to run together")
+
+    s = sub.add_parser("check", help="acceptance checks of a task: add | list | pass | fail | invalidate | replace")
+    s.add_argument("action", choices=["add", "list", "pass", "fail", "invalidate", "replace"])
     s.add_argument("id", type=int, help="task ID")
-    s.add_argument("args", nargs="*", help="add: TEXT...; pass, fail: N; replace: N TEXT")
+    s.add_argument("args", nargs="*", help="add: TEXT...; pass, fail, invalidate: N; replace: N TEXT")
     s.add_argument("--evidence", default="", help="log, capture or handoff for a pass (required) or failure")
-    s.add_argument("--note", default="", help="fail: what was seen")
+    s.add_argument("--note", default="", help="fail: observed defect, invalidate: changed inputs or missing proof")
     s.add_argument("--defect", help="fail: stable defect ID within this check")
     s.add_argument("--reviewer", help="pass/fail: ID of the independent worker whose verdict is being recorded")
     s.add_argument("--why", default="", help="replace: why the old check was wrong")
@@ -1226,25 +1410,27 @@ def main(argv=None):
         if codex_adapter.major_review(project):
             print("Hybrid major review: reviewers report only. Director records checks and handles S0/S1 "
                   "on the original task. S2/S3 stay in the handoff. See project.md Worker hard limits.", file=sys.stderr)
-        if (project / "AGENTS.md").is_file() and codex_adapter.project_mode(codex_adapter.read(project / "AGENTS.md")) == "hybrid":
-            mode = codex_adapter.verification_mode(project)
-            print("Verification " + mode + ": " + {
-                "strict": "check each real fix.",
-                "milestone": "group edits and corrections, then verify the outcome. Skip per-edit runs.",
-                "acceptance": "defer optional checks to handoff."
-            }[mode] + " Preserve required gates. Batch animation frames even for acceptance. Reuse existing evidence.", file=sys.stderr)
+        if codex_adapter.project_config(project):
+            print(codex_adapter.verification_guidance(project), file=sys.stderr)
 
     if a.cmd == "init":
         print(f"ledger: ready at {d / 'ledger.db'}")
     elif a.cmd == "focus":
         focus(con, d, a)
+    elif a.cmd == "stage":
+        import codex_adapter
+        if codex_adapter.verification_mode(d.resolve().parents[1]) != "milestone":
+            sys.exit("ledger: stage requires verification_mode milestone. Follow the project's configured checkpoint.")
+        stage(con, list(dict.fromkeys(a.ids)), a.verifier, a.note)
     elif a.cmd == "status":
         print(status_line(con) + (" | LAUNCHES ON HOLD (hold --off lifts it)" if on_hold(d) else ""))
         capacity(con, d, launchable(con, None))
     elif a.cmd == "show":
         try:
-            for tid in dict.fromkeys([a.id, *a.more]):
-                detail(con, tid)
+            ids = dict.fromkeys([a.id, *a.more])
+            history = check_history(d, ids)
+            for tid in ids:
+                detail(con, tid, history)
         except SystemExit:
             emit(d, "show", ok=False)
             raise
@@ -1334,6 +1520,7 @@ def main(argv=None):
         emit(con, "reword", id=a.id, was=was_title, was_evidence=was_evidence, why=a.why.strip())
         print(f"task {a.id} reworded")
     elif a.cmd == "dep":
+        con.execute("BEGIN IMMEDIATE")
         need_task(con, a.id)
         after = parse_ids(con, a.after)
         live = [n for n in after if con.execute("SELECT status='running' FROM tasks WHERE id=?", (n,)).fetchone()[0]]
@@ -1348,7 +1535,9 @@ def main(argv=None):
                   (WAITS_ON.format(n) + " " + a.why.strip(), a.id))
         for n in parse_ids(con, a.drop, exist=False):  # a dependency on a task that is gone can still be dropped
             write(con, "DELETE FROM deps WHERE task=? AND needs=?", (a.id, n))
+        check_stage_order(con)
         waits = con.execute(f"SELECT {WAITS} FROM tasks t WHERE t.id=?", (a.id,)).fetchone()[0]
+        con.execute("COMMIT")
         print(f"task {a.id} " + (f"waits for {waits}" if waits else "waits for nothing open"))
     elif a.cmd == "check":
         need_task(con, a.id)
@@ -1380,7 +1569,11 @@ def main(argv=None):
             if a.action == "pass":
                 if not a.evidence:
                     sys.exit("ledger: check pass needs --evidence PATH (the log, capture or handoff that shows it).")
-                write(con, "UPDATE checks SET state='passed', evidence=?, updated=? WHERE task=? AND n=?",
+                verifier = verifier_for(con, a.id)
+                if verifier and not con.execute("SELECT 1 FROM tasks WHERE id=? AND status='running'",
+                                                (verifier,)).fetchone():
+                    sys.exit(f"ledger: task {a.id} is staged. Start the combined verification task {verifier} first.")
+                write(con, "UPDATE checks SET state='passed', evidence=?, note='', updated=? WHERE task=? AND n=?",
                       (a.evidence, now(), a.id, n))
             elif a.action == "fail":
                 write(con, "UPDATE checks SET state='open', evidence='', note=?, updated=? WHERE task=? AND n=?",
@@ -1388,6 +1581,14 @@ def main(argv=None):
                 if con.execute("SELECT status FROM tasks WHERE id=?", (a.id,)).fetchone()[0] == "done":
                     set_status(con, a.id, "queued", f"open again: check {n} failed: {a.note}")  # not a new item
                     print(f"task {a.id} is open again: the fix belongs to it, not to a new finding.")
+            elif a.action == "invalidate":
+                need_mine(con, a.id, "invalidated")
+                if not a.note.strip() or not write(con,
+                        "UPDATE checks SET state='open', evidence='', note='Stale proof ' || evidence || ': ' || ?,"
+                        " updated=? WHERE task=? AND n=? "
+                        "AND state='passed' AND EXISTS (SELECT 1 FROM tasks WHERE id=? AND status IN ('running','queued'))",
+                        (a.note, now(), a.id, n, a.id)).rowcount:
+                    sys.exit("ledger: invalidate needs a passed check on an active task and --note explaining the gap.")
             else:  # replace: the old text stays on record, a check is never edited or deleted
                 if len(a.args) < 2 or not a.why:
                     sys.exit("ledger: check replace ID N \"<new text>\" --why \"<why the old check was wrong>\"")
@@ -1483,6 +1684,7 @@ def main(argv=None):
         up = a.id if st == "done" else None
         while up:  # a queued parent with every check passed and nothing left under it is finished too
             up = con.execute("SELECT p.id FROM tasks c JOIN tasks p ON p.id=c.parent WHERE c.id=? AND p.status='queued'"
+                             " AND NOT EXISTS (SELECT 1 FROM staged WHERE task=p.id OR verifier=p.id)"
                              f" AND NOT EXISTS (SELECT 1 FROM tasks o WHERE o.parent=p.id AND o.{HOLDS})",
                              (up,)).fetchone()
             up = up and up[0]
@@ -1552,7 +1754,8 @@ def main(argv=None):
             where.append(f"status NOT IN {CLOSED}")
         q = ("SELECT id, coalesce(row,'NO ROW'), status, 'P' || pri || CASE agent WHEN '' THEN '' ELSE ' @' || agent END,"
              " kind || ' ' || sev || CASE nice WHEN 1 THEN ' nice-to-have' ELSE '' END, title,"
-             f" trim(coalesce('waits for ' || {WAITS}, '') || coalesce(' follow-up of ' || parent, '')),"
+             f" trim(coalesce((SELECT 'staged for ' || verifier FROM staged WHERE task=t.id),"
+             f" 'waits for ' || {WAITS}, '') || coalesce(' follow-up of ' || parent, '')),"
              " owner, evidence, note FROM tasks t")
         show(con.execute(q + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY id", args).fetchall())
     elif a.cmd == "next":
@@ -1578,7 +1781,7 @@ def main(argv=None):
         show(ranked)  # again: the estimates break ties
         with redirect_stdout(sys.stderr):  # keep next stdout parseable as rows
             if a.batch or a.row is not None:
-                capacity(con, d, ranked, batch=True)
+                capacity(con, d, ranked, batch=True, row=a.row)
             else:
                 capacity(con, d, ranked + eligible[a.n:])
         if notice:

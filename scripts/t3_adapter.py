@@ -307,6 +307,8 @@ def worker_message(project, args, who):
             "\n\nKeep the usual handoff and evidence requirements. "
             "Use project-relative paths of existing files in evidence, never folders. Include the handoff path if written. "
             "Use ready for review, partial for interrupted work or blocked for unresolved prerequisites. "
+            "With VERIFY: batch ID, ready means implementation is ready for verification. "
+            "Cite the changed files or handoff, leave shared checks open and name the verifier in next. "
             "The director verifies the evidence. " + handoff)
 
 
@@ -315,11 +317,12 @@ def claim(project, args, record):
     d = folder(project)
     with closing(database(project, "rw")) as con, con:
         con.execute("BEGIN IMMEDIATE")
+        ledger.prepare_reader(con)
         check_holds(d, record.get("worker", record["agent"]))
         if not con.execute(f"SELECT 1 FROM tasks t WHERE id=? AND status='queued' AND agent IN ('',?) "
                            f"AND {ledger.WAITS} IS NULL", (args.task, record["agent"])).fetchone():
             raise ValueError("Task must be queued, unblocked and available to this coordinator.")
-        if not ledger.checks_left(con, args.task)[1]:
+        if not con.execute(f"SELECT {ledger.OPEN_WORK} FROM tasks t WHERE id=?", (args.task,)).fetchone()[0]:
             raise ValueError("Task has no open acceptance check.")
         warning = studio.launch_capacity_warning(project, con, record["agent"])
         if warning:

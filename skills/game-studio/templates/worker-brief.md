@@ -17,7 +17,7 @@ the runtime-specific rule instructions below.
 You are a fresh worker on <project> (workspace root <workspace_root>; engine project <engine_root>).
 SKILLS: <one or two skills for distinct technical gaps, by exact name, e.g. game-studio:godot-ui, game-studio:hud-system (index: <skill_dir>/references/skill-catalogue.md) | none (<reason>) when local guidance suffices; the launch is refused without this line | delete the line only for surveyor, knowledge-keeper, coordinator-helper>  <- FIRST ACTION: Claude workers load each registered skill with the Skill tool before any other call. Native runtimes without Skill (Codex/Antigravity) read the named wrapper's SKILL.md under .agents/skills/ and its canonical path (or the installed domain skill path supplied in this brief). Keep this line in the first lines.
 CHUNK MODEL: <runtime-valid model>; complexity: <light | medium | complex | hardest>; reason: <current work or concrete failure>
-VALIDATION HANDOFF: <focused checks retained; exact routine checks and next fresh cheaper-tier owner after design settles>
+VALIDATION HANDOFF: <phase, shared verification task or sole owner, changed inputs, checks and existing proof to reuse>
 LONG RUNS: none  <- or the runs, on exactly two kinds of task: the final check of a finished build, a sweep the user asked for (<date>)
 SKILL DIR: <skill_dir>
 LEDGER: python <skill_dir>/../../scripts/ledger.py (run from the project root); your task <id> on scope row <key>
@@ -61,8 +61,8 @@ FILES
 - Everything else: read-only. Report needed changes as findings.
 
 ACCEPTANCE
-- <build/parse check, exact command>
-VERIFY: <focused test or capture for the failing case, exact command and expected result. Group related edits and fixes per verification_mode. Verify affected final inputs>
+- <mandatory early gate and reason, if any>
+VERIFY: <batch ID for a builder or repairer sharing verification, otherwise the focused commands, expected results and task/check numbers for one combined pass>
 - <only when LONG RUNS names them: corpus areas and seeds (fixed + random batch), invalid/fallback counts, hash stability; bots; walks>
 - <visual: sketch + locked criteria at <resolutions> (path), all pass, manual review as a player>
 - <balance: before/after table from recorded data>
@@ -89,18 +89,22 @@ HANDOFF
 - Next owner after you: <role and what it does next | none>.
 - Docs to update: <paths | none>.
 - Vault: <pages for a knowledge-keeper update brief | "none: no decision or system fact introduced">. Report any vault gap as a finding; never file a routine lookup to the vault yourself.
-- Acceptance checks (paste `LEDGER check list <id>` here): run open and affected checks within VERIFY. Reuse unaffected passes. Record results with `LEDGER check pass <id> <N> --evidence <path>` or `LEDGER check fail <id> <N> --defect <stable-id> --note "<what you saw>"`. Flag stale evidence and leave unmet checks open.
+- Acceptance checks (paste once): with `VERIFY: batch ID`, return READY after the assigned changes and leave shared checks open. Otherwise run only assigned checks on settled inputs. Reuse valid evidence. Record observed results with `LEDGER check pass <id> <N> --evidence <path>` or `LEDGER check fail <id> <N> --defect <stable-id> --note "<what you saw>"` unless the director records them.
 - Findings: record each gap you did not fix with `LEDGER finding "<what>" --from <your task ID> --row <key> --sev <S0-S3> --evidence <path>`; never label one out of scope or for later.
 - Return a report of 1,500 characters at most: status, files, decisions, numbers, test counts, image paths, finding IDs.
 ```
 
 ## Role-specific additions
 
+- **Shared verification:** use e.g. `VERIFY: batch 44` in the builder and repair briefs when
+  task 44 waits for them. Give the verifier the actual commands, the grouped task/check
+  numbers from `focus 44` and the inputs that must match. Keep `LONG RUNS: none`. Ask for
+  all independent results before any repairs. Never duplicate a run across these briefs.
 - **Art owner:** asset list in queue order, prep packet paths (concepts, sketches, locked criteria,
   spec, capture cases), export manifests and wiring target. For repairs, name the failing part,
   view/clip/frame, intended contact or alignment, protected contracts and editable transforms.
   Assign the model and any required socket, clip and manifest sources together. Include local
-  pose checks in VERIFY, one final in-game capture and the integration owner's remaining sweeps.
+  pose checks at the checkpoint, one owner for the final in-game capture and the remaining sweeps.
 - **Moving model generation/art:** name the draft's next art owner and independent reviewer,
   supply the project's model playbook and the handoff fields from `references/models-3d.md`
   section 5.1 (reference/anatomy, component topology/rig, appearance/contact, exact export/review).

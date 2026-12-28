@@ -217,7 +217,8 @@ def direct_block(mode="direct"):
         "and queue draining. "
     )
     return BEGIN + "\n" + routing + (
-        "Keep project safety, testing and independent review requirements. "
+        "Follow verification_mode. In milestone finish the whole request or batch, check once, "
+        "group fixes and recheck only affected cases. Keep project safety, testing and independent review requirements. "
         "Read relevant project.md limits and respect pauses, ownership, caps and shared resource leases. "
         "When the user says stop or pause, run ledger.py hold --mine first and launch nothing more.\n"
         f'From the project root use python "{ROOT / "scripts/ledger.py"}" for each change. '
@@ -252,7 +253,8 @@ def coordinator_block():
         "only tasks that next lists for you and leave any task marked @another-agent alone.\n"
         "Before launches, check load, disk, active-worker/engine caps and ownership. "
         "Acquire adapter leases for every shared source or exclusive tool slot before assigning it. "
-        "Review handoff evidence and the review checklist before accepting and refilling worker slots. "
+        "In milestone plan shared verification --after its builders. Stage ready work, verify together, "
+        "group fixes and recheck affected cases. Review evidence before acceptance. "
         "Release leases only after the worker stops. Keep queue/decisions current. "
         "Never kill processes outside your ownership.\n"
         "Claude settings.json and hooks do not activate in Codex. Tool filtering and delegation "
@@ -462,7 +464,8 @@ def brief(args, *, task=None):
             "message": instructions(args.role, getattr(args, "runtime", "Codex"), installed=False, project=project) +
             "\n\nWORKSPACE: " + str(project) +
             "\nCHUNK MODEL: " + model + "\n\nCANONICAL WORKER RULES\n" + rules +
-            "\n\nPROJECT SETTINGS AND HARD LIMITS (" + str(config) + ")\n" + settings + "\n\nTASK BRIEF\n" + task +
+            "\n\nPROJECT SETTINGS AND HARD LIMITS (" + str(config) + ")\n" + settings +
+            "\n\n" + verification_guidance(project, worker=True) + "\n\nTASK BRIEF\n" + task +
             ("\n\nHYBRID REVIEW: " + MAJOR_REVIEW if major_review(project) else "")}
 
 
@@ -545,6 +548,45 @@ def project_text(project):
 def verification_mode(project):
     match = re.search(r"(?m)^-[ \t]+`verification_mode`[ \t]+`(strict|milestone|acceptance)`", project_text(project))
     return match[1] if match else "milestone"
+
+
+def verification_guidance(project, *, worker=False):
+    mode = verification_mode(project)
+    checkpoint = {
+        "milestone": ("Finish all assigned changes first. VERIFY: batch ID means hand off READY with checks open. "
+                      "Only the named verifier runs shared checks." if worker else
+                      "Implement first. For shared checks use VERIFY: batch ID and stage BUILDER --for ID. "
+                      "Check together, group fixes, recheck affected cases only."),
+        "acceptance": "Defer optional checks to handoff.",
+        "strict": "Check each real fix.",
+    }[mode]
+    return f"Verification {mode}: {checkpoint} Preserve required gates. Batch animation frames. Reuse valid proof."
+
+
+def batch_warning(project, con, tid, prompt):
+    """Validate a shared check assignment, including stale launches after a builder returned."""
+    ledger, _ = studio()
+    ledger.prepare_reader(con)
+    verifier = ledger.verifier_for(con, tid)
+    if verifier:
+        return f"Task {tid} is staged for #{verifier}. Do not relaunch it. Requeue only for repairs."
+    state = con.execute(f"SELECT status,{ledger.WAITS},{ledger.REVIEW_ONLY} FROM tasks t WHERE id=?", (tid,)).fetchone()
+    if state and state[0] == "queued" and state[2]:
+        return f"Task {tid} has results already. Inspect proof and invalidate only stale checks before relaunch."
+    if state and ledger.staged_for(con, tid):
+        status, waits, _ = state
+        if status == "running":
+            return f"Verification task {tid} is already running. Join its job or wait for the handoff."
+        if waits:
+            return f"Verification task {tid} still needs {waits}. Finish the batch before checking."
+    target = re.search(r"(?im)^[ \t]*VERIFY:[ \t]*batch[ \t]+#?(\d+)\b", prompt)
+    if target:
+        if verification_mode(project) != "milestone" or re.search(
+                r"(?im)^[ \t]*LONG RUNS:[ \t]*(?!none\b)\S", prompt):
+            return "VERIFY: batch ID requires milestone mode and LONG RUNS: none. Preserve required gates."
+        error = ledger.verification_target_error(con, int(target[1]), tid)
+        if error:
+            return error
 
 
 def major_review(project):
@@ -684,6 +726,9 @@ def review_warning(project, prompt, task_name="", role=""):
         return
     con = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)
     try:
+        warning = batch_warning(project, con, tid, task)
+        if warning:
+            return warning
         if task_name and con.execute("SELECT 1 FROM tasks WHERE id=? AND status='queued'", (tid,)).fetchone():
             warning = launch_capacity_warning(project, con, ledger.me() or "codex")
             if warning:

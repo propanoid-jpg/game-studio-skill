@@ -95,7 +95,18 @@ def main():
                      "(ledger.py hold --off).", True)
         elif event == "PreToolUse":
             import codex_adapter
-            warning = codex_adapter.capture_warning(str(data["tool_input"].get("prompt", "")))
+            prompt = str(data["tool_input"].get("prompt", ""))
+            warning = codex_adapter.capture_warning(prompt)
+            if not warning:
+                import estimate
+                tid = estimate.brief_features(prompt)["task"]
+                if tid:
+                    con = gate.open_ledger(root)
+                    if con is not None:
+                        try:
+                            warning = codex_adapter.batch_warning(root, con, tid, prompt)
+                        finally:
+                            con.close()
             if warning:
                 gate.say(event, warning, True)
     elif event == "SubagentStop" and data.get("agent_id"):

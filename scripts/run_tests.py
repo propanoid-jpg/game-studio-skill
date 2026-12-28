@@ -4,6 +4,7 @@ import concurrent.futures
 import json
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
@@ -17,6 +18,20 @@ TIMINGS = Path(tempfile.gettempdir()) / "game-studio-test-durations.json"
 RUNNING = set()
 
 
+def test_environment():
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8")
+    # These tests pass Windows paths to Bash. The System32 WSL launcher can
+    # shadow Git Bash even on a machine with no Linux distribution installed.
+    if os.name == "nt":
+        bash, git = shutil.which("bash"), shutil.which("git")
+        system = os.environ.get("SystemRoot")
+        if bash and git and system and Path(bash).parent == Path(system) / "System32":
+            git_bin = Path(git).parent.parent / "bin"
+            if (git_bin / "bash.exe").is_file():
+                env["PATH"] = str(git_bin) + os.pathsep + env["PATH"]
+    return env
+
+
 def kill_tree(proc):
     if os.name == "nt":
         subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -27,9 +42,8 @@ def kill_tree(proc):
         pass
 
 
-def run_file(path, timeout):
+def run_file(path, timeout, env):
     start = time.monotonic()
-    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8")
     options = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
     proc = subprocess.Popen([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(path)],
                             cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **options)
@@ -60,8 +74,9 @@ def main():
         durations = {}
     files = sorted((ROOT / "tests").glob("test_*.py"), key=lambda p: (-durations.get(p.name, float("inf")), p.name))
     start = time.monotonic()
+    env = test_environment()
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
-        futures = [pool.submit(run_file, p, args.timeout) for p in files]
+        futures = [pool.submit(run_file, p, args.timeout, env) for p in files]
         try:
             rows = [f.result() for f in futures]
         except KeyboardInterrupt:
