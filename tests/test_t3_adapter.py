@@ -80,12 +80,13 @@ class T3Tests(unittest.TestCase):
 
     def test_install_doctor_and_history(self):
         for runtime in ("codex", "antigravity", "claude"):
-            studio.install(self.root, runtime)
+            studio.install(self.root, runtime, codex_workers=2 if runtime == "codex" else None)
         self.rows["import:a"] = {"threadId": "import:a", "projectId": "project",
                                  "providerInstanceId": "codex", "status": "idle"}
         report = t.doctor(self.root)
         self.assertTrue(report["ok"], report)
         self.assertEqual(report["profiles"], dict.fromkeys(t.PROVIDERS, 15))
+        self.assertEqual(report["codex_project_agents"], {"enabled": True, "max_concurrent_threads_per_session": 2})
         self.assertEqual(report["threads"], [])
         self.assertEqual(report["idle_imports"], {"codex": 1})
         pointer = self.root / ".claude/skills/studio-t3/SKILL.md"
@@ -106,12 +107,41 @@ class T3Tests(unittest.TestCase):
         self.assertEqual(t.status(self.root)["assignments"], [record])
         result = t.collect(self.root, 1)
         self.assertEqual(result["results"][0]["handoff"], self.handoff)
+        self.assertEqual(t.status(self.root)["free_slots"], 2)
+        self.assertEqual(t.status(self.root)["awaiting_review"], [1])
         self.assertEqual(self.con.execute("SELECT agent,owner,status FROM tasks WHERE id=1").fetchone(),
                          ("codex", "feature-dev", "running"))
         self.assertEqual(ledger.checks_left(self.con, 1), (1, ["1"]))
         with self.assertRaisesRegex(ValueError, "queued"):
             t.launch(self.root, self.args)
         self.assertEqual(len(self.calls), 1)
+
+    def test_late_receipt_never_releases_a_replacement_or_a_pending_thread(self):
+        old = t.launch(self.root, self.args)
+        row = self.rows[old["threadId"]]
+        for flag in ("pendingRequestCount", "pendingBackgroundTasks", "activeRunId", "waitingForInput",
+                     "hasPendingChildRuns", "pendingApproval"):
+            with self.subTest(flag=flag), patch.dict(row, {flag: True}):
+                self.assertNotIn("handoff", t.collect(self.root, 1)["results"][0])
+                self.assertEqual(ledger.running_count(self.con), 1)
+        t.collect(self.root, 1)
+        ledger.set_status(self.con, 1, "queued", "Needs repair")
+        replacement = t.launch(self.root, self.args)
+        with self.assertRaisesRegex(ValueError, "Stale"):
+            t.save_run(self.root, old, self.handoff)
+        self.assertEqual(t.running(self.root)[0], replacement)
+        self.assertEqual(ledger.running_count(self.con), 1)
+
+    def test_refill_no_poll_and_validated_finish_supplies_next_batch(self):
+        with patch.dict(os.environ, CODEX_THREAD_ID="active-parent"):
+            args = SimpleNamespace(goal=None, row=["ROW"], peek=False, clear=False)
+            self.assertEqual(t.refill(self.root, args)["free_slots"], 2)
+            self.cli.assert_not_called()
+            self.args.wait = True
+            result = t.launch(self.root, self.args)
+            self.assertEqual(result["refill"]["awaiting_review"], [1])
+            self.assertEqual([r["id"] for r in result["refill"]["fill"]], [2, 3])
+            self.assertEqual(ledger.running_count(self.con), 0)
 
     def test_interrupted_cli_recovers_only_original_run(self):
         def lose_reply(project, *args, **kw):
@@ -256,7 +286,9 @@ class T3Tests(unittest.TestCase):
             t.finish(self.root, 1, result)
         row.update(latestRunId="run:thread:child:ordinal:3", runCount=3)  # steered or multi-turn child keeps ordinal:1 childRunId
         result.update(childRunId="run:thread:child:ordinal:1", latestTerminalRunId="run:thread:child:ordinal:3")
+        self.assertEqual(ledger.running_count(self.con), 1)
         self.assertEqual(t.finish(self.root, 1, result)["handoff"], self.handoff)
+        self.assertEqual(ledger.running_count(self.con), 0)
         self.assertEqual(t.collect(self.root, 1)["results"][0]["handoff"], self.handoff)
         self.assertEqual(len(t.running(self.root)), 1)
 

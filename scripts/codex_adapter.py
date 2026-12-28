@@ -25,6 +25,9 @@ BEGIN = "<!-- game-studio:codex begin -->"
 DIRECT = "<!-- game-studio:direct -->"
 HYBRID = "<!-- game-studio:hybrid -->"
 END = "<!-- game-studio:codex end -->"
+CODEX_HOOKS = (("PreToolUse", "^(Agent|spawn_agent)$"), ("PreToolUse", "^wait_agent$"),
+               ("SubagentStop", None), ("Stop", None),
+               ("UserPromptSubmit", None), ("Interrupt", None))
 MODELS = {"light": "gpt-6-luna", "medium": "gpt-6.1-terra", "complex": "gpt-6.2-sol", "hardest": "gpt-6.3-astra"}
 CODEX_EFFORT = {"complex": "high", "hardest": "high"}  # applied by the T3 adapter; else the provider default
 CLAUDE_MODELS = {"light": "haiku", "medium": "sonnet", "complex": "opus", "hardest": "fable"}
@@ -70,6 +73,7 @@ def instructions(name, runtime="Codex", *, installed=True, project=None):
     # Name the one file that exists. A list of candidates makes the reader open paths that are not there.
     config = project_config(Path(project) if project else Path.cwd())
     limits = (config.relative_to(Path(project) if project else Path.cwd()).as_posix() if config else
+              (".codex" if runtime.lower() == "codex" else ".claude") + "/game-studio/project.md" if project else
               ".codex/game-studio/project.md, .claude/game-studio/project.md or .claude/skills/game-studio/project.md "
               "(first existing)")
     if runtime.lower() in ("codex", "antigravity", "claude") and "Skill" in [tool.strip() for tool in metadata.get("tools", "").split(",")]:
@@ -98,6 +102,7 @@ def instructions(name, runtime="Codex", *, installed=True, project=None):
         "resource limits and evidence location. Higher-priority runtime and user instructions win.\n"
         "Claude tool names/frontmatter below are role guidance, not " + runtime + " tool grants. "
         "Use only available authorized tools. Never spawn sub-workers. "
+        "Only the director reserves, refills and releases worker slots. Finish with one handoff. "
         "Return questions/blockers to the coordinator through the available agent messaging tool.\n"
         "A surveyor must remain read-only and return its handoff in the final agent reply; "
         "the coordinator assigns a writer if a persisted handoff is required.\n"
@@ -109,10 +114,10 @@ def instructions(name, runtime="Codex", *, installed=True, project=None):
     return prefix + body
 
 
-def toml_role(name):
+def toml_role(name, project=None):
     metadata, _ = role(name)
     fields = {"name": "game-studio-" + name, "description": metadata["description"],
-              "developer_instructions": instructions(name)}
+              "developer_instructions": instructions(name, project=project)}
     # Leave model/effort unset so explicit per-chunk spawn routing remains effective.
     if name == "surveyor":
         fields["sandbox_mode"] = "read-only"
@@ -121,7 +126,7 @@ def toml_role(name):
     return text
 
 
-def markdown_role(name):
+def markdown_role(name, project=None):
     """An Antigravity custom subagent: .agents/agents/<name>.md, YAML frontmatter then the system prompt."""
     metadata, _ = role(name)
     # Only tool names the Antigravity subagent docs list. No invoke_subagent: workers never spawn workers.
@@ -135,7 +140,7 @@ def markdown_role(name):
     return ("---\n" + MARK + "\nname: game-studio-" + name + "\ndescription: " +
             json.dumps(metadata["description"], ensure_ascii=False) +  # a JSON string is a valid YAML scalar
             "\nsubagent: true\nmainAgent: false\nmodel: " + tier + "\ntools: [" + ", ".join(tools) + "]\n---\n\n" +
-            re.sub(r"(?m)^Codex worker default:.*\n", "", instructions(name, "Antigravity")))
+            re.sub(r"(?m)^Codex worker default:.*\n", "", instructions(name, "Antigravity", project=project)))
 
 
 def project_mode(text):
@@ -204,14 +209,19 @@ def antigravity_rule(mode="studio"):
 
 
 def direct_block(mode="direct"):
+    if mode == "hybrid":
+        return BEGIN + "\n## Hybrid mode\n" + (
+            f"Before /goal or backlog work read {ROOT / 'skills/game-studio/references/hybrid.md'}. "
+            "For Codex goals, explicitly delegate independent tasks to subagents. Run refill --goal ID or --row KEY. "
+            "Fill safe native and T3 slots before waiting and after each return. Read studio-t3 in T3. "
+            "Record goal decisions. Workers follow only their brief.\n"
+            "Do individual requests directly. Follow project.md limits and review. In milestone build first, check together, "
+            "group fixes, recheck affected cases only. On pause run hold --mine first.\n"
+            f'Use python "{ROOT / "scripts/ledger.py"}" for changes. '
+            "Reuse or add a task with --check. Run show ID. Use --execution direct for own work. "
+            "Record proof, accept or requeue. Report IDs and tests. Explicit Studio uses game-studio.\n"
+        ) + END + "\n"
     routing = (
-        "## Hybrid mode\n"
-        "Direct /goal and backlog work per "
-        f"{ROOT / 'skills/game-studio/references/hybrid.md'} (read before selection or resume). "
-        "Use project.md `hybrid_review` and `verification_mode`. "
-        "Implement and verify individual requests directly without delegation or queue draining. "
-        "In a goal never ask the user or park a choice for them: decide, note it on the task, go on. "
-        if mode == "hybrid" else
         "## Direct mode (default)\n"
         "Implement and verify the requested change yourself. Skip worker briefs, delegation, handoffs "
         "and queue draining. "
@@ -223,7 +233,7 @@ def direct_block(mode="direct"):
         "When the user says stop or pause, run ledger.py hold --mine first and launch nothing more.\n"
         f'From the project root use python "{ROOT / "scripts/ledger.py"}" for each change. '
         "Reuse the matching available task or add one under the relevant row with --check. "
-        "Inspect show ID, start ID --owner <runtime> (see whoami), then check pass ID N --evidence PATH for verified "
+        "Inspect show ID, start ID --execution direct --owner <runtime> (see whoami), then check pass ID N --evidence PATH for verified "
         "checks and done ID --note RESULT. Requeue unfinished work with a note. Report the ID and tests. "
         "Questions alone need no task.\n"
         "Only when the user requests Studio mode, use the coordinator and worker workflow for that scope. "
@@ -243,7 +253,9 @@ def coordinator_block():
         str(ROOT / "skills/game-studio/references/codex.md") + ". "
         "Read .codex/game-studio/project.md (or the existing Claude studio project file), "
         "the queue, and any other project instructions. User instructions and runtime permissions win.\n"
-        "Run ledger.py show ID before launch and acceptance. Name Codex worker tasks task_ID or task_ID_suffix. "
+        "Run ledger.py refill --goal ID or --row KEY. Fill all safe native and T3 slots before waiting and after "
+        "each return. Read studio-t3 in T3. Run show ID before launch and acceptance. Reserve native workers "
+        "before spawning and use each returned task_name once. "
         "At handoff import runs with estimate.py codex .claude/game-studio CODEX_HOME/sessions. "
         "Use game-studio-<role> when named custom agents are available. Otherwise use "
         "scripts/codex_adapter.py brief from the plugin clone to compose a self-contained spawn message. "
@@ -326,12 +338,12 @@ def write_profile(path, content):
         path.write_bytes(encoded)
 
 
-def claude_role(name):
+def claude_role(name, project=None):
     header = read(ROOT / "agents" / (name + ".md")).split("---", 2)[1]
     header = header.replace("name: " + name + "\n", "name: game-studio-" + name + "\n", 1)
     # Some descriptions contain colon-space, which is a mapping delimiter in YAML.
     header = re.sub(r"(?m)^description: (.*)$", lambda m: "description: " + json.dumps(m[1]), header)
-    return "---" + header + "---\n\n" + MARK + "\n\n" + instructions(name, "Claude")
+    return "---" + header + "---\n\n" + MARK + "\n\n" + instructions(name, "Claude", project=project)
 
 
 def install_claude_roles(project):
@@ -347,14 +359,45 @@ def install_claude_roles(project):
         path = project / ".claude/agents" / f"game-studio-{name}.md"
         if path.exists() and MARK not in read(path):
             raise ValueError("Unmanaged destination already exists: " + str(path))
-        changes[path] = claude_role(name)
+        changes[path] = claude_role(name, project)
     for path, content in changes.items():
         write_profile(path, content)
     return {"project": str(project), "mode": "hybrid", "workers": len(roles()), "files": len(changes),
             "next": "Start a fresh Claude Code session to discover game-studio-<role> workers and load the hooks."}
 
 
-def install(project, runtime="codex", mode=None):
+def codex_config(project, count):
+    """Opt in to project-local capacity. Never change another setting or a hidden v2 override."""
+    cap = caps(project, "codex")
+    if not 1 <= count <= min(cap["max_workers"], cap.get("studio_workers", count)):
+        raise ValueError("Set a positive Codex worker count within both project.md caps.")
+    path = project / ".codex/config.toml"
+    before = path.read_bytes().decode("utf-8") if path.is_file() else ""
+    data = tomllib.loads(before)
+    override = data.get("features", {}).get("multi_agent_v2")
+    if isinstance(override, dict) and "max_concurrent_threads_per_session" in override:
+        raise ValueError("Resolve the project multi_agent_v2 override before configuring Codex workers.")
+    settings = data.setdefault("agents", {})
+    wanted = {"enabled": True, "max_concurrent_threads_per_session": count}
+    if not isinstance(settings, dict) or any(key in settings and settings[key] != value for key, value in wanted.items()):
+        raise ValueError("Conflicting project [agents] values. Preserve or reconcile them before opting in.")
+    add = [f"{k} = {str(v).lower()}" for k, v in wanted.items() if k not in settings]
+    if not add:
+        return before
+    nl = "\r\n" if "\r\n" in before else "\n"
+    section = re.search(r"(?m)^[ \t]*\[[ \t]*agents[ \t]*\][ \t]*(?:#[^\r\n]*)?\r?$", before)
+    if section:
+        pos = section.end() - int(section[0].endswith("\r"))
+        after = before[:pos] + nl + nl.join(add) + before[pos:]
+    else:
+        after = before + (nl if before else "") + "[agents]" + nl + nl.join(add) + nl
+    settings.update(wanted)
+    if tomllib.loads(after) != data:
+        raise ValueError("Cannot safely merge project [agents] settings.")
+    return after
+
+
+def install(project, runtime="codex", mode=None, codex_workers=None):
     project = Path(project).resolve()
     if not project.is_dir():
         raise ValueError("Project directory does not exist")
@@ -362,6 +405,8 @@ def install(project, runtime="codex", mode=None):
     previous = read(agents) if agents.exists() else ""
     current = project_mode(previous)
     mode = mode or current
+    if codex_workers is not None and runtime != "codex":
+        raise ValueError("--codex-workers requires --runtime codex.")
     if runtime == "claude":
         if current != "hybrid" or mode != current:
             raise ValueError("Configure Hybrid mode with the Codex or Antigravity installer first")
@@ -375,9 +420,9 @@ def install(project, runtime="codex", mode=None):
     changes = {}
     for name in roles():
         if runtime == "antigravity":
-            changes[project / ".agents/agents" / ("game-studio-" + name + ".md")] = markdown_role(name)
+            changes[project / ".agents/agents" / ("game-studio-" + name + ".md")] = markdown_role(name, project)
         else:
-            changes[project / ".codex/agents" / ("game-studio-" + name + ".toml")] = toml_role(name)
+            changes[project / ".codex/agents" / ("game-studio-" + name + ".toml")] = toml_role(name, project)
     rule = project / ".agents/rules/game-studio.md"
     if runtime == "antigravity" or (rule.exists() and MARK in read(rule)):
         changes[rule] = antigravity_rule(mode)
@@ -414,6 +459,8 @@ def install(project, runtime="codex", mode=None):
              '" hook --project "' + str(project) + '"'}]}]}
         changes[hooks] = json.dumps(merged, indent=2) + "\n"
     else:
+        if codex_workers is not None:
+            changes[project / ".codex/config.toml"] = codex_config(project, codex_workers)
         hooks = project / ".codex/hooks.json"
         merged = json.loads(read(hooks)) if hooks.exists() else {}
         starts = merged.setdefault("hooks", {}).setdefault("SessionStart", [])
@@ -421,10 +468,12 @@ def install(project, runtime="codex", mode=None):
         if not any(h.get("command") == command for group in starts for h in group.get("hooks", [])):
             starts.append({"matcher": "^compact$", "hooks": [
                 {"type": "command", "command": command, "timeout": 20, "additionalContextLimit": 200000}]})
-        launches = merged["hooks"].setdefault("PreToolUse", [])
-        if not any(h.get("command") == command for group in launches for h in group.get("hooks", [])):
-            launches.append({"matcher": "^(Agent|spawn_agent)$", "hooks": [
-                {"type": "command", "command": command, "timeout": 20}]})
+        for event, matcher in CODEX_HOOKS:
+            groups = merged["hooks"].setdefault(event, [])
+            if not any(h.get("command") == command for group in groups if group.get("matcher") == matcher
+                       for h in group.get("hooks", [])):
+                hook = {"type": "command", "command": command, "timeout": 3 if event == "Interrupt" else 20}
+                groups.append({**({"matcher": matcher} if matcher else {}), "hooks": [hook]})
         changes[hooks] = json.dumps(merged, indent=2) + "\n"
     for path, content in changes.items():
         write_profile(path, content)
@@ -563,7 +612,7 @@ def verification_guidance(project, *, worker=False):
     return f"Verification {mode}: {checkpoint} Preserve required gates. Batch animation frames. Reuse valid proof."
 
 
-def batch_warning(project, con, tid, prompt):
+def batch_warning(project, con, tid, prompt, *, reserved=False):
     """Validate a shared check assignment, including stale launches after a builder returned."""
     ledger, _ = studio()
     ledger.prepare_reader(con)
@@ -575,7 +624,7 @@ def batch_warning(project, con, tid, prompt):
         return f"Task {tid} has results already. Inspect proof and invalidate only stale checks before relaunch."
     if state and ledger.staged_for(con, tid):
         status, waits, _ = state
-        if status == "running":
+        if status == "running" and not reserved:
             return f"Verification task {tid} is already running. Join its job or wait for the handoff."
         if waits:
             return f"Verification task {tid} still needs {waits}. Finish the batch before checking."
@@ -604,7 +653,12 @@ def engine_caps(text):
             "engine_launchers": find(r"`engine_launchers`\s+`([^`\n]+)`")}
 
 
-def caps(project):
+def disk_minimum(project):
+    disk = re.search(r"minimum free disk\s+(\d+)\s*Gi?B", project_text(project), re.I)
+    return int(disk[1]) if disk else 0
+
+
+def caps(project, who=None):
     """Worker and engine caps from the studio project file, so every runtime obeys the same numbers."""
     text = project_text(project)
     def find(pattern):
@@ -612,7 +666,7 @@ def caps(project):
         return match.group(1) if match else ""
     workers = int(find(r"<max_workers>`?[^)\n]*\)\s*:?\s*(?:at most\s+)?(\d+)") or 0)
     # `max_workers_claude` 12 gives one coordinator its own number; the shared per-coordinator number is the fallback.
-    who = studio()[0].me()
+    who = studio()[0].me() if who is None else who
     personal = int((who and find(rf"`max_workers_{who}`\s+(\d+)")) or
                    find(r"(?:`max_workers_per_coordinator`|each coordinator keeps its own budget of)\s+(\d+)") or 0)
     return {"max_workers": personal or workers,
@@ -622,14 +676,11 @@ def caps(project):
 
 
 def worker_slots(cap, running, total):
-    free = cap["max_workers"] - running
-    if cap.get("studio_workers"):
-        free = min(free, cap["studio_workers"] - total)
-    return max(0, free)
+    return max(0, min(cap["max_workers"] - running, cap.get("studio_workers", cap["max_workers"]) - total))
 
 
 def launch_capacity_warning(project, con, who):
-    limits = caps(project)
+    limits = caps(project, who)
     if not limits["max_workers"]:
         return
     ledger = studio()[0]
@@ -726,7 +777,10 @@ def review_warning(project, prompt, task_name="", role=""):
         return
     con = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)
     try:
-        warning = batch_warning(project, con, tid, task)
+        ledger.prepare_reader(con)
+        reserved = con.execute("SELECT 1 FROM worker_runs WHERE task=? AND token=? AND kind='delegated' "
+                               "AND returned=0 AND launched=0", (tid, task_name)).fetchone()
+        warning = batch_warning(project, con, tid, task, reserved=bool(reserved))
         if warning:
             return warning
         if task_name and con.execute("SELECT 1 FROM tasks WHERE id=? AND status='queued'", (tid,)).fetchone():
@@ -1043,7 +1097,7 @@ def preflight(args):
     problems = []
     if free < args.min_free_gib * 1024**3:
         problems.append("Free disk below minimum")
-    total = running_workers(project, "") if cap.get("studio_workers") else args.active_workers
+    total = running_workers(project, "") if cap["max_workers"] else args.active_workers
     cap["max_workers"] = min(cap["max_workers"] or args.max_workers, args.max_workers)
     slots = worker_slots(cap, args.active_workers, total)
     if not slots:
@@ -1227,6 +1281,7 @@ def main():
     p.add_argument("--project", required=True)
     p.add_argument("--runtime", choices=["codex", "antigravity", "claude"], default="codex")
     p.add_argument("--mode", choices=["hybrid", "direct", "studio"], help="set project mode (default: preserve)")
+    p.add_argument("--codex-workers", type=int, help="opt in to this many Codex workers in the trusted project")
     p = commands.add_parser("brief", help=ADAPTER["brief"][0])
     p.add_argument("--project", required=True)
     p.add_argument("--role", choices=roles(), required=True)
@@ -1273,7 +1328,7 @@ def main():
         parser.error("Pass the Antigravity brain directory with --brain, and its conversation ID with --root")
     if args.command == "lease" and args.action in ("audit", "list") and not Path(args.project).is_dir():
         parser.error("Pass the existing game root with --project before inspecting locks")
-    result = {"install": lambda: install(args.project, args.runtime, args.mode), "brief": lambda: brief(args),
+    result = {"install": lambda: install(args.project, args.runtime, args.mode, args.codex_workers), "brief": lambda: brief(args),
               "preflight": lambda: preflight(args), "lease": lambda: lease(args),
               "wait": lambda: wait_for_slot(args), "hook": lambda: hook(args),
               "runs": lambda: agy_runs(args), "review": lambda: review(args)}[args.command]()

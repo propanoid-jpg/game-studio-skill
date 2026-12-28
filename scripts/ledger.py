@@ -37,6 +37,15 @@ CREATE TABLE IF NOT EXISTS staged (
   task INTEGER PRIMARY KEY, verifier INTEGER NOT NULL,
   FOREIGN KEY (verifier, task) REFERENCES deps(task, needs) ON DELETE CASCADE);
 CREATE INDEX IF NOT EXISTS staged_verifier_idx ON staged(verifier);
+CREATE TABLE IF NOT EXISTS worker_runs (
+  task INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('direct','delegated','t3')), token TEXT NOT NULL,
+  returned INTEGER NOT NULL DEFAULT 0, launched INTEGER NOT NULL DEFAULT 0);
+CREATE TRIGGER IF NOT EXISTS clear_worker_run AFTER UPDATE OF status ON tasks
+WHEN NEW.status<>OLD.status
+BEGIN
+  DELETE FROM worker_runs WHERE task=NEW.id;
+END;
 CREATE TRIGGER IF NOT EXISTS clear_stage AFTER UPDATE OF status ON tasks
 BEGIN
   DELETE FROM staged WHERE task=NEW.id;
@@ -244,6 +253,9 @@ def prepare_reader(con):
     """A read-only consumer can precede the first ledger upgrade in an existing game."""
     if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='staged'").fetchone():
         con.execute("CREATE TEMP TABLE IF NOT EXISTS staged(task INTEGER PRIMARY KEY, verifier INTEGER)")
+    if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='worker_runs'").fetchone():
+        con.execute("CREATE TEMP TABLE IF NOT EXISTS worker_runs(task INTEGER PRIMARY KEY, kind TEXT, token TEXT, "
+                    "returned INTEGER, launched INTEGER)")
 
 
 def ignore_database(d):
@@ -353,6 +365,10 @@ def checks_left(con, tid):
     return len(rows), [str(n) for n, state in rows if state == "open"]
 
 
+def has_open_work(con, tid):
+    return con.execute(f"SELECT {OPEN_WORK} FROM tasks t WHERE id=?", (tid,)).fetchone()[0]
+
+
 def blocking_children(con, tid):
     return [r[0] for r in con.execute(  # follow-ups and S0-S2 findings that do not simply wait for this one
         f"SELECT id FROM tasks c WHERE parent=? AND sev<>'S3' AND {HOLDS} AND NOT EXISTS"
@@ -370,7 +386,8 @@ def verifier_for(con, tid):
 
 def awaiting_review(con, row=None):
     return [i for i, in con.execute(
-        f"SELECT t.id FROM tasks t WHERE t.status='queued' AND {REVIEW_ONLY} AND {WAITS} IS NULL"
+        f"SELECT t.id FROM tasks t WHERE ((t.status='queued' AND {REVIEW_ONLY} AND {WAITS} IS NULL)"
+        " OR (t.status='running' AND EXISTS (SELECT 1 FROM worker_runs r WHERE r.task=t.id AND r.returned=1)))"
         " AND (?1='' OR t.agent IN ('',?1)) AND (?2 IS NULL OR t.row=?2) ORDER BY t.id", (me(), row))]
 
 
@@ -413,6 +430,7 @@ def stage(con, ids, verifier, note):
         for tid in ids:
             need_task(con, tid)
             need_mine(con, tid, "staged")
+            require_return(con, tid)
             error = verification_target_error(con, verifier, tid)
             if error:
                 sys.exit("ledger: " + error)
@@ -556,6 +574,8 @@ def detail(con, tid, history):
     title, row, st, pri, agent, owner, note, evidence, parent, waits = con.execute(
         f"SELECT title,row,status,pri,agent,owner,note,evidence,parent,{WAITS} FROM tasks t WHERE id=?", (tid,)).fetchone()
     print(f"#{tid} {st} P{pri} | {row or 'NO ROW'} | @{agent or 'unassigned'} | {owner or 'no owner'} | {title}")
+    if hint := worker_hint(con, tid):
+        print(hint)
     for label, value in (("Parent", parent), ("Waits for", waits), ("Note", note), ("Evidence", evidence)):
         if value:
             print(f"{label}: {value}")
@@ -790,10 +810,41 @@ def dep_problems(con):
     return out
 
 
-def set_status(con, tid, status, note="", owner=None, evidence=None, execution=None):
+def worker_hint(con, tid):
+    run = con.execute("SELECT kind,token,returned FROM worker_runs WHERE task=? AND kind<>'direct'", (tid,)).fetchone()
+    if run and run[2]:
+        return "Worker returned. Review or stage the result without relaunching."
+    if run:
+        command = f"T3 finish or collect for #{tid}" if run[0] == "t3" else f"ledger.py returned {run[1]}"
+        return f"Worker reservation {run[1]}. After confirmed final delivery use {command}."
+
+
+def require_return(con, tid, exited=None):
+    """A task transition must not hide a live worker, even when its checks already passed."""
+    run = con.execute("SELECT kind,token FROM worker_runs WHERE task=? AND kind<>'direct' AND returned=0",
+                      (tid,)).fetchone()
+    if exited is not None:
+        if not run or run[1] != exited:
+            sys.exit("ledger: --exited must match the current native task_name or T3 reservation title.")
+    elif run:
+        sys.exit(f"ledger: task {tid} still has a worker reservation. {worker_hint(con, tid)} "
+                 "Only for confirmed interrupted or failed launches use requeue ID --exited RUN --note REASON.")
+
+
+def set_status(con, tid, status, note="", owner=None, evidence=None, execution=None, *, t3_title=None, exited=None):
+    if not con.in_transaction:
+        with con:
+            con.execute("BEGIN IMMEDIATE")
+            return set_status(con, tid, status, note, owner, evidence, execution, t3_title=t3_title, exited=exited)
     need_task(con, tid)
     was = con.execute("SELECT status FROM tasks WHERE id=?", (tid,)).fetchone()[0]
+    if status != "running":
+        if exited is not None and (status != "queued" or not note.strip()):
+            sys.exit("ledger: requeue --exited needs a checkpoint or launch failure in --note.")
+        require_return(con, tid, exited)
     sets, args = ["status=?", "updated=?"], [status, now()]
+    if status == "queued" and was != "done" and foreign(con, tid):
+        sets.append("agent=''")
     for col, val in (("owner", owner), ("evidence", evidence)):
         if val:
             sets.append(f"{col}=?")
@@ -813,7 +864,13 @@ def set_status(con, tid, status, note="", owner=None, evidence=None, execution=N
             params.append(me())
     if not write(con, f"UPDATE tasks AS t SET {', '.join(sets)} WHERE id=?{guard}", (*args, *params)).rowcount:
         sys.exit(f"ledger: task {tid} is not ready to start. Refresh ownership, dependencies and results with focus {tid}.")
+    token = None
+    if status == "running" and execution and (execution == "direct" or t3_title or me() == "codex"):
+        token = t3_title or (f"task_{tid}_{os.urandom(8).hex()}" if execution == "delegated" else "")
+        con.execute("INSERT INTO worker_runs(task,kind,token) VALUES(?,?,?)",
+                    (tid, "t3" if t3_title else execution, token))
     emit(con, "status", id=tid, was=was, to=status, owner=owner or "", note=note, by=me(), **({"execution": execution} if execution else {}))
+    return token
 
 
 def tally(con):
@@ -898,9 +955,11 @@ def on_hold(d):
 
 
 def running_count(con, who=None):
-    """Named coordinators have separate slots. Legacy unassigned work counts conservatively."""
+    """Count reserved and active workers. Unclassified legacy runs still occupy a slot."""
     who = me() if who is None else who
-    return con.execute("SELECT count(*) FROM tasks WHERE status='running' AND (?='' OR agent IN ('',?))",
+    prepare_reader(con)
+    return con.execute("SELECT count(*) FROM tasks t WHERE status='running' AND (?='' OR agent IN ('',?)) "
+                       "AND NOT EXISTS (SELECT 1 FROM worker_runs r WHERE r.task=t.id AND (r.kind='direct' OR r.returned=1))",
                        (who, who)).fetchone()[0]
 
 
@@ -911,12 +970,13 @@ def capacity(con, d, rows, *, batch=False, row=None):
     cap = limits["max_workers"]
     n = tally(con)
     running = running_count(con)
-    free = codex_adapter.worker_slots(limits, running, n["running"]) if cap else None
+    total = running_count(con, "")
+    free = codex_adapter.worker_slots(limits, running, total) if cap else None
     hold = on_hold(d)
     emit(d, "capacity", by=me(), running=running, cap=cap, ready=len(rows), hold=hold)
-    print(f"Workers {running}/{cap or '?'} ({me() or 'all agents'}, {n['running']} running globally) | Ready {len(rows)} | "
+    print(f"Workers {running}/{cap or '?'} ({me() or 'all agents'}, {total} running globally) | Ready {len(rows)} | "
           f"Waiting {n['waiting']} | Blocked {n['blocked']} | Free slots {free if cap else '?'}")
-    reviews = awaiting_review(con, row)
+    reviews = scoped(con, d, awaiting_review(con, row))
     if reviews:
         print("Results awaiting acceptance. Inspect evidence without relaunching: ledger.py focus", *reviews[:8])
     if any((project / ".codex/game-studio/locks").glob("*/")):
@@ -924,7 +984,7 @@ def capacity(con, d, rows, *, batch=False, row=None):
     if hold:
         print("Launches on hold. Only after resume is authorised: ledger.py hold --off")
     elif batch:
-        print("Review the batch before starting work. Delegation is optional.")
+        print("Inspect the batch before launch. For Codex goals fill eligible slots using refill.")
     elif free == 0:
         print("At worker cap. Review a return before launching.")
     elif not rows and reviews:
@@ -983,7 +1043,7 @@ def focus_task(con, project, tid, history, affected):
         warnings.append(triage)
     return dict(id=tid, title=short(title, 160), row=row, status=st, agent=agent, owner=owner, parent=parent,
                 needs=[int(i) for i in waits.split(",")] if waits else [], blockers=blockers, checks=checks,
-                verifier=verifier, staged=members,
+                verifier=verifier, staged=members, worker=worker_hint(con, tid),
                 evidence=path, note=short(note, 240, tail=True), warnings=warnings,
                 acceptance="resolve first" if warnings else "review evidence")
 
@@ -1011,23 +1071,36 @@ def mechanical_arm(tid):
     return random.Random(f"mechanical-v1:{tid}").choice(("haiku", "sonnet"))
 
 
+def scoped(con, d, rows, *, tasks=False):
+    """Keep suggestions in the current goal. Explicit show and focus lookups still work."""
+    import dispatch
+    scope = dispatch.current(d) if me() == "codex" else None
+    if not scope:
+        return rows
+    ids = dispatch.scope_ids(con, scope)
+    if tasks:
+        return [r for r in rows if r[0] in ids and has_open_work(con, r[0])]
+    return [i for i in rows if i in ids]
+
+
 def focus(con, d, a):
     import codex_adapter
     from evidence import short
     project = d.resolve().parents[1]
     ids = list(dict.fromkeys(a.ids))
-    if not 1 <= a.limit <= 8 or len(ids) > 8:
-        sys.exit("ledger: inspect one batch of 1 to 8 items at a time.")
+    limits = codex_adapter.caps(project)
+    size = max(8, min(limits["max_workers"], limits.get("studio_workers", limits["max_workers"])))
+    if not 1 <= a.limit <= size or len(ids) > size:
+        sys.exit(f"ledger: inspect one batch of 1 to {size} items at a time.")
     if (a.changed or a.affected or a.mechanical) and len(ids) != 1:
         sys.exit("ledger: specify one task ID for changed inputs or a mechanical trial.")
     if a.row:
         need_row(con, a.row)
-    limits = codex_adapter.caps(project)
     locks = codex_adapter.inspect_leases(project, True)
     cap = limits["max_workers"]
     hold = on_hold(d)
     running = running_count(con)
-    total = con.execute("SELECT count(*) FROM tasks WHERE status='running'").fetchone()[0]
+    total = running_count(con, "")
     free = codex_adapter.worker_slots(limits, running, total) if cap else None
     # Explicit lookups do not need the queue's transitive ranking. Use the gate's
     # direct blocker exception for optional work and apply the same ownership filter.
@@ -1036,11 +1109,17 @@ def focus(con, d, a):
         "AND (?1='' OR t.agent IN ('',?1)) AND (?2 IS NULL OR t.row=?2) "
         "AND (t.nice=0 OR EXISTS (SELECT 1 FROM deps d JOIN tasks o ON o.id=d.task "
         f"WHERE d.needs=t.id AND o.status NOT IN {CLOSED}))", (me(), a.row)))
-    reviews = awaiting_review(con, a.row)
+    if me() == "codex":
+        import dispatch
+        scope = dispatch.current(d)
+        if scope:
+            eligible = dispatch.scope_ids(con, scope)
+            ready = {i: sev for i, sev in ready.items() if i in eligible and has_open_work(con, i)}
+    reviews = scoped(con, d, awaiting_review(con, a.row))
     if not ids:
         active = [i for i, in con.execute("SELECT id FROM tasks WHERE status='running' AND agent=? "
                                           "AND (? IS NULL OR row=?) ORDER BY id", (me(), a.row, a.row))] if me() else []
-        ids = (active + reviews)[:a.limit]
+        ids = list(dict.fromkeys(reviews + scoped(con, d, active)))[:a.limit]
         if len(ids) < a.limit and ready:
             ids += [r[0] for r in launchable(con, None) if r[0] in ready][:a.limit-len(ids)]
     history = check_history(d, set(ids))
@@ -1076,7 +1155,7 @@ def focus(con, d, a):
         print("Changed inputs:", ", ".join(a.changed))
     for t in tasks:
         print(f"#{t['id']} {t['status']} {t['row'] or '-'} @{t['agent'] or '-'} {t['owner'] or '-'} | {t['title']}")
-        for key in ("parent", "needs", "blockers", "verifier", "staged", "note", "evidence"):
+        for key in ("parent", "needs", "blockers", "worker", "verifier", "staged", "note", "evidence"):
             if t[key]:
                 print(" ", key, t[key])
         if t["staged"]:
@@ -1239,6 +1318,7 @@ def commit_tree(con, root, message):
 
 
 def main(argv=None):
+    import dispatch
     from cli import LEDGER, Parser
     p = Parser(prog="ledger.py", description=__doc__.split("\n")[0],
                epilog="Run ledger.py COMMAND --help for examples. Start with status, next, show ID. "
@@ -1246,8 +1326,13 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("init", help="create the database")
     sub.add_parser("status", help="progress, capacity and suggested work")
+    dispatch.arguments(sub.add_parser("refill", help="plan free worker slots within an explicit goal or rows"))
+    s = sub.add_parser("reserve", help="reserve native Codex tasks in one transaction before spawning workers")
+    s.add_argument("assignments", nargs="+", help="ID=role pairs from the selected scope")
+    s = sub.add_parser("returned", help="release native slots after confirmed final replies, keeping checks open")
+    s.add_argument("runs", nargs="+", help="exact task_ID_TOKEN names from start --execution delegated")
     s = sub.add_parser("focus", help="compact batch of task checks, dependencies, acceptance blockers, slots and leases")
-    s.add_argument("ids", nargs="*", type=int, help="up to eight task IDs, default own running tasks then ready work")
+    s.add_argument("ids", nargs="*", type=int, help="up to eight IDs or one worker wave if larger")
     s.add_argument("--row", help="restrict to one scope row")
     s.add_argument("--limit", type=int, default=4, help="number to suggest without explicit IDs")
     s.add_argument("--changed", action="append", default=[], help="one changed input for a repeat review, repeatable")
@@ -1325,6 +1410,8 @@ def main(argv=None):
         s.add_argument("--owner", default="")
         if name == "start":
             s.add_argument("--execution", choices=("direct", "delegated"), help="Hybrid execution method")
+        if name == "requeue":
+            s.add_argument("--exited", help="exact native task_name or T3 title, only after verifying failed launch or exit")
         s.add_argument("--evidence", default="")
         if name == "done":
             s.add_argument("--dropped", default="", metavar="WORDS", help="close without its checks: no longer "
@@ -1415,6 +1502,12 @@ def main(argv=None):
 
     if a.cmd == "init":
         print(f"ledger: ready at {d / 'ledger.db'}")
+    elif a.cmd == "refill":
+        print(json.dumps(dispatch.refill(con, d, a), indent=2))
+    elif a.cmd == "reserve":
+        print(json.dumps(dispatch.reserve(con, d, a.assignments), indent=2))
+    elif a.cmd == "returned":
+        print(json.dumps(dispatch.returned(con, d, a.runs), indent=2))
     elif a.cmd == "focus":
         focus(con, d, a)
     elif a.cmd == "stage":
@@ -1424,7 +1517,7 @@ def main(argv=None):
         stage(con, list(dict.fromkeys(a.ids)), a.verifier, a.note)
     elif a.cmd == "status":
         print(status_line(con) + (" | LAUNCHES ON HOLD (hold --off lifts it)" if on_hold(d) else ""))
-        capacity(con, d, launchable(con, None))
+        capacity(con, d, scoped(con, d, launchable(con, None), tasks=True))
     elif a.cmd == "show":
         try:
             ids = dict.fromkeys([a.id, *a.more])
@@ -1656,8 +1749,6 @@ def main(argv=None):
             need_known()
         if a.cmd != "requeue":
             need_mine(con, a.id, {"start": "started", "done": "accepted", "block": "blocked"}[a.cmd])
-        elif foreign(con, a.id):
-            write(con, "UPDATE tasks SET agent='', updated=? WHERE id=?", (now(), a.id))
         if st == "running" and con.execute("SELECT status FROM tasks WHERE id=?", (a.id,)).fetchone()[0] == "running":
             sys.exit(f"ledger: task {a.id} is already running. Another coordinator may have launched it: take the "
                      "next one.")
@@ -1677,8 +1768,16 @@ def main(argv=None):
         note = f"blocked for {a.why}: {a.note}" if st == "blocked" else a.note
         if getattr(a, "dropped", ""):
             note = " | ".join(x for x in (note, "closed as not needed, checks not run, by the user: " + a.dropped) if x)
-        set_status(con, a.id, st, note, a.owner, a.evidence,
-                   execution=getattr(a, "execution", None))
+        if a.cmd == "start" and a.execution == "delegated":
+            with con:
+                con.execute("BEGIN IMMEDIATE")
+                dispatch.check_claim(con, d, a.id)
+                token = set_status(con, a.id, st, note, a.owner, a.evidence, execution=a.execution)
+            if token:
+                print(f"Reserved worker {token}. Use this task_name once. On confirmed final reply run ledger.py returned {token}.")
+        else:
+            set_status(con, a.id, st, note, a.owner, a.evidence, execution=getattr(a, "execution", None),
+                       exited=getattr(a, "exited", None))
         if st == "done":
             emit(con, "dropped" if a.dropped else "accepted", id=a.id, by=me())
         up = a.id if st == "done" else None
@@ -1698,6 +1797,7 @@ def main(argv=None):
     elif a.cmd == "dup":
         need_task(con, a.id)
         need_task(con, a.canon)
+        require_return(con, a.id)
         kind, st = con.execute("SELECT kind, status FROM tasks WHERE id=?", (a.id,)).fetchone()
         if (a.id == a.canon or kind != "finding" or st in ("done", "deferred") or con.execute(
                 f"SELECT status IN {CLOSED} FROM tasks WHERE id=?", (a.canon,)).fetchone()[0]):
@@ -1761,7 +1861,7 @@ def main(argv=None):
     elif a.cmd == "next":
         if a.n < 1:
             p.error("Request at least one task with ledger.py next 1")
-        eligible = launchable(con, None)
+        eligible = scoped(con, d, launchable(con, None), tasks=True)
         candidates = [r for r in eligible if a.row is None or r[1] == a.row]
         if a.batch:
             candidates = [r for r in candidates if "nice-to-have" not in r[3] or "frees " in r[2]]
@@ -1800,6 +1900,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    sys.modules.setdefault("ledger", sys.modules[__name__])
     # A Windows pipe takes the legacy code page: one note in another alphabet would end show, list and next halfway.
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):

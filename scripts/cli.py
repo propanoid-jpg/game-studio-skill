@@ -6,6 +6,9 @@ import subprocess
 import sys
 
 LEDGER = {
+    "refill": "refill --goal 42  |  refill --row MAP --row UI  |  refill --clear",
+    "reserve": "reserve 42=feature-dev 43=ui-dev  (native Codex workers only)",
+    "returned": "returned task_42_0123456789abcdef  (after confirmed native worker exit)",
     "focus": "focus 42 43  |  focus --row MAP --limit 4  |  focus 42 --changed tower.glb --affected 2",
     "init": "init", "status": "status", "show": "show 42", "whoami": "whoami",
     "hold": "hold --mine  |  hold  (every coordinator; resume only when authorised with hold --off)",

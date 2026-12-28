@@ -100,11 +100,12 @@ class Tooling(unittest.TestCase):
 
     def test_help_is_safe_and_discoverable(self):
         for script in SCRIPTS.glob("*.py"):
-            if script.stem in ("cli", "weekly"):
+            if script.stem in ("cli", "dispatch", "weekly"):  # internal modules, exercised through their public commands
                 continue
             with self.subTest(tool=script.stem):
                 self.assertTrue(self.call(script.stem, "--help").strip())
-        for tool, commands in [("ledger", ("check", "row", "show", "done")),
+        self.assertIn("--goal", self.call("t3_adapter", "refill", "--help"))
+        for tool, commands in [("ledger", ("check", "row", "show", "done", "refill", "reserve", "returned")),
                                ("codex_adapter", ("lease", "preflight", "runs"))]:
             for command in commands:
                 self.assertIn("Example:", self.call(tool, command, "--help"))

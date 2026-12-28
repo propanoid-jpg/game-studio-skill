@@ -11,9 +11,11 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tomllib
 
 import cli
 import codex_adapter as studio
+import dispatch
 import estimate
 import ledger
 
@@ -63,7 +65,13 @@ def folder(project):
 
 def database(project, mode="ro"):
     path = folder(project) / "ledger.db"
-    return sqlite3.connect(path.as_uri() + "?mode=" + mode, uri=True, isolation_level=None, timeout=10)
+    con = sqlite3.connect(path.as_uri() + "?mode=" + mode, uri=True, isolation_level=None, timeout=10)
+    if mode == "rw":
+        con.execute("PRAGMA foreign_keys=ON")
+        con.executescript(ledger.SCHEMA)
+    else:
+        ledger.prepare_reader(con)
+    return con
 
 
 def coordinator():
@@ -116,13 +124,15 @@ def read_receipt(path, tid):
 def running(project):
     d = folder(project)
     with closing(database(project)) as con:
-        tasks = con.execute("SELECT id,agent,owner,note FROM tasks WHERE status='running' ORDER BY id")
+        tasks = con.execute("SELECT t.id,t.agent,t.owner,t.note,r.token FROM tasks t LEFT JOIN worker_runs r ON r.task=t.id "
+                            "WHERE t.status='running' AND (r.kind IS NULL OR r.kind='t3') ORDER BY t.id")
         result = []
-        for tid, agent, owner, note in tasks:
+        for tid, agent, owner, note, token in tasks:
             path = receipt(d, tid)
             if path.exists():
                 record = read_receipt(path, tid)
-                if record["title"] in note and (agent, owner) == (record["agent"], record["role"]):
+                if (token in (None, record["title"]) and record["title"] in note
+                        and (agent, owner) == (record["agent"], record["role"])):
                     result.append(record)
         return result
 
@@ -141,10 +151,11 @@ def status(project, *, verify_root=False):
             current.append(row)
     with closing(database(project)) as con:
         own, total = ledger.running_count(con), ledger.running_count(con, "")
+        reviews = ledger.awaiting_review(con)
     limits = studio.caps(project)
     holds = [p.name.removeprefix(ledger.HOLD).lstrip(".") or "all" for p in sorted(d.glob(ledger.HOLD + "*"))]
     return {"project": str(project), "coordinator": ledger.me() or None, "holds": holds,
-            "running": own, "running_global": total, "worker_cap": limits["max_workers"],
+            "running": own, "running_global": total, "worker_cap": limits["max_workers"], "awaiting_review": reviews,
             "global_cap": limits.get("studio_workers", limits["max_workers"]),
             "free_slots": 0 if ledger.on_hold(d) else studio.worker_slots(limits, own, total),
             "leases": studio.inspect_leases(project, True),
@@ -161,6 +172,11 @@ def doctor(project):
     issues = [f"Missing T3 option {opt}" for opt in ("--provider", "--model", "--option", "--output-schema", "--wait", "--json")
               if opt not in flags]
     mode = studio.project_mode(studio.read(project / "AGENTS.md"))
+    config = project / ".codex/config.toml"
+    codex = tomllib.loads(studio.read(config)).get("agents", {}) if config.exists() else {}
+    native = {k: codex[k] for k in ("enabled", "max_concurrent_threads_per_session") if k in codex}
+    if native.get("enabled") is False:
+        issues.append("Project configuration disables Codex agents")
     profiles = {}
     for agent, base, ext, hook, render in (
             ("codex", ".codex", "toml", "hooks.json", studio.toml_role),
@@ -170,12 +186,18 @@ def doctor(project):
             continue  # The full Claude plugin lives in the marketplace cache.
         root = project / base
         roles = {role: root / "agents" / f"game-studio-{role}.{ext}" for role in studio.roles()}
-        profiles[agent] = sum(p.is_file() and studio.read(p) == render(role) for role, p in roles.items())
+        profiles[agent] = sum(p.is_file() and studio.read(p) == render(role, project) for role, p in roles.items())
         if profiles[agent] != len(roles):
             issues.append(f"Check {agent} roles")
         script = {"claude": "hybrid_hook.py", "codex": "coordinator_reload.py", "antigravity": "codex_adapter.py"}[agent]
         if not (root / hook).is_file() or script not in json.dumps(json.loads(studio.read(root / hook))):
             issues.append(f"Check {base}/{hook}")
+        elif agent == "codex":
+            hooks = json.loads(studio.read(root / hook))["hooks"]
+            for event, matcher in studio.CODEX_HOOKS:
+                if not any(script in h.get("command", "") for group in hooks.get(event, [])
+                           if group.get("matcher") == matcher for h in group.get("hooks", [])):
+                    issues.append(f"Check Codex {event} {matcher or ''}".strip())
     pointers = [(project / ".agents/skills" / f.name / "SKILL.md", f) for f in studio.skill_folders()]
     if mode == "hybrid":
         pointers.append((project / ".claude/skills/studio-t3/SKILL.md", studio.ROOT / "skills/studio-t3"))
@@ -188,16 +210,15 @@ def doctor(project):
             if detail["thread"]["worktreePath"]:
                 issues.append("Separate worktree in " + row["threadId"])
     return dict(report, ok=not issues, version=version, mode=mode, profiles=profiles, issues=issues,
+                codex_project_agents=native,
                 pointers_checked=len(pointers), providers=PROVIDERS, skill_version=json.loads(
                     studio.read(studio.ROOT / ".claude-plugin/plugin.json"))["version"])
 
 
 def check_resources(project, args):
-    config = studio.project_text(project)
-    disk = re.search(r"minimum free disk\s+(\d+)\s*Gi?B", config, re.I)
     if args.min_free_gib < 0:
         raise ValueError("Minimum disk must be nonnegative.")
-    if shutil.disk_usage(project).free < max(args.min_free_gib, int(disk[1]) if disk else 0) * 1024**3:
+    if shutil.disk_usage(project).free < max(args.min_free_gib, studio.disk_minimum(project)) * 1024**3:
         raise ValueError("Free disk below minimum.")
     limits = studio.caps(project)
     if not limits["max_workers"]:
@@ -322,13 +343,48 @@ def claim(project, args, record):
         if not con.execute(f"SELECT 1 FROM tasks t WHERE id=? AND status='queued' AND agent IN ('',?) "
                            f"AND {ledger.WAITS} IS NULL", (args.task, record["agent"])).fetchone():
             raise ValueError("Task must be queued, unblocked and available to this coordinator.")
-        if not con.execute(f"SELECT {ledger.OPEN_WORK} FROM tasks t WHERE id=?", (args.task,)).fetchone()[0]:
+        if not ledger.has_open_work(con, args.task):
             raise ValueError("Task has no open acceptance check.")
-        warning = studio.launch_capacity_warning(project, con, record["agent"])
-        if warning:
-            raise ValueError(warning)
-        ledger.set_status(con, args.task, "running", note=record["title"], owner=args.role, execution="delegated")
+        dispatch.check_claim(con, d, args.task)
+        ledger.set_status(con, args.task, "running", note=record["title"], owner=args.role, execution="delegated",
+                          t3_title=record["title"])
         ledger.write_atomic(receipt(d, args.task), json.dumps(record))
+
+
+def save_run(project, record, handoff=None):
+    """Join the same reservation again after the T3 call. A late reply cannot release a newer worker."""
+    d, task, title = folder(project), record["task"], record["title"]
+    path = receipt(d, task)
+    with closing(database(project, "rw")) as con, con:
+        con.execute("BEGIN IMMEDIATE")
+        saved = read_receipt(path, task)
+        row = con.execute("SELECT t.agent,t.owner,t.note,r.kind,r.token FROM tasks t LEFT JOIN worker_runs r ON r.task=t.id "
+                          "WHERE t.id=? AND t.status='running'", (task,)).fetchone()
+        if (not row or row[:2] != (record["agent"], record["role"]) or title not in row[2]
+                or any(record.get(k) != v for k, v in saved.items() if k != "output")
+                or row[3:] not in (("t3", title), (None, None))):
+            raise ValueError("Stale T3 reservation. Inspect the current assignment.")
+        if row[3] is None:
+            # A pre-upgrade assignment has no token. Require the matching launch event before adopting it.
+            last = None
+            with (d / ledger.EVENTS).open("rb") as events:
+                for line in events:
+                    if b'"status"' in line:
+                        event = json.loads(line)
+                        if event.get("kind") == "status" and event.get("id") == task:
+                            last = event
+            if (not last or last.get("to") != "running" or last.get("note") != title
+                    or last.get("by") != record["agent"] or last.get("owner") != record["role"]):
+                raise ValueError("Could not verify the legacy T3 reservation.")
+            con.execute("INSERT INTO worker_runs(task,kind,token) VALUES(?, 't3', ?)", (task, title))
+        if handoff is not None:
+            if "output" in saved and saved["output"] != handoff:
+                raise ValueError("T3 handoff changed. Review the original result.")
+            record["output"] = handoff
+            con.execute("UPDATE worker_runs SET returned=1 WHERE task=? AND kind='t3' AND token=?", (task, title))
+        elif "output" in saved:
+            raise ValueError("T3 handoff already saved.")
+        ledger.write_atomic(path, json.dumps(record))
 
 
 def route(project, args, who):
@@ -394,16 +450,13 @@ def launch(project, args):
         if not isinstance(result, dict) or not result.get("threadId") or not result.get("runId"):
             raise ValueError("Missing T3 thread or run identifier.")
         record.update(threadId=result["threadId"], runId=result["runId"])
-        ledger.write_atomic(path, json.dumps(record))
+        save_run(project, record)
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         raise ValueError(f"{exc} Task reserved. Inspect {title} via status and collect before any requeue.") from exc
     if args.wait:
         if result.get("status") != "completed":
             raise ValueError(f"Thread {result['threadId']} ended or needs input: {result.get('status')}. Inspect it.")
-        response = collect_one(project, record, threads(project), result.get("output"))
-        if "handoff" in response:
-            ledger.write_atomic(path, json.dumps(dict(record, output=response["handoff"])))
-        return response
+        return collect_one(project, record, threads(project), result.get("output"))
     return record
 
 
@@ -534,18 +587,16 @@ def finish(project, task, result):
             or not executed_model_ok(record, result)
             or result.get("workState") != "result_available" or result.get("status") != "completed"
             or result.get("hasPendingChildRuns") is not False or result.get("hasPendingQuestion")
-            or result.get("pendingApproval") or not result.get("childThreadId") or not result.get("childRunId")
+            or result.get("pendingApproval") or result.get("pendingBackgroundTasks")
+            or result.get("waitingForInput") or result.get("activeRunId") or result.get("pendingRequestCount")
+            or not result.get("childThreadId") or not result.get("childRunId")
             or not terminal_run_ok(result.get("childRunId"), result.get("latestTerminalRunId"))
             or result.get("latestTerminalStatus") != "completed"
             or record.get("threadId", result["childThreadId"]) != result["childThreadId"]
             or record.get("runId", result["latestTerminalRunId"]) != result["latestTerminalRunId"]):
         raise ValueError("Pending, failed or mismatched native completion. Inspect the original task.")
     record.update(threadId=result["childThreadId"], runId=result["latestTerminalRunId"])
-    response = collect_one(project, record, threads(project), result.get("summary"))
-    if "handoff" in response:
-        record["output"] = response["handoff"]
-        ledger.write_atomic(receipt(folder(project), task), json.dumps(record))
-    return response
+    return collect_one(project, record, threads(project), result.get("summary"))
 
 
 def validate_handoff(project, record, data):
@@ -593,14 +644,15 @@ def collect_one(project, record, rows, output=None):
             or thread.get("parentThreadId") != parent
             # A child that waited for its own background work ends in a later run. finish has matched that run.
             or not thread.get("runCount") or (thread["runCount"] != 1 and not parent)
-            or (parent and (thread.get("title") != record["title"] or thread.get("pendingBackgroundTasks")))
+            or thread.get("title") != record["title"] or thread.get("pendingBackgroundTasks")
             or not thread.get("latestRunId") or thread["latestRunId"] != record.get("runId", thread["latestRunId"])):
         raise ValueError("T3 thread, project, workspace, provider, model or run changed. Review manually.")
     if not record.get("threadId"):
         record.update(threadId=tid, runId=thread["latestRunId"])
-        ledger.write_atomic(receipt(folder(project), record["task"]), json.dumps(record))
+        save_run(project, record)
     result = {"task": record["task"], "threadId": tid, "status": thread["status"]}
-    if thread["status"] != "completed" or thread.get("activeRunId") or thread.get("pendingRequestCount"):
+    if (thread["status"] != "completed" or thread.get("activeRunId") or thread.get("pendingRequestCount")
+            or thread.get("waitingForInput") or thread.get("hasPendingChildRuns") or thread.get("pendingApproval")):
         if thread["status"] in TERMINAL:
             result["error"] = "No clean completion. Inspect worker exit and review the checkpoint."
         return result
@@ -613,7 +665,10 @@ def collect_one(project, record, rows, output=None):
             raise ValueError("No final assistant reply from this run.")
         output = messages[-1]["text"]
     result["handoff"] = validate_handoff(project, record, output)
-    result["action"] = "Review evidence independently. No ledger checks were changed."
+    save_run(project, record, result["handoff"])
+    result["action"] = "Worker slot released. Review evidence independently. Checks and leases are unchanged."
+    with closing(database(project)) as con:
+        result.update(dispatch.after_return(con, folder(project)))
     return result
 
 
@@ -630,6 +685,13 @@ def collect(project, task):
         except (ValueError, OSError, subprocess.SubprocessError) as exc:
             results.append({"task": record["task"], "error": str(exc)})
     return {"ok": all("error" not in result for result in results), "results": results}
+
+
+def refill(project, args):
+    """Plan against the shared ledger without polling children or opening a T3 thread."""
+    coordinator()
+    with closing(database(project)) as con:
+        return dispatch.refill(con, folder(project), args)
 
 
 def hold(project, resume):
@@ -656,6 +718,7 @@ def main(argv=None):
     for command, help_text in (
             ("doctor", "Check T3, studio profiles, hooks, skills and shared workspace"),
             ("status", "List project threads, assignments, resource leases and holds"),
+            ("refill", "Plan eligible work across native and T3 workers without starting threads"),
             ("model", "Show the model and reasoning level for a role and tier. Starts nothing"),
             ("launch", "Reserve one eligible ledger task and start a fresh T3 worker"),
             ("prepare", "Reserve one task and emit native delegate_task arguments for the director"),
@@ -666,6 +729,8 @@ def main(argv=None):
             ("resume", "Inspect readiness. --clear-mine lifts only an authorised personal hold")):
         p = sub.add_parser(command, help=help_text, description=help_text)
         p.add_argument("--project", type=Path, default=Path.cwd(), help="Shared game checkout (default: cwd)")
+        if command == "refill":
+            dispatch.arguments(p)
         if command in ("launch", "prepare", "bind", "finish", "collect"):
             p.add_argument("--task", type=int, required=command != "collect")
         if command == "bind":
@@ -696,6 +761,7 @@ def main(argv=None):
     a = parser.parse_args(argv)
     project = a.project.resolve()
     result = {"doctor": lambda: doctor(project), "status": lambda: status(project),
+              "refill": lambda: refill(project, a),
               "model": lambda: show_model(project, a), "prepare": lambda: launch(project, a), "bind": lambda: bind(project, a),
               "finish": lambda: finish(project, a.task, json.load(sys.stdin)),
               "launch": lambda: launch(project, a), "collect": lambda: collect(project, a.task),

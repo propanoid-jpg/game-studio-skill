@@ -66,10 +66,11 @@ Use `--mode direct` or `--mode studio` to switch back. For Claude Code follow th
 project import and hook settings below.
 
 Individual requests run directly. For example, `/goal Finish the inventory ledger row`
-asks the current session to direct related work, delegate selectively and review
-integration before closure. Explicit Studio requests use full coordination.
-Run `ledger.py next --batch` from the game with the script path in AGENTS.md
-to preview up to eight ready candidates. Add `--row KEY` to focus the selection.
+asks the current session to direct related work and review integration before closure.
+In Codex use `ledger.py refill --row INVENTORY` or `refill --goal ID` for the current
+acceptance task. Delegate independent work in parallel and replenish safe slots after
+each return. `next --batch` still previews one related group. Explicit Studio requests
+use full coordination.
 See [the director workflow](skills/game-studio/references/hybrid.md).
 
 For major-only review, put `` - `hybrid_review` `major` `` under **Worker hard limits** in
@@ -147,6 +148,11 @@ into the target project. Fill the generated studio project file, restart Codex, 
 discovery. Re-run installation after updating or moving the clone. Existing project instructions
 are preserved; global Codex settings and permissions are not changed.
 
+With sufficient project caps, add `--codex-workers 12` to allow up to 12 Codex
+workers in a trusted project. This sets the project-local `[agents]` limit. It leaves
+Astra and the director's reasoning setting unchanged. Actual concurrency also depends
+on the host, resource leases and independent work within the selected goal.
+
 See [the Codex adapter reference](skills/game-studio/references/codex.md) for launch requests,
 model routing, resource preflight, exclusive-tool leases and runtime limits. Sessions without
 named-agent spawning use self-contained role briefs. Claude hooks and tool allowlists do not
@@ -180,10 +186,13 @@ From this clone, check the installation and active assignments without sending a
 ```text
 python scripts/t3_adapter.py doctor --project PATH
 python scripts/t3_adapter.py status --project PATH
+python scripts/t3_adapter.py refill --project PATH --goal 42 --peek
 ```
 
 For native T3 children the director uses `prepare`, sends the returned arguments to
 `delegate_task`, saves the task ID with `bind` and validates the completion with `finish`.
+Native Codex and T3 assignments share one budget. A confirmed return frees its worker
+slot while the director reviews the result. Standalone threads require an explicit request.
 The host provides the delegation tools. The CLI alone cannot invoke them. To route a role
 automatically add a line like "- `t3_provider_feature-dev` `claude`" to project.md.
 An explicit `--provider` overrides this rule. Unconfigured roles use the director's provider.
@@ -534,6 +543,9 @@ recently opened and closed items, what the ledger would launch next, and flow me
 
 ## Changelog
 
+- **1.42.0** fills available Codex and T3 slots within the selected goal. Native groups
+  can be reserved together. Direct work and returned handoffs stay separate from worker
+  capacity. Project-local Codex limits are opt-in. Shared verification remains batched.
 - **1.41.0** shares milestone verification across builders. `stage` frees workers while
   acceptance stays open. `check invalidate` reopens a stale pass without counting a defect.
 - **1.40.6** Workers leave a check without a result open instead of failing it, start scripts through the project tool, and are given the one project.md that exists.

@@ -31,6 +31,15 @@ file is reused instead. Read paths in this order: .codex/game-studio/project.md,
 .claude/game-studio/project.md, .claude/skills/game-studio/project.md. Keep the queue, evidence
 locations, numeric caps and worker hard limits configured before starting work.
 
+To allow up to 12 native workers in a trusted project with sufficient personal and
+global caps, run `python scripts/codex_adapter.py install --project PATH --codex-workers 12`.
+This sets `agents.enabled` and `agents.max_concurrent_threads_per_session` in the project's
+`.codex/config.toml`. This public count excludes the director. Omit the option to leave
+configuration untouched. Resolve conflicting project values explicitly. Keep the director's
+model and reasoning setting. Check the host's actual capacity after starting a fresh session.
+
+Review new or changed project hooks with `/hooks` in the Codex CLI from the game root.
+The host skips any hook pending trust. Keep the manual director loop active in T3 as well.
 Restart Codex and confirm discovery of game-studio-feature-dev, game-studio-surveyor and the
 other roles. The two generation roles (`asset-gen`, `audio-gen`) install the same way; in Codex
 they hold the ComfyUI/GPU slot with an adapter lease (resource name from `project.md`) and use
@@ -40,7 +49,17 @@ https://learn.chatgpt.com/docs/agent-configuration/subagents for current discove
 
 ## Launch and review
 
-Use `task_ID` or `task_ID_suffix` as the task name, substituting the ledger ID.
+Explicitly delegate independent work in parallel for Studio and Hybrid goals, including
+Astra Persistent sessions. Use the [director loop](hybrid.md#codex-director-loop) at
+selection, after each return and before waiting. Keep Studio's mandatory delegation
+rules when in Studio mode. In T3 also follow [studio-t3](../../studio-t3/SKILL.md).
+
+Select `ledger.py refill --goal ID` or `refill --row KEY` with the authorised scope.
+Use `ledger.py reserve 42=feature-dev 43=ui-dev` for a native group, or `start 42
+--owner feature-dev --execution delegated` for one worker. Use the exact returned
+`task_ID_TOKEN` as `task_name` once. On confirmed final delivery use `ledger.py returned
+NAME [NAME ...]` and act on the updated plan. With no session ID, run `start` per worker
+and repeat `refill` manually. T3-managed workers use `prepare` and `finish` exclusively.
 At handoff run `estimate.py codex .claude/game-studio CODEX_SESSIONS` from the game root
 with the local Codex sessions directory. See [tools](tools.md) for coverage and recovery.
 
@@ -53,7 +72,7 @@ If the launch tool has no agent-type field, fill templates/worker-brief.md and c
 self-contained message with the adapter:
 
 ```text
-python scripts/codex_adapter.py brief --project /absolute/path/to/game --role feature-dev --tier medium --task-name task_42_inventory_logic --task-file /absolute/path/to/filled-brief.txt
+python scripts/codex_adapter.py brief --project /absolute/path/to/game --role feature-dev --tier medium --task-name task_42_TOKEN --task-file /absolute/path/to/filled-brief.txt
 ```
 
 The result is JSON for collaboration.spawn_agent: task_name, fork_turns="none", model and message.
@@ -85,7 +104,8 @@ python scripts/codex_adapter.py lease release --project /absolute/path/to/game -
 
 The numbers above are examples; use project values. A cap flag that is left out takes the number in the
 studio project file (`<max_workers>`, `` `max_engine_runs` N ``, `` `engine_process` name ``), and
-`--active-workers` the coordinator's running tasks plus unassigned running tasks. Preflight returns a failing exit status when
+`--active-workers` the coordinator's occupied slots plus unassigned running tasks. Direct
+work and verified returns awaiting review do not consume slots. Preflight returns a failing exit status when
 a cap is reached or disk is low. Check machine load separately with available read-only tools.
 Pass current live worker counts; preflight does not query the host agent registry. Engine counting
 is an advisory snapshot, not an atomic reservation. Check per-worker timeouts, evidence budgets,
@@ -112,10 +132,12 @@ permissions, so confirm effective behavior. Other roles inherit current runtime 
 Available tools, MCP connections, approvals and sandbox controls remain host-owned. The art worker
 uses only its assigned server/slot, even if other connectors are visible.
 
-Coordinator delegation, role tool discipline, engine caps and the review loop are instructions
-plus explicit checks in this adapter, not automatic PreToolUse/PostToolUse hooks. Do not advertise
-Claude-level tool filtering or a hard engine cap in a brief-only runtime. If the host cannot enforce
-a required restriction, report that limitation and use its supported sandbox/control options.
+With trusted [Codex hooks](https://learn.chatgpt.com/docs/hooks), PreToolUse checks native
+reservations and holds. SubagentStop marks
+a possible return, never frees a slot or continues a child. Only a director with an
+explicit `refill` scope gets a reminder before an early wait or stop. `--peek` never arms
+one. Interrupt and a new user prompt clear the scope. Re-select after resuming. Hooks do
+not start agents or enforce the engine cap. If hooks are unavailable, follow the loop manually.
 
 ## After compression
 

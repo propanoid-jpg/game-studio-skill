@@ -6,9 +6,42 @@ Assigned workers execute their own scope and never coordinate the queue.
 In T3 Code use the original game checkout and one director per provider. For T3 thread
 management see [studio-t3](../../studio-t3/SKILL.md). A separate worker thread requires
 the same assignment checks as a native worker. Never dispatch the same task both ways.
-For permitted T3 cross-provider assignments and explicit `delegate_task` requests use
+For permitted T3 assignments, including extra workers beyond the native slots, use
 the skill's native prepare, bind (verifies T3; replaces an ID only when the old thread is absent and the new matches) and finish sequence. Check project role routing before
 choosing a model. A T3 reservation already claims the ledger task.
+
+## Codex director loop
+
+For `/goal` and autonomous backlog work, **explicitly delegate independent work to
+subagents in parallel**. Keep the current director model and reasoning setting, including
+Astra Persistent. The director owns scope, decisions, integration and acceptance. Assigned
+workers never run this loop. Handle ordinary individual requests directly.
+
+1. Select the first authorised open gate. Run `ledger.py refill --goal 42` for that
+   gate, its open dependencies and blocking follow-ups. For a row goal use `refill
+   --row MAP --row UI` with just the requested rows. Repeat on resume and on a new turn.
+   In T3 use the same plan through `T3 refill`. Never expand scope to keep workers busy.
+2. Fill all safe slots from `fill`, substituting from `reserve` for conflicts. Inspect
+   the IDs together with `focus` and `show`. Confirm actual host availability, shared
+   resources and disjoint writes. Split substantial independent work, define missing
+   checks and keep the next group ready. Do not invent work or dispatch duplicate QA.
+3. For native Codex run `ledger.py reserve 42=feature-dev 43=ui-dev` for the selected
+   group. Send each returned `task_name` **once** with its ID, role and self-contained
+   brief. A single worker can use `start ID --execution delegated --owner ROLE`.
+   With `armed=false` use this single-worker command for each selected task and
+   repeat `refill` manually. For T3-managed children use `prepare`, `delegate_task` and `bind` instead.
+4. On a confirmed final native reply run `ledger.py returned NAME [NAME ...]` with
+   the exact reservation names. For T3 use `finish`. Read the returned plan and fill
+   newly available slots before waiting for the rest of the group. Review handoffs,
+   stage READY builders, release owned leases only after exit and refill again when
+   dependencies change. Neither a stop signal nor an idle thread proves completion.
+5. Before waiting, after compaction or if the plan is absent, rerun `refill`. Respect
+   the host's next instruction. If a launch failed, verify that no worker started before
+   `requeue ID --exited RUN --note REASON`. RUN is the native task_name or T3 title.
+   Never retry blindly. If below capacity, report the specific
+   constraint (scope, conflict, runtime, hold or quota) and continue the available work.
+   On completion or change of objective use `refill --clear`. A pause always starts with
+   `hold --mine`. See [Codex controls](codex.md#launch-and-review) for hook limits.
 
 ## Review policy
 
@@ -33,7 +66,7 @@ Hybrid marker is active, including explicit Studio sessions in that project.
 
 ## Verification and scheduling
 
-Use `ledger.py focus ID ID ...` for one compact read of up to eight tasks, ownership,
+Use `ledger.py focus ID ID ...` for one compact read of up to eight tasks or a larger worker group, ownership,
 checks, acceptance blockers, slots, holds and leases. Use `show ID` for unabridged
 criteria, ambiguous state or explicit project requirements. Give a worker one
 outcome and keep it through correction and verification where possible. Prioritize
@@ -85,13 +118,14 @@ Only attribute verdicts actually received. Missing or inconclusive verdicts stay
 1. The current session owns design, architecture, integration and acceptance. Read the goal,
    relevant project limits, existing decisions and the current roadmap. Check ledger status,
    ownership, launch holds and leases. Resume only your own confirmed unfinished work.
-2. Use the ledger command from AGENTS.md with `next --batch` (add `--row KEY` for scoped work).
+2. For Codex goals use the director loop above. For a single related group use
+   `next --batch` (add `--row KEY` for scoped work).
    Respect the goal boundary. The ledger ranks critical findings and blockers first and
    groups ready work by row. Inspect `focus ID ...`, affected files, dependencies and checks.
    Compare other rows with `next` when necessary. Skip occupied, blocked and deferred work.
    Include optional cleanup only when it unblocks required work or the user requested it.
-3. Pick one testable outcome and usually 3-8 related tasks. Take fewer for risky or
-   isolated changes. Never pad a batch. State the outcome, IDs, constraints, owners
+3. Group related tasks by testable outcome. Run independent groups side by side.
+   Never pad a batch. State the outcome, IDs, constraints, owners
    and integration check before execution. Include all related ready changes in the outcome.
    A limit on how many rows a command shows is not a verification boundary.
    Start each task only when ready to work.
@@ -101,8 +135,9 @@ Only attribute verdicts actually received. Missing or inconclusive verdicts stay
 
 - Leave new findings unassigned, including follow-ups to another coordinator's task.
   Link the parent with `--from`. Only a person at a terminal can transfer or clear ownership.
-- Use `ledger.py start ID --execution direct --owner director` for your own work. For a successful
-  worker launch use `--execution delegated --owner ROLE` unless the launch hook already started it.
+- Use `ledger.py start ID --execution direct --owner director` for your own work. Codex and
+  T3 reserve before sending. For other runtimes record a successful worker launch with
+  `--execution delegated --owner ROLE` unless the launch hook already started it.
 - Choose a specialist from `agents/` in this checkout. Claude Code uses `game-studio:<role>` with
   the plugin enabled or `game-studio-<role>` with standalone Hybrid roles. Pass that name as
   `subagent_type`. Codex uses `agent_type` and Antigravity uses `TypeName`, both with
@@ -131,10 +166,9 @@ Only attribute verdicts actually received. Missing or inconclusive verdicts stay
 
 ## Execute
 
-- Keep cross-system design, ambiguous work and risky fixes with the director. Implement
-  directly whenever faster. Use the strongest available authorized reasoning model for
+- Keep cross-system decisions and risky integration with the director. Use the strongest available authorized reasoning model for
   complex decisions. The host controls the running model.
-- Delegate only when permitted and worthwhile. Use a medium developer for bounded
+- For Codex goals use the director loop. Else delegate where permitted and useful. Use a medium developer for bounded
   features and debugging, a light worker for mechanical edits and focused tests.
   Use the adapter's existing tier and role profiles where supported. In T3 `studio-t3` resolves them. If unavailable,
   work directly. Never invent model IDs or bypass project or runtime limits.

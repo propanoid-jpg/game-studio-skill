@@ -1,7 +1,7 @@
 ---
 name: studio-t3
-description: Use when the user asks to check or run Game Studio through local T3 Code, monitor project threads, collect a worker handoff, or recover a paused T3 assignment.
-argument-hint: "doctor | status | model | prepare | bind | finish | launch | collect | pause | resume"
+description: Use for Game Studio goals in T3 Code, shared Codex and T3 worker slots, project checks, delegation, handoffs and pause recovery.
+argument-hint: "doctor | status | refill | model | prepare | bind | finish | launch | collect | pause | resume"
 ---
 
 # Game Studio in T3 Code
@@ -23,6 +23,27 @@ thread does not grant permission to delegate. For an individual Hybrid request w
    `antigravity`. Keep one active director per provider. Threads share its ownership and hold.
 3. Check role and skill discovery in a fresh session. Doctor checks files. It cannot prove
    an account is signed in, tools have permission, a hook fired or a model is available.
+
+## Keep the director supplied with work
+
+In Codex `/goal` and autonomous backlog work, explicitly delegate independent tasks in
+parallel. Follow the [director loop](../game-studio/references/hybrid.md#codex-director-loop).
+Use `T3 refill --goal 42` for the current gate or `T3 refill --row MAP` for scoped work.
+This reads the shared ledger locally. It does not poll T3. Repeat on resume, after returns
+and before waiting. Use `--peek` for inspection only, `T3 refill --clear` when finished.
+
+- Native Codex workers and T3 children consume the **same** director and global worker
+  budgets. Compare with actual native availability and untracked work. Keep roles and
+  provider routing. Use the host's native tool for supported same-provider work. Use
+  `delegate_task` for extra slots when permitted by T3, other providers, requested options
+  and explicit T3 child assignments. Never bypass a role restriction or a runtime refusal.
+- Send all disjoint assignments that fit before waiting. Keep independent replacements
+  ready. On each validated `finish` use the returned `refill` plan when present. Freeing a
+  slot leaves the task running for director review. No check passes, lease releases or
+  dependency changes until the director acts. Keep milestone verification grouped.
+- Never ask T3 to open a batch of top-level threads for this loop. Respect the tool's
+  `next` instruction, including a required yield. Resume on a delivered completion.
+  A pending question, child run, background job or unverified reply still holds its slot.
 
 ## Send one authorised assignment
 
@@ -74,7 +95,8 @@ explicit model or a thread that has already started. If project.md has a line su
 
 1. Act only on a reported usage limit. A login error, an overload or a failed task is not one.
 2. Confirm that the worker stopped and review its partial work. Requeue the task with a note that
-   names the limited provider, its reset time if reported, and what is left.
+  names the limited provider, its reset time if reported, and what is left. For a
+  reservation without a valid handoff include `--exited "TITLE"` after exit is confirmed.
 3. Write a fresh brief for the rest at the same complexity. Launch it with `--provider` set to the
    next provider in the order that has no hold and no known limit. Pass `--previous-exited` once the exit
    is confirmed.
@@ -85,7 +107,7 @@ back. Without the line, or with no provider left, requeue the task and wait for 
 
 ### Native T3 children
 
-For authorised cross-provider work or explicit `delegate_task` requests inside T3,
+For assignments routed to `delegate_task` inside T3,
 use the host's native tools and the following reservation sequence. Respect host routing
 rules and role restrictions. Never use an extra top-level thread for a child.
 
@@ -99,7 +121,7 @@ rules and role restrictions. Never use an extra top-level thread for a child.
    with the generated title and the returned T3 taskId. Follow the tool's next instruction.
    Wait for the completion notification. Never poll a running child.
 4. After completion, pipe the original structured `task_status` result as JSON to
-   `T3 finish --task 42`. Review the validated handoff independently. Use `collect` to
+   `T3 finish --task 42`. Refill safe slots and review the validated handoff independently. Use `collect` to
    reopen a verified return. Only the director may record checks or change ledger status.
 5. On interruption use `status` and the parent's original tool response to recover the
    taskId and repeat bind if needed. For authorised cancellation use `task_cancel` with
@@ -127,10 +149,11 @@ rules and role restrictions. Never use an extra top-level thread for a child.
   alone does not checkpoint work. Never queue a stop message as an answer to a permission request.
 - On interruption inspect `T3 status` and `T3 collect`. A lost launch reply leaves the task
   reserved. Match the unique Studio title before considering another launch. If T3 never
-  started it, verify absence and requeue with a note. If identity, exit or evidence is
+  started it, verify absence and run `ledger.py requeue ID --exited "TITLE" --note REASON`.
+  Use the exact saved T3 title. If identity, exit or evidence is
   uncertain, preserve the reservation and locks until resolved. For an absent thread,
   only after confirming exit and requeuing, pass `--previous-exited` to the fresh launch.
 - `T3 resume` inspects only. After the user requests resume, reconcile holds, pending work,
   leases and checkpoints per the current mode. Use `T3 resume --clear-mine` for your own
   hold, then write fresh briefs for interrupted work. No command here clears a global
-  hold, touches another director's tasks, creates a schedule or automatically refills slots.
+  hold, touches another director's tasks, creates a schedule or launches a replacement on its own.

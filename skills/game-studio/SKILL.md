@@ -197,8 +197,9 @@ corpus integration, or `model: "gpt-6-luna"` for an exact named-test run. Claude
 
 ## 3. Interaction rules
 
-- **The coordinator delegates.** This rule is for Studio mode. In Hybrid mode follow
-  `references/hybrid.md` instead: work directly and delegate only what repays a worker's start-up.
+- **The coordinator delegates.** In Hybrid mode follow [the director loop](references/hybrid.md#codex-director-loop).
+  Codex explicitly delegates independent goal and backlog work in parallel. Fill all safe native
+  and T3 slots at selection and after every return. Individual Hybrid requests stay direct.
   In Studio mode the coordinator only plans, briefs, launches, reviews, decides, records (the ledger,
   the decision log, its memory, `project.md`), routes and talks to the user. Every task
   that changes files, produces content (docs and knowledge-base pages included), researches or
@@ -290,8 +291,11 @@ the full set of independent results before sending repairs, except for S0 or a b
 5. **Clean up:** stop the finished worker's background shells and monitors, and close idle tools it
    launched (after checking there is no unsaved work). Never close what you did not start. Confirm
    the worker pruned its evidence folder to the disk budget.
-6. **Fill every free slot now**, not just one: launch all ledger tasks (`next`) that do not depend on a
-   running worker, up to the caps (worker slots per coordinator, engine and resource leases shared) (not while paused or when the user said to hold launches: run the ledger `hold` then, and `hold --off` after; without it a hook refuses to end a turn with free slots and launchable tasks). Only a task that edits a file a running worker is editing, or needs its result, waits for it: `dep ID --after <running task> --why "<the file or the result>"` (refused without the reason), never a silent skip and never a way to empty `next`; `hold` is for a pause or the user's word only. Refill a freed exclusive-tool slot first. A task waiting for
+6. **Fill every free slot now.** In Codex use [the director loop](references/hybrid.md#codex-director-loop)
+   with Studio delegation rules. Use `next` elsewhere. Launch eligible work within scope, caps,
+   holds and leases. Record real dependency or edit conflicts using
+   `dep ID --after N --why "shared file or required output"`. Use `hold` only for a pause or
+   the user's direction. Refill a freed exclusive-tool slot first. A task waiting for
    a busy tool or slot never holds back the other launches.
 
 ### Quality without the user

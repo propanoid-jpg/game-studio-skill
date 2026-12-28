@@ -1,5 +1,6 @@
 """Restore coordinator instructions after compaction. The cache is disposable, per transcript."""
 import argparse
+from contextlib import closing
 import hashlib
 import json
 import os
@@ -10,6 +11,8 @@ import sys
 import tempfile
 
 import codex_adapter as adapter
+import dispatch
+import ledger
 
 
 def required(project, runtime):
@@ -51,7 +54,8 @@ def codex_context(project):
     mode = adapter.project_mode(adapter.read(agents)) if agents.exists() else "studio"
     if mode == "hybrid":
         return ("Re-read AGENTS.md. Preserve explicit Studio requests and worker assignments. "
-                "Resume autonomous goals in hybrid mode from the roadmap and live ledger. "
+                "Resume autonomous goals in hybrid mode. Reconcile native and T3 workers, run refill for the "
+                "current goal and explicitly delegate independent work into every free slot before waiting. "
                 "Handle individual requests directly.")
     if mode == "direct":
         return ("Re-read AGENTS.md. Preserve any explicit Studio request or worker assignment. "
@@ -156,24 +160,112 @@ def emergency(command):
     return bool(re.fullmatch(r"""\s*(&\s*)?(?:python3?|py)\s+(?:"[^"]*[/\\]ledger\.py"|'[^']*[/\\]ledger\.py'|[\w./:\\-]*ledger\.py)\s+hold(?:\s+--mine)?\s*""", command))
 
 
+def native_launch(con, d, data):
+    """A reservation is consumed once, even if a second launch races it."""
+    params = data.get("tool_input") or {}
+    name = params.get("task_name") or ""
+    match = re.match(r"task_(\d+)(?:_|$)", name)
+    brief = (params.get("message") or params.get("prompt") or "").rsplit("\nTASK BRIEF\n", 1)[-1]
+    task = adapter.studio()[1].brief_features(brief)["task"]
+    if match and task and int(match[1]) != task:
+        return "Worker name and LEDGER task disagree."
+    tid = int(match[1]) if match else task
+    scope = dispatch.current(d, data.get("session_id", ""))
+    if ledger.on_hold(d):
+        return "Worker launches on hold."
+    if not tid:
+        return "Reserve in-scope work with ledger.py start ID --execution delegated first." if scope else None
+    with con:
+        con.execute("BEGIN IMMEDIATE")
+        row = con.execute("SELECT t.status,t.agent,r.kind,r.token,r.returned,r.launched FROM tasks t "
+                          "LEFT JOIN worker_runs r ON r.task=t.id WHERE t.id=?", (tid,)).fetchone()
+        if scope and tid not in dispatch.scope_ids(con, scope):
+            return "Outside the active goal. Review the selected scope."
+        if row and row[1] not in ("", "codex"):
+            return "Task belongs to another coordinator."
+        if row and row[0] == "running" and row[2] == "delegated" and row[3] == name and not any(row[4:]):
+            con.execute("UPDATE worker_runs SET launched=1 WHERE task=?", (tid,))
+        elif scope or re.fullmatch(r"task_\d+_[a-f0-9]{16}", name) or row and row[0] != "queued":
+            return "Missing, stale or already used reservation. Inspect the worker and use the exact task_name once."
+
+
+def dispatch_hook(project, data):
+    """No hooks start workers, clear holds or turn stop notifications into proof of exit."""
+    d = project / ".claude/game-studio"
+    event, session = data.get("hook_event_name"), data.get("session_id", "")
+    path = dispatch.session_file(d, session)
+    if event in ("UserPromptSubmit", "Interrupt"):
+        dispatch.clear(path)
+        return
+    if event == "PreToolUse" and data.get("tool_name") != "wait_agent":
+        params = data.get("tool_input") or {}
+        warning = adapter.review_warning(project, params.get("message") or params.get("prompt") or "",
+                                         params.get("task_name") or "", params.get("agent_type") or "")
+        if not warning:
+            with closing(ledger.connect(d, create_ignore=False)) as con:
+                warning = native_launch(con, d, data)
+        if warning:
+            return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                           "permissionDecisionReason": warning}}
+        return
+    if event == "SubagentStop":
+        # Codex v2 returns task_name at spawn, but may supply an unrelated opaque agent_id here.
+        # Signal the parent once, without inferring which worker exited from timing or role.
+        if path and path.is_file() and data.get("agent_id") and not data.get("stop_hook_active"):
+            path.with_suffix(".wake").touch()
+        return {}
+    if not path or not path.is_file() or data.get("stop_hook_active") or data.get("permission_mode") == "plan":
+        return
+    scope = dispatch.current(d, session)
+    if not scope or ledger.on_hold(d):
+        return
+    with closing(sqlite3.connect((d / "ledger.db").as_uri() + "?mode=ro", uri=True, timeout=2)) as con:
+        plan = dispatch.plan(con, d, scope)
+    wake = path.with_suffix(".wake")
+    if wake.is_file():
+        wake.unlink(missing_ok=True)
+        if event == "PreToolUse" and any(r["kind"] == "delegated" for r in plan["assignments"]):
+            return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                    "permissionDecisionReason": "Check delivered native finals before waiting again. Run ledger.py "
+                    "returned NAME for confirmed exits and refill. A stop signal alone does not prove exit."}}
+    if not plan["fill"]:
+        return
+    # A T3 tool's next instruction controls when a pending parent must yield.
+    if event == "Stop" and any(r["kind"] == "t3" for r in plan["assignments"]):
+        return
+    ids = ", ".join(str(r["id"]) for r in plan["fill"])
+    reason = (f"Studio goal has {plan['free_slots']} free worker slots. Inspect in-scope tasks {ids}. "
+              "Run refill for the same authorised scope. Delegate independent work now, respecting runtime limits, leases and holds. "
+              "If none can run, give the concrete blocker and wait. Never add filler checks.")
+    if event == "Stop":
+        dispatch.clear(path)
+        return {"decision": "block", "reason": reason}
+    if event == "PreToolUse":
+        # One reminder for this candidate set. A genuine conflict may still require waiting.
+        if scope.get("waited") == ids:
+            return
+        ledger.write_atomic(path, json.dumps(dict(scope, waited=ids)))
+        return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                       "permissionDecisionReason": reason}}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("runtime", choices=["claude", "codex"], help="Read the host hook JSON from stdin")
     args = parser.parse_args()
     data = json.load(sys.stdin)
-    project = Path(os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd") or ".").resolve()
-    if data.get("agent_id") or not adapter.project_config(project):
+    root = os.environ.get("CLAUDE_PROJECT_DIR") if args.runtime == "claude" else None
+    project = Path(root or data.get("cwd") or ".").resolve()
+    child_stop = args.runtime == "codex" and data.get("hook_event_name") == "SubagentStop"
+    if (data.get("agent_id") and not child_stop) or not adapter.project_config(project):
         return
     if not (project / ".claude/game-studio/ledger.db").is_file():
         return
     if args.runtime == "codex":
-        if data.get("hook_event_name") == "PreToolUse":
-            params = data.get("tool_input", {})
-            warning = adapter.review_warning(project, params.get("message") or params.get("prompt") or "",
-                                             params.get("task_name") or "", params.get("agent_type") or "")
-            if warning:
-                print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
-                    "permissionDecision": "deny", "permissionDecisionReason": warning}}))
+        if data.get("hook_event_name") != "SessionStart":
+            result = dispatch_hook(project, data)
+            if result is not None or data.get("hook_event_name") in ("Stop", "SubagentStop"):
+                print(json.dumps(result or {}))
             return
         if data.get("source") != "compact":
             return
