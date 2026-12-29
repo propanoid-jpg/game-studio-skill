@@ -13,5 +13,13 @@ age=$(( ( $(date +%s) - ${last:-0} ) / 60 ))
 [ "$age" -lt 60 ] && exit 0
 [ -z "$(git -C "$root" status --porcelain 2>/dev/null | head -n 1)" ] && exit 0
 if [ -z "$last" ]; then when="there is no commit yet"; else when="the last local commit is $age minutes old"; fi
+if [ -f "$root/.git" ]; then
+  echo "game-studio: uncommitted work and $when. Follow the assigned workspace.py save command. Never snapshot a worker tree."
+  exit 0
+fi
+if grep -q '^- `worker_workspace` `worktree`' "$root/.claude/game-studio/project.md" 2>/dev/null; then
+  echo "game-studio: uncommitted work and $when. Save only reviewed director files with workspace.py save. Ledger snapshot covers ledger.sql only."
+  exit 0
+fi
 echo "game-studio: uncommitted work and $when. Run the ledger snapshot command now (local commit, never a push), before any launch."
 exit 0

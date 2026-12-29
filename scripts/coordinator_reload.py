@@ -173,6 +173,10 @@ def native_launch(con, d, data):
     scope = dispatch.current(d, data.get("session_id", ""))
     if ledger.on_hold(d):
         return "Worker launches on hold."
+    import workspace
+    warning = workspace.native_warning(con, d.parents[1], tid, params.get("message") or params.get("prompt") or "")
+    if warning:
+        return warning
     if not tid:
         return "Reserve in-scope work with ledger.py start ID --execution delegated first." if scope else None
     with con:

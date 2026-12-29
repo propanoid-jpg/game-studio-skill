@@ -6,6 +6,10 @@ argument-hint: "[stream ...]"
 
 # Resume the studio
 
+In worktree projects follow [Git worktrees](../game-studio/references/worktrees.md).
+Inspect and retain interrupted trees. Use --resume for those reservations after exit
+is confirmed. The director saves its own named files. Snapshot covers only ledger.sql.
+
 Coordinator only. Follows section 12 of the `game-studio` skill
 (`${CLAUDE_PLUGIN_ROOT}/skills/game-studio/SKILL.md`).
 

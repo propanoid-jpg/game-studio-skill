@@ -100,11 +100,13 @@ def main():
             if not warning:
                 import estimate
                 tid = estimate.brief_features(prompt)["task"]
-                if tid:
+                import workspace
+                if tid or workspace.enabled(root):
                     con = gate.open_ledger(root)
                     if con is not None:
                         try:
-                            warning = codex_adapter.batch_warning(root, con, tid, prompt)
+                            warning = workspace.native_warning(con, root, tid, prompt) or codex_adapter.batch_warning(
+                                root, con, tid, prompt, reserved=workspace.enabled(root))
                         finally:
                             con.close()
             if warning:

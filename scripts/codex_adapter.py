@@ -103,6 +103,8 @@ def instructions(name, runtime="Codex", *, installed=True, project=None):
         "Claude tool names/frontmatter below are role guidance, not " + runtime + " tool grants. "
         "Use only available authorized tools. Never spawn sub-workers. "
         "Only the director reserves, refills and releases worker slots. Finish with one handoff. "
+        "For WORKTREE assignments use only the verified tree. Run enter before edits and save before pause "
+        "and return. Include the full commit in the handoff. Leave integration and the ledger to the director. "
         "Return questions/blockers to the coordinator through the available agent messaging tool.\n"
         "A surveyor must remain read-only and return its handoff in the final agent reply; "
         "the coordinator assigns a writer if a persisted handoff is required.\n"
@@ -490,6 +492,7 @@ def install(project, runtime="codex", mode=None, codex_workers=None):
 
 
 def brief(args, *, task=None):
+    import workspace
     project = Path(args.project).resolve()
     if task is None:
         task = read(args.task_file)
@@ -509,9 +512,25 @@ def brief(args, *, task=None):
         settings = "".join(s for s in sections if s.startswith((
             "## Worker hard limits", "## Resource caps", "## Exclusive tool slots", "## Opt-in policies")))
     model = getattr(args, "model", None) or MODELS[args.tier]
+    location = "WORKSPACE: " + str(project)
+    if workspace.enabled(project):
+        instructions_for_tree = getattr(args, "workspace_instructions", None)
+        if instructions_for_tree is None and not (getattr(args, "read_only", False) or args.role == "surveyor"):
+            match = re.fullmatch(r"task_(\d+)_[a-f0-9]{16}", args.task_name)
+            if not match or studio()[1].brief_features(task)["task"] != int(match[1]):
+                raise ValueError("Use the reserved native task_name with a matching LEDGER line and --own paths.")
+            info = workspace.open_native(project, int(match[1]), args.task_name, args)
+            instructions_for_tree = info["instructions"]
+        elif instructions_for_tree is None:
+            workspace.assignment(project, args)
+        location = instructions_for_tree or ("WORKSPACE: SHARED READ ONLY " + str(project) +
+                    "\nNo source edits, commits or ledger writes. Return findings and checks to the director. "
+                    "Only write isolated ignored evidence if the role and brief permit.")
+    elif getattr(args, "own", None) or getattr(args, "resume", False):
+        raise ValueError("Enable worker_workspace worktree before requesting an isolated writer.")
     return {"task_name": args.task_name, "fork_turns": "none", "model": model,
             "message": instructions(args.role, getattr(args, "runtime", "Codex"), installed=False, project=project) +
-            "\n\nWORKSPACE: " + str(project) +
+            "\n\n" + location +
             "\nCHUNK MODEL: " + model + "\n\nCANONICAL WORKER RULES\n" + rules +
             "\n\nPROJECT SETTINGS AND HARD LIMITS (" + str(config) + ")\n" + settings +
             "\n\n" + verification_guidance(project, worker=True) + "\n\nTASK BRIEF\n" + task +
@@ -558,7 +577,7 @@ def run_review(args):
     if not tool:
         raise ValueError("External review tool is not on PATH: " + command[0])
     message = brief(argparse.Namespace(project=project, task_file=args.task_file, task_name="review", role=args.role,
-                                       model=" ".join(command), runtime="External review"))["message"]
+                                       model=" ".join(command), runtime="External review", read_only=True))["message"]
     message += ("\n\nEXTERNAL REVIEW: read only. Run nothing and write nothing: your whole reply is the review "
                 "and is saved as the handoff. Judge only what you opened yourself. Rank the defects with the file "
                 "and the place in it. Write nothing to the ledger. The coordinator records the check and "
@@ -842,9 +861,13 @@ def reminders(project, data, *, poll=False):
         return []
     age = 0 if poll else snapshot_age(project)
     if age:
+        import workspace
         notes["snapshot"] = (f"uncommitted work and the last local commit is {age} minutes old: run " +
                              'python "' + str(ROOT / "scripts/ledger.py") + '" snapshot (no other arguments; a local '
                              "commit, never a push)")
+        if workspace.enabled(project):
+            notes["snapshot"] = ("Save reviewed director paths with workspace.py save. "
+                                 "In worktree mode ledger.py snapshot commits only ledger.sql.")
     brain, root = Path(str(data.get("transcriptPath") or "")).parents[3], str(data.get("rootConversationId") or "")
     for task, minutes in sorted(silent_workers(project, brain, root, now).items()) if root else ():
         notes[f"silent {task}"] = (f"task {task} is running but its worker has written nothing for {minutes} minutes: "
@@ -1052,11 +1075,21 @@ def hook(args, data=None):
                         f"(cap {cap['max_engine_runs']} across all workers). Wait for a free slot; never kill "
                         "processes you did not start."}
     elif call.get("name") == "invoke_subagent" and agy_arg(params.get("TypeName")).startswith("game-studio-"):
+        import workspace
+        reserved = workspace.enabled(project)
+        if reserved:
+            prompt = agy_arg(params.get("Prompt"))
+            ledger, estimate = studio()
+            tid = estimate.brief_features(prompt.rsplit("\nTASK BRIEF\n", 1)[-1])["task"]
+            with closing(workspace.db(project)) as con:
+                warning = workspace.native_warning(con, project, tid, prompt)
+            if warning or ledger.on_hold(project / ".claude/game-studio"):
+                return {"decision": "deny", "reason": warning or "Worker launches on hold."}
         count = running_workers(project) if cap["max_workers"] else 0
         total = running_workers(project, "") if cap.get("studio_workers") else count
-        if cap.get("studio_workers") and total >= cap["studio_workers"]:
+        if cap.get("studio_workers") and total - int(reserved) >= cap["studio_workers"]:
             return {"decision": "deny", "reason": f"game-studio: studio cap reached ({total} running). Wait for a handoff."}
-        if cap["max_workers"] and count >= cap["max_workers"]:
+        if cap["max_workers"] and count - int(reserved) >= cap["max_workers"]:
             return {"decision": "deny", "reason": f"game-studio: {count} workers are running (cap "
                     f"{cap['max_workers']}, Antigravity running tasks). Wait for a handoff. Another session may own "
                     "those tasks: do not requeue or close a task you did not launch unless the user says so."}
@@ -1275,6 +1308,7 @@ def update_lease(args, project):
 
 def main():
     from cli import ADAPTER, Parser
+    import workspace
     parser = Parser(description=__doc__, epilog="Use COMMAND --help for examples. Review preflight before starting work.")
     commands = parser.add_subparsers(dest="command", required=True)
     p = commands.add_parser("install", help=ADAPTER["install"][0])
@@ -1288,6 +1322,8 @@ def main():
     p.add_argument("--tier", choices=MODELS, required=True)
     p.add_argument("--task-name", required=True)
     p.add_argument("--task-file", required=True)
+    p.add_argument("--runtime", choices=["codex", "antigravity", "claude"], default="codex")
+    workspace.arguments(p)
     p = commands.add_parser("preflight", help=ADAPTER["preflight"][0])
     p.add_argument("--project", required=True)
     p.add_argument("--min-free-gib", type=float, default=5)

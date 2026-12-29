@@ -5,9 +5,9 @@
     dashboard.py serve DIR        run the server for the studio folder DIR (what start spawns)
     dashboard.py state            print the page's data as JSON
 
-The server listens on 127.0.0.1 only. It reads the ledger read-only, the event file that the
-ledger and the gate hook append to (ledger.db.events) and the transcripts of the workers named
-in it, and pushes a new snapshot to the page (Server-Sent Events) whenever one of them changes.
+The server listens on 127.0.0.1 only. It reads the ledger read-only and tails the event file
+for the burndown, pushing compact snapshots with Server-Sent Events. The state command
+retains the detailed diagnostics and reports.
 It writes one file, ledger.db.port, and stops by itself after six idle hours.
 """
 import json
@@ -107,7 +107,14 @@ def read_forecasts(con, milestones):
     return out
 
 
-def read_ledger(d, want=()):
+def milestones(con):
+    return [{"name": m, "rows": total, "done": done} for m, total, done in con.execute(
+        "SELECT milestone, count(*), sum(EXISTS (SELECT 1 FROM tasks t WHERE t.row=r.key) AND NOT EXISTS"
+        f" (SELECT 1 FROM tasks t WHERE t.row=r.key AND {ledger.HOLDS})) FROM rows r GROUP BY milestone"
+        " ORDER BY min(r.rowid)")]
+
+
+def read_ledger(d, want=(), *, compact=False):
     """Everything the page shows from the ledger, in one short read. None when there is no ledger yet."""
     db = d / "ledger.db"
     if not db.is_file() or not db.stat().st_size:
@@ -121,6 +128,14 @@ def read_ledger(d, want=()):
         if not n["rows"]:
             return None
         day, closed, holds = ledger.now()[:10] + "%", ledger.CLOSED, ledger.HOLDS
+        if compact:
+            cols = "id,title,kind,sev,status,created,updated"
+            def recent(where, order):
+                return [dict(zip(cols.split(","), row)) for row in con.execute(
+                    f"SELECT {cols} FROM tasks WHERE title<>'imported as done' {where} ORDER BY {order} DESC,id DESC LIMIT 12")]
+            return {"tally": n, "milestones": milestones(con), "workers": ledger.running_count(con, ""),
+                    "opened": recent("", "created"), "closed": recent(f"AND status IN {closed}", "updated"),
+                    "severity": dict(con.execute(f"SELECT sev,count(*) FROM tasks WHERE kind='finding' AND {holds} GROUP BY sev"))}
         waiting = [dict(zip(("id", "row", "title", "kind", "sev", "waits", "updated"), r)) for r in con.execute(
             f"SELECT id, coalesce(row,''), title, kind, sev, {ledger.WAITS} w, updated FROM tasks t WHERE status='queued'"
             " AND w IS NOT NULL ORDER BY nice, pri, id LIMIT 40")]
@@ -138,10 +153,7 @@ def read_ledger(d, want=()):
             "tally": n, "line": ledger.status_line(con),
             "forecast": read_forecasts(con, [m for m, in con.execute(
                 "SELECT milestone FROM rows GROUP BY milestone ORDER BY min(rowid)")]),
-            "milestones": [{"name": m, "rows": total, "done": done} for m, total, done in con.execute(
-                "SELECT milestone, count(*), sum(EXISTS (SELECT 1 FROM tasks t WHERE t.row=r.key) AND NOT EXISTS"
-                f" (SELECT 1 FROM tasks t WHERE t.row=r.key AND {holds})) FROM rows r GROUP BY milestone"
-                " ORDER BY min(r.rowid)")],
+            "milestones": milestones(con),
             "blocked": tasks(con, "status='blocked' AND nice=0", tail="ORDER BY updated, id"),
             "waiting": waiting, "running": running,
             "dep_problems": ledger.dep_problems(con), "stuck": stuck, "rewritten": rewritten, "ruled": ruled,
@@ -467,13 +479,12 @@ def usual(xs):
 CLOSED = {"done": "closed", "deferred": "closed"}
 
 
-def read_history(events, tally, now, points=48):
-    """Items per status over the window the event file covers (24 hours at most), for the cumulative flow chart
-    and the tiles' trend lines. The ledger keeps no history, so today's counts are walked back through the events."""
+def read_history(events, tally, now, points=48, window=86400):
+    """Walk current status totals back through recorded changes, stopping at the first observed event."""
     if not events or not tally:
         return []
     now = max(now, events[-1]["ts"])  # event times are rounded and may sit a moment ahead of the clock
-    start = max(events[0]["ts"] - 1, now - 86400)  # from just before the first event
+    start = max(events[0]["ts"] - 1, now - window)
     n = {"queued": tally["queued"], "running": tally["running"], "blocked": tally["blocked"],
          "closed": tally["done"] + tally["deferred"]}
     out, i = [], len(events) - 1
@@ -755,6 +766,88 @@ def state(d, cache=None, engine=None):
     }
 
 
+def page_events(d, cache):
+    """Read appended complete records only. Do not use the byte-limited diagnostics tail for a month of history."""
+    try:
+        stream = (d / ledger.EVENTS).open("rb")
+    except FileNotFoundError:
+        cache.pop("log", None)
+        return []
+    with stream:
+        stat = os.fstat(stream.fileno())
+        log = cache.get("log")
+        if not log or log["inode"] != stat.st_ino or stat.st_size < log["offset"]:
+            log = cache["log"] = {"inode": stat.st_ino, "offset": 0, "events": []}
+        stream.seek(log["offset"])
+        events = log["events"]
+        unordered = False
+        for raw in stream:
+            if not raw.endswith(b"\n"):
+                break
+            log["offset"] += len(raw)
+            try:
+                e = json.loads(raw)
+            except (ValueError, UnicodeError):
+                continue
+            if (not isinstance(e, dict) or e.get("kind") not in ("opened", "status")
+                    or not isinstance(e.get("id"), int) or not isinstance(e.get("to", ""), str)
+                    or not isinstance(e.get("was", ""), str)
+                    or not isinstance(e.get("ts"), (float, int)) or not math.isfinite(e["ts"])):
+                continue
+            if events and e["ts"] < events[-1]["ts"]:
+                unordered = True
+            events.append({k: e[k] for k in ("ts", "kind", "id", "item", "parent", "was", "to") if k in e})
+        if unordered:
+            events.sort(key=lambda e: e["ts"])
+        return events
+
+
+def page_state(d, cache, engine=None):
+    now = time.time()
+    project = d.parents[1]
+    stale = False
+    try:
+        led = cache["page"] = read_ledger(d, compact=True)
+    except sqlite3.Error:
+        led, stale = cache.get("page"), True
+    events = page_events(d, cache)
+    stats = delivery(events, now)
+    history = {}
+    for days, points in ((1, 48), (7, 84), (30, 120)):
+        series = read_history(events, led and led["tally"], now, points, days * 86400)
+        history[str(days)] = [[p["t"], p["queued"] + p["running"] + p["blocked"]] for p in series]
+    limits = codex_adapter.caps(project)
+    return {"name": project.name, "now": now, "stale": stale, "ledger": led, "history": history,
+            "hold": (d / ledger.HOLD).exists(),
+            "held": sorted(p.name.removeprefix(ledger.HOLD + ".") for p in d.glob(ledger.HOLD + ".*")),
+            "worker_cap": limits.get("studio_workers") or limits.get("max_workers"),
+            "engine": {"count": engine, "cap": limits["max_engine_runs"]},
+            "delivery": {"finished": stats["finished"], "resolved": stats["resolved"]}}
+
+
+def page_items(d, group, query):
+    """Fetch drill-downs on demand. Titles and IDs are data, never SQL expressions."""
+    choices = {
+        "open": f"status NOT IN {ledger.CLOSED}",
+        "blocked": "status='blocked' AND nice=0",
+        "workers": "status='running' AND NOT EXISTS (SELECT 1 FROM worker_runs w WHERE w.task=tasks.id "
+                   "AND (w.kind='direct' OR w.returned=1))",
+        "findings": "kind='finding' AND " + ledger.HOLDS,
+        "search": "instr(lower(title),lower(?))>0 OR cast(id AS TEXT)=?",
+        "milestone": "row IN (SELECT key FROM rows WHERE milestone=?) AND " + ledger.HOLDS,
+    }
+    if group not in choices or len(query) > 256:
+        return None
+    params = (query, query.lstrip("#")) if group == "search" else (query,) if group == "milestone" else ()
+    con = sqlite3.connect((d / "ledger.db").as_uri() + "?mode=ro", uri=True, timeout=5)
+    try:
+        ledger.prepare_reader(con)
+        sql = "SELECT id,title,status FROM tasks WHERE " + choices[group] + " ORDER BY updated DESC,id DESC"
+        return [dict(zip(("id", "title", "status"), r)) for r in con.execute(sql, params)]
+    finally:
+        con.close()
+
+
 class Hub:
     """Holds the latest snapshot and wakes every open page when it changes."""
 
@@ -767,7 +860,7 @@ class Hub:
     def rebuild(self):
         with self.build:
             try:
-                data = json.dumps(state(self.d, self.cache, self.engine))
+                data = json.dumps(page_state(self.d, self.cache, self.engine))
             except Exception as e:  # the page says what broke instead of going silent
                 data = json.dumps({"error": f"{type(e).__name__}: {e}", "now": time.time()})
             with self.cond:
@@ -775,10 +868,8 @@ class Hub:
                 self.cond.notify_all()
 
     def signature(self):
-        paths = [self.d / "ledger.db", self.d / ledger.EVENTS, self.d / "ledger.sql", self.d / estimate.MODEL, self.d / estimate.RUNS, self.d / ledger.HOLD,
-                 self.d / overnight.CACHE,
-                 *(self.d / f"{ledger.HOLD}.{who}" for who in sorted({w for _, w in ledger.HARNESSES})), self.d / "project.md", self.d.parent.parent / ".codex/game-studio/locks",
-                 *(p for p in self.cache if isinstance(p, Path))]
+        paths = [self.d / "ledger.db", self.d / ledger.EVENTS, self.d / ledger.HOLD, self.d / "project.md",
+                 *(self.d / f"{ledger.HOLD}.{who}" for who in sorted({w for _, w in ledger.HARNESSES}))]
         out = []
         for p in paths:
             try:
@@ -874,6 +965,13 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/state":
             self.hub.rebuild()
             self.reply(200, "application/json", self.hub.payload)
+        elif path == "/items":
+            args = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            try:
+                items = page_items(self.hub.d, args.get("group", [""])[0], args.get("q", [""])[0])
+            except sqlite3.Error:
+                items = None
+            self.reply(200 if items is not None else 400, "application/json", json.dumps(items).encode())
         elif path == "/task":
             tid = self.path.partition("?id=")[2]
             try:
@@ -988,7 +1086,7 @@ def start(d, show):
     url = f"http://127.0.0.1:{port}/"
     if fresh and show:
         webbrowser.open(url)
-    print(f"game-studio: live dashboard at {url} (ledger, blockers, workers, engine runs; it updates by itself). "
+    print(f"game-studio: live dashboard at {url} (milestones, recent tasks and burndown). "
           + ("It was opened in the browser." if fresh and show else "Give the user this link if they ask how to watch the studio."))
 
 

@@ -3,6 +3,12 @@
 Apply to autonomous goals only. Explicit Studio requests use the full Studio workflow.
 Assigned workers execute their own scope and never coordinate the queue.
 
+When project.md sets `worker_workspace` to `worktree`, apply
+[Git worktrees](worktrees.md) throughout this loop. Reserve native assignments before
+launch on all providers. Save named director files separately. Require a clean worker
+commit, inspect and integrate it before stage or done, then release after acceptance.
+Read-only workers share the original checkout.
+
 In T3 Code use the original game checkout and one director per provider. For T3 thread
 management see [studio-t3](../../studio-t3/SKILL.md). A separate worker thread requires
 the same assignment checks as a native worker. Never dispatch the same task both ways.

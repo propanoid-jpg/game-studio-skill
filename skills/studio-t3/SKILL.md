@@ -16,13 +16,26 @@ thread does not grant permission to delegate. For an individual Hybrid request w
 
 1. Use `T3 doctor` after installation and `T3 status` for routine checks. With no arguments
    start with doctor. These commands read local state without sending prompts.
-2. Open the project folder itself in T3. Other worktrees can lack the ledger, engine and
-   untracked evidence. Use the same project root for every provider. Run `ledger.py whoami`
+2. Open the original project folder as a local T3 director. Use this root for every director.
+   Run `ledger.py whoami`
    **inside the provider session**. Expect `codex`, `claude` or `antigravity`. Stop before
    dispatch on a mismatch. The built-in T3 instances are `codex`, `claudeAgent` and
    `antigravity`. Keep one active director per provider. Threads share its ownership and hold.
 3. Check role and skill discovery in a fresh session. Doctor checks files. It cannot prove
    an account is signed in, tools have permission, a hook fired or a model is available.
+
+## Worker checkout
+
+Check `worker_workspace` in status. In `shared` mode keep the shared checkout.
+In `worktree` mode follow [Git worktrees](../game-studio/references/worktrees.md) for
+every reservation, return, integration and release. Add `--own FILE` for each assigned
+file or `--own folder/` for a whole directory to the prepare or launch examples below.
+Use `--read-only` for reviewers and other non-writers. Writers use T3 isolation
+`worktree` for delegated children or `--worktree BASE --branch NAME` on the CLI.
+Preserve the generated enter and save instructions. A ready writer starts summary with the
+exact full SHA followed by a space. Review the returned workspace, diff and preserved
+proof, then integrate that SHA before staging or closing the task. On verified interruption
+include `--resume` with the same scope. Never drop an unmerged or dirty checkout.
 
 ## Keep the director supplied with work
 
@@ -116,7 +129,7 @@ rules and role restrictions. Never use an extra top-level thread for a child.
 2. Run `T3 prepare --parent-thread PARENT --task 42 --role feature-dev --capabilities FILE --task-file BRIEF`
    with the selected provider and required resource flags. This claims the task. Keep
    the generated brief local and free of secrets. Recheck holds before sending.
-3. Pass the returned arguments to `delegate_task` once. Keep shared isolation, title
+3. Pass the returned arguments to `delegate_task` once. Keep the returned isolation, title
    and clientRequestId. Immediately run `T3 bind --task 42 --title "TITLE" --delegate-id TASK_ID`
    with the generated title and the returned T3 taskId. Follow the tool's next instruction.
    Wait for the completion notification. Never poll a running child.

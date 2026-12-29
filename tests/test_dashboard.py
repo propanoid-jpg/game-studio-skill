@@ -22,6 +22,47 @@ os.environ["GAME_STUDIO_ESTIMATES"] = "off"  # no estimate lines and no backgrou
 
 
 class DashboardTests(unittest.TestCase):
+    def test_compact_page_keeps_details_on_demand_and_all_periods_end_at_the_live_count(self):
+        cache = {}
+        self.ledger("row", "milestone", "Interface", "1")
+        self.ledger("add", "Navigation", "--row", "1", "--check", "Menu keys move the cursor")
+        self.ledger("check", "pass", "1", "1", "--evidence", "log.txt")
+        self.ledger("done", "1")
+        snapshot = dashboard.page_state(self.dir, cache, 2)
+        self.assertNotIn("weekly", snapshot)
+        self.assertNotIn("learning", snapshot)
+        self.assertNotIn("forecast", snapshot["ledger"])
+        self.assertEqual(snapshot["ledger"]["milestones"], [{"name": "Interface", "rows": 1, "done": 0}])
+        self.assertEqual(snapshot["ledger"]["opened"][0]["id"], 2)
+        self.assertEqual(snapshot["ledger"]["closed"][0]["id"], 1)
+        self.assertEqual(set(snapshot["history"]), {"1", "7", "30"})
+        for series in snapshot["history"].values():
+            self.assertEqual(series[-1][1], 1)
+        self.assertEqual(dashboard.page_items(self.dir, "open", "")[0]["id"], 2)
+        self.assertEqual(dashboard.page_items(self.dir, "milestone", "Interface")[0]["id"], 2)
+        self.assertEqual(dashboard.page_items(self.dir, "search", "#1")[0]["id"], 1)
+        self.assertEqual(dashboard.page_items(self.dir, "search", "' OR 1=1 --"), [])
+        self.assertIsNone(dashboard.page_items(self.dir, "unknown", ""))
+        self.ledger("requeue", "1", "--note", "Re-run the original check after the layout changed")
+        self.assertEqual(dashboard.page_state(self.dir, cache)["history"]["7"][-1][1], 2)
+
+    def test_burndown_includes_new_work_reopens_and_partial_log_lines(self):
+        cache = {}
+        log = self.dir / ledger.EVENTS
+        log.write_bytes(b'{"kind":"opened","id":1,"ts":10}\ninvalid\n{"kind":"status","ts":15,')
+        self.assertEqual(len(dashboard.page_events(self.dir, cache)), 1)
+        with log.open("ab") as stream:
+            stream.write(b'"id":1,"was":"queued","to":"done"}\n')
+            stream.write(b'{"kind":"status","ts":19,"id":1,"was":"done","to":"queued"}\n')
+        events = dashboard.page_events(self.dir, cache)
+        self.assertEqual(len(events), 3)
+        self.assertEqual(len(dashboard.page_events(self.dir, cache)), 3)
+        tally = dict(queued=1, running=0, done=0, deferred=0, blocked=0)
+        series = dashboard.read_history(events, tally, 20, points=11)
+        self.assertEqual([series[i]["queued"] for i in (0, 2, 7, 11)], [0, 1, 0, 1])
+        log.write_bytes(b"")
+        self.assertEqual(dashboard.page_events(self.dir, cache), [])
+
     def test_delivery_keeps_first_launch_and_counts_originals_once(self):
         events = [
             dict(kind="opened", id=1, item="task", ts=1),

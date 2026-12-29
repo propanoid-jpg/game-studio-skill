@@ -6,6 +6,9 @@ argument-hint: "<role> <task>"
 
 # Write a worker brief
 
+For `worker_workspace` `worktree`, follow [Git worktrees](../game-studio/references/worktrees.md)
+first. Reserve native assignments before launch and include the generated tree instructions.
+
 Coordinator (or `game-studio:coordinator-helper`). Follows section 15 of the `game-studio` skill
 (`${CLAUDE_PLUGIN_ROOT}/skills/game-studio/SKILL.md`).
 

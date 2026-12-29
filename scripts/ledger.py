@@ -41,6 +41,13 @@ CREATE TABLE IF NOT EXISTS worker_runs (
   task INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
   kind TEXT NOT NULL CHECK (kind IN ('direct','delegated','t3')), token TEXT NOT NULL,
   returned INTEGER NOT NULL DEFAULT 0, launched INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS worker_trees (
+  task INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  token TEXT PRIMARY KEY, base TEXT NOT NULL, owned TEXT NOT NULL,
+  branch TEXT NOT NULL DEFAULT '', path TEXT NOT NULL DEFAULT '', tip TEXT NOT NULL DEFAULT '',
+  carry TEXT NOT NULL DEFAULT '', ready INTEGER NOT NULL DEFAULT 0, integrated TEXT NOT NULL DEFAULT '',
+  active INTEGER NOT NULL DEFAULT 1, released INTEGER NOT NULL DEFAULT 0);
+CREATE UNIQUE INDEX IF NOT EXISTS active_tree ON worker_trees(task) WHERE active=1;
 CREATE TRIGGER IF NOT EXISTS clear_worker_run AFTER UPDATE OF status ON tasks
 WHEN NEW.status<>OLD.status
 BEGIN
@@ -220,6 +227,8 @@ def write_atomic(path, text):
 
 
 def connect(d, *, create_ignore=True):
+    if (Path(d).resolve().parents[1] / ".git").is_file():
+        sys.exit("ledger: linked worktree. Use the director's original checkout. Never restore a worker ledger.")
     _studio[:] = [Path(d)]
     db, sql = d / "ledger.db", d / "ledger.sql"
     restore = sql.exists() and (not db.exists() or db.stat().st_size == 0)
@@ -431,6 +440,7 @@ def stage(con, ids, verifier, note):
             need_task(con, tid)
             need_mine(con, tid, "staged")
             require_return(con, tid)
+            require_integration(con, tid)
             error = verification_target_error(con, verifier, tid)
             if error:
                 sys.exit("ledger: " + error)
@@ -701,11 +711,14 @@ def add_task(con, title, row, kind="task", sev="", evidence="", note="", status=
             elif rounds(con, first) >= ROUNDS:
                 nice = f"task {first} and its follow-ups were already reviewed {ROUNDS} times"
         review = kind == "task" and parent in needs  # a review adds no work to the chain, so it is never folded
-        if not nice and not review and len(ids) > DEPTH and con.execute("SELECT status FROM tasks WHERE id=?", (first,)).fetchone()[0] != "deferred":
+        if not nice and not review and len(ids) > DEPTH and (
+                original := con.execute("SELECT status FROM tasks WHERE id=?", (first,)).fetchone()[0]) != "deferred":
             what = " ".join(x for x in (f"[{kind} {sev}".strip() + f" from task {parent}, {t}]", title, evidence) if x)
             write(con, "UPDATE tasks SET status=CASE status WHEN 'done' THEN 'queued' ELSE status END, updated=?,"
                   " note=trim(note || ' | ' || ?, ' |') WHERE id=?", (t, what, first))
             add_checks(con, first, [FOLDED + title, *checks])  # it cannot close again without this
+            if original == "done":
+                emit(con, "status", id=first, was="done", to="queued", by=me(), note="Reopened by a folded follow-up")
             emit(con, "folded", id=first, parent=parent, title=title, sev=sev)
             return (f"NOT a new item: task {parent} is already a follow-up of a follow-up (chain "
                     f"{' > '.join(map(str, reversed(ids)))}). Recorded on task {first}, which is open again: its "
@@ -831,6 +844,11 @@ def require_return(con, tid, exited=None):
                  "Only for confirmed interrupted or failed launches use requeue ID --exited RUN --note REASON.")
 
 
+def require_integration(con, tid):
+    if con.execute("SELECT 1 FROM worker_trees WHERE task=? AND active=1 AND integrated=''", (tid,)).fetchone():
+        sys.exit(f"ledger: task {tid} has an unintegrated worktree. Review and integrate its exact commit first.")
+
+
 def set_status(con, tid, status, note="", owner=None, evidence=None, execution=None, *, t3_title=None, exited=None):
     if not con.in_transaction:
         with con:
@@ -842,6 +860,8 @@ def set_status(con, tid, status, note="", owner=None, evidence=None, execution=N
         if exited is not None and (status != "queued" or not note.strip()):
             sys.exit("ledger: requeue --exited needs a checkpoint or launch failure in --note.")
         require_return(con, tid, exited)
+        if status == "done":
+            require_integration(con, tid)
     sets, args = ["status=?", "updated=?"], [status, now()]
     if status == "queued" and was != "done" and foreign(con, tid):
         sets.append("agent=''")
@@ -865,12 +885,19 @@ def set_status(con, tid, status, note="", owner=None, evidence=None, execution=N
     if not write(con, f"UPDATE tasks AS t SET {', '.join(sets)} WHERE id=?{guard}", (*args, *params)).rowcount:
         sys.exit(f"ledger: task {tid} is not ready to start. Refresh ownership, dependencies and results with focus {tid}.")
     token = None
-    if status == "running" and execution and (execution == "direct" or t3_title or me() == "codex"):
+    if status == "running" and execution and (execution == "direct" or t3_title or me() == "codex"
+            or worktree_project(con)):
         token = t3_title or (f"task_{tid}_{os.urandom(8).hex()}" if execution == "delegated" else "")
         con.execute("INSERT INTO worker_runs(task,kind,token) VALUES(?,?,?)",
                     (tid, "t3" if t3_title else execution, token))
     emit(con, "status", id=tid, was=was, to=status, owner=owner or "", note=note, by=me(), **({"execution": execution} if execution else {}))
     return token
+
+
+def worktree_project(con):
+    import workspace
+    db = con.execute("PRAGMA database_list").fetchone()[2]
+    return bool(db and workspace.enabled(Path(db).resolve().parents[2]))
 
 
 def tally(con):
@@ -1291,6 +1318,16 @@ def snapshot(con, d, message):
     with con:
         con.execute("BEGIN IMMEDIATE")
         check_snapshot_ownership(con, root)
+        if worktree_project(con):
+            import workspace
+            workspace.director(root)
+            if git(root, "diff", "--cached", "--quiet", "--", ".claude/game-studio/ledger.sql").returncode:
+                sys.exit("ledger: review the staged ledger.sql before snapshotting.")
+            dump(con, d)
+            sha = workspace.commit(root, [".claude/game-studio/ledger.sql"], message or "Studio ledger: " + status_line(con))
+            print("ledger: " + ("committed " + sha if sha else "ledger unchanged") +
+                  ". Save other reviewed paths with workspace.py save.")
+            return
         ignore_database(d)
         dump(con, d)
         commit_tree(con, root, message)
@@ -1350,7 +1387,7 @@ def main(argv=None):
     sub.add_parser("dump", help="write the tracked text copy ledger.sql")
     s = sub.add_parser("audit", help="list where the ledger and the evidence folders disagree")
     s.add_argument("evidence_dir", nargs="?", default="", help="project-relative evidence folder")
-    s = sub.add_parser("snapshot", help="dump, then commit the whole tree locally (never pushes)")
+    s = sub.add_parser("snapshot", help="commit ledger.sql locally, including the whole tree in shared mode only")
     s.add_argument("-m", "--message", default="")
 
     s = sub.add_parser("row", help="scope rows: add | import | list | milestone")
@@ -1489,6 +1526,10 @@ def main(argv=None):
             except SystemExit:
                 pass
         raise
+    if a.cmd == "whoami":
+        me()
+        print(me() or ("a person at a terminal" if _me[0][1] else "unknown: no harness found, none stated"))
+        return
     d = studio_dir()
     con = connect(d, create_ignore=a.cmd != "snapshot")
     if a.cmd in ("status", "next", "show"):
@@ -1716,9 +1757,6 @@ def main(argv=None):
                          "Fix on the original task. Only the director may confirm independent work with --director.")
         print(add_task(con, a.title, a.row, kind="finding", sev=a.sev, evidence=a.evidence, pri=a.pri, after=a.after,
                        parent=a.parent, checks=a.check))
-    elif a.cmd == "whoami":
-        me()
-        print(me() or ("a person at a terminal" if _me[0][1] else "unknown: no harness found, none stated"))
     elif a.cmd == "assign":
         if bool(a.to) == a.off:
             sys.exit("ledger: assign ID ... --to NAME, or assign ID ... --off.")
@@ -1780,6 +1818,8 @@ def main(argv=None):
                        exited=getattr(a, "exited", None))
         if st == "done":
             emit(con, "dropped" if a.dropped else "accepted", id=a.id, by=me())
+            import workspace
+            workspace.after_acceptance(con, d.resolve().parents[1], a.id)
         up = a.id if st == "done" else None
         while up:  # a queued parent with every check passed and nothing left under it is finished too
             up = con.execute("SELECT p.id FROM tasks c JOIN tasks p ON p.id=c.parent WHERE c.id=? AND p.status='queued'"

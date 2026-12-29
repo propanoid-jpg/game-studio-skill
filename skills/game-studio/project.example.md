@@ -11,6 +11,10 @@ the main session writes other files. Keep them equal to the values below.
 
 ## Project
 
+- `worker_workspace` `shared` (for isolated writers use `worktree` and follow references/worktrees.md)
+- `integration_branch` `main` (original director checkout)
+- `worktree_space_gib` `12` (adjust to full checkout plus local caches)
+
 - Name: <project>
 - Workspace root: <workspace_root>   Engine project root: <engine_root>
 - Instruction file: <e.g. AGENTS.md or CLAUDE.md>

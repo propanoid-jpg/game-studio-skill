@@ -13,6 +13,11 @@ the canonical worker rules and project settings itself. Their example placeholde
 would otherwise fail its filled-task validation. Direct named-role launches keep
 the runtime-specific rule instructions below.
 
+For worktree projects follow [Git worktrees](../references/worktrees.md). Assign paths
+through the adapter's --own arguments or select --read-only. Keep the generated WORKTREE
+instructions intact. The assigned root overrides any example project path. The director
+records checks and findings.
+
 ```text
 You are a fresh worker on <project> (workspace root <workspace_root>; engine project <engine_root>).
 SKILLS: <one or two skills for distinct technical gaps, by exact name, e.g. game-studio:godot-ui, game-studio:hud-system (index: <skill_dir>/references/skill-catalogue.md) | none (<reason>) when local guidance suffices; the launch is refused without this line | delete the line only for surveyor, knowledge-keeper, coordinator-helper>  <- FIRST ACTION: Claude workers load each registered skill with the Skill tool before any other call. Native runtimes without Skill (Codex/Antigravity) read the named wrapper's SKILL.md under .agents/skills/ and its canonical path (or the installed domain skill path supplied in this brief). Keep this line in the first lines.

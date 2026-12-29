@@ -6,6 +6,10 @@ argument-hint: "<handoff path | stream/task>"
 
 # Review a handoff
 
+For WORKTREE returns follow [Git worktrees](../game-studio/references/worktrees.md).
+Review the actual diff and integrate the verified SHA before staging, then preserve
+proof and release only after acceptance.
+
 Coordinator only (a `game-studio:coordinator-helper` may pre-review, but the coordinator decides).
 Reviewing is reading: fixes the review finds go to a worker, not into your own edits.
 Follows section 4 of the `game-studio` skill (`${CLAUDE_PLUGIN_ROOT}/skills/game-studio/SKILL.md`).

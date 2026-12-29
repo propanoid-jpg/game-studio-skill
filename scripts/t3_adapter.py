@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Use the local T3 Code CLI from the shared game checkout. Never run a second queue."""
+"""Run T3 from the director checkout. Keep one queue across shared and isolated workers."""
 import argparse
 from collections import Counter
 from contextlib import closing
@@ -18,6 +18,7 @@ import codex_adapter as studio
 import dispatch
 import estimate
 import ledger
+import workspace
 
 
 PROVIDERS = {"codex": "codex", "claude": "claudeAgent", "antigravity": "antigravity"}
@@ -37,7 +38,7 @@ def t3(project, *args, message=None, wait=False):
             raise ValueError("Use the T3 Code native executable or its standard Windows launcher.")
         exe = target[1]
     result = subprocess.run([exe, *args], cwd=project, input=message, text=True, encoding="utf-8",
-                            capture_output=True, timeout=None if wait else 30)
+                            capture_output=True, timeout=None if wait else 600 if "--worktree" in args else 30)
     if result.returncode and not (wait and result.stdout.strip()):
         raise ValueError("t3 " + " ".join(args[:2]) + " failed: " + result.stderr.strip()[-500:])
     if "--json" not in args:
@@ -152,9 +153,12 @@ def status(project, *, verify_root=False):
     with closing(database(project)) as con:
         own, total = ledger.running_count(con), ledger.running_count(con, "")
         reviews = ledger.awaiting_review(con)
+        trees = workspace.inventory(con)
     limits = studio.caps(project)
     holds = [p.name.removeprefix(ledger.HOLD).lstrip(".") or "all" for p in sorted(d.glob(ledger.HOLD + "*"))]
     return {"project": str(project), "coordinator": ledger.me() or None, "holds": holds,
+            "worker_workspace": "worktree" if workspace.enabled(project) else "shared",
+            "worktrees": trees,
             "running": own, "running_global": total, "worker_cap": limits["max_workers"], "awaiting_review": reviews,
             "global_cap": limits.get("studio_workers", limits["max_workers"]),
             "free_slots": 0 if ledger.on_hold(d) else studio.worker_slots(limits, own, total),
@@ -171,6 +175,13 @@ def doctor(project):
     flags = t3(project, "thread", "start", "--help")
     issues = [f"Missing T3 option {opt}" for opt in ("--provider", "--model", "--option", "--output-schema", "--wait", "--json")
               if opt not in flags]
+    if workspace.enabled(project):
+        issues.extend(f"Missing T3 option {opt}" for opt in ("--worktree", "--branch") if opt not in flags)
+        try:
+            report["integration_head"] = workspace.director(project)
+            workspace.check_disk(project)
+        except (OSError, ValueError) as exc:
+            issues.append(str(exc))
     mode = studio.project_mode(studio.read(project / "AGENTS.md"))
     config = project / ".codex/config.toml"
     codex = tomllib.loads(studio.read(config)).get("agents", {}) if config.exists() else {}
@@ -207,7 +218,7 @@ def doctor(project):
     for row in report["threads"]:
         if not row["parentThreadId"]:
             detail = t3(project, "thread", "show", row["threadId"], "--messages", "0", "--json")
-            if detail["thread"]["worktreePath"]:
+            if detail["thread"]["worktreePath"] and not workspace.enabled(project):
                 issues.append("Separate worktree in " + row["threadId"])
     return dict(report, ok=not issues, version=version, mode=mode, profiles=profiles, issues=issues,
                 codex_project_agents=native,
@@ -305,7 +316,7 @@ def resolve_brief(args, who, worker):
     return argparse.Namespace(**dict(vars(args), model=model, options=options, task_text=task))
 
 
-def worker_message(project, args, who):
+def worker_message(project, args, who, record):
     task = args.task_text
     missing = studio.missing_brief_fields(args.role, task)
     if missing:
@@ -318,11 +329,14 @@ def worker_message(project, args, who):
         raise ValueError("Use the exact provider model slug from CHUNK MODEL.")
     spec = argparse.Namespace(project=project, task_file=args.task_file, task_name=f"task_{args.task}",
                               role=args.role, model=args.model, runtime=who)
+    spec.workspace_instructions = (workspace.writer_message(args.task, record["title"], record["workspace"])
+                                   if "workspace" in record else "")
     brief = studio.brief(spec, task=task)["message"]
+    location = "the assigned linked worktree" if "workspace" in record else str(project)
     handoff = ("Submit the structured output requested by T3." if args.wait else
                "Reply in your final message with just one JSON object matching this schema:\n" + studio.read(SCHEMA))
     return (f"Assigned T3 worker for task #{args.task}, role {args.role}. Before any work verify the root is "
-            f'{project} and python "{studio.ROOT / "scripts/ledger.py"}" whoami reports {who}. '
+            f'{location} and python "{studio.ROOT / "scripts/ledger.py"}" whoami reports {who}. '
             "Stop on mismatch. Do not manage the queue, launch "
             "agents, change ledger state or release leases. Follow only this assignment.\n\n" + brief +
             "\n\nKeep the usual handoff and evidence requirements. "
@@ -348,6 +362,8 @@ def claim(project, args, record):
         dispatch.check_claim(con, d, args.task)
         ledger.set_status(con, args.task, "running", note=record["title"], owner=args.role, execution="delegated",
                           t3_title=record["title"])
+        workspace.reserve(con, project, args.task, record["title"], record.get("workspace"),
+                          minimum=getattr(args, "min_free_gib", 0))
         ledger.write_atomic(receipt(d, args.task), json.dumps(record))
 
 
@@ -381,10 +397,15 @@ def save_run(project, record, handoff=None):
             if "output" in saved and saved["output"] != handoff:
                 raise ValueError("T3 handoff changed. Review the original result.")
             record["output"] = handoff
+            tree = workspace.returned(con, project, task, title, handoff["summary"],
+                                      ready=handoff["result"] == "ready", evidence=handoff["evidence"])
+            if "workspace" in record and not tree:
+                raise ValueError("Missing worktree for this T3 reservation.")
             con.execute("UPDATE worker_runs SET returned=1 WHERE task=? AND kind='t3' AND token=?", (task, title))
         elif "output" in saved:
             raise ValueError("T3 handoff already saved.")
         ledger.write_atomic(path, json.dumps(record))
+        return tree if handoff is not None else None
 
 
 def route(project, args, who):
@@ -410,7 +431,15 @@ def launch(project, args):
     if who == worker == "antigravity" and args.role in ("qa", "visual-review") and studio.caps(project)["external_review"]:
         raise ValueError("Use codex_adapter.py review for this project's external review.")
     args = resolve_brief(args, who, worker)
-    message = worker_message(project, args, worker)
+    title = f"Studio #{args.task} {args.role} {os.urandom(6).hex()}"
+    record = {"task": args.task, "title": title, "role": args.role, "agent": who,
+              "worker": worker, "provider": PROVIDERS[worker], "model": args.model, "options": args.options}
+    plan = workspace.assignment(project, args)
+    if plan:
+        record["workspace"] = plan
+        if not parent:
+            plan["branch"] = f"studio/{args.task}-{title.split()[-1]}"
+    message = worker_message(project, args, worker, record)
     rows = threads(project)
     check_registration(project, rows)
     if parent is not None and (not parent or rows.get(parent, {}).get("providerInstanceId") != PROVIDERS[who]
@@ -426,13 +455,14 @@ def launch(project, args):
                                       or not args.previous_exited))):
             raise ValueError("Check the previous T3 assignment and verify worker exit before relaunch.")
     check_resources(project, args)
-    title = f"Studio #{args.task} {args.role} {os.urandom(6).hex()}"
-    record = {"task": args.task, "title": title, "role": args.role, "agent": who,
-              "worker": worker, "provider": PROVIDERS[worker], "model": args.model, "options": args.options}
     if parent:
         record["parentThreadId"] = parent
+        if workspace.enabled(project) and t3(project, "thread", "show", parent, "--messages", "0", "--json")["thread"]["worktreePath"]:
+            raise ValueError("Open the T3 director in the original checkout before delegating.")
     command = ["thread", "start", ".", "-", "--title", title, "--provider", record["provider"],
                "--model", args.model, "--json"]
+    if plan and not parent:
+        command.extend(["--worktree", plan["base"], "--branch", plan["branch"]])
     for key, value in args.options.items():
         command.extend(["--option", f"{key}={value}"])
     if args.wait:
@@ -443,7 +473,7 @@ def launch(project, args):
         check_holds(d, worker)
         if parent:
             return {"clientRequestId": title.split()[-1], "title": title, "task": message,
-                    "mode": "async", "isolation": "shared",
+                    "mode": "async", "isolation": "worktree" if plan else "shared",
                     "target": {"providerInstanceId": record["provider"], "model": args.model,
                                **({"options": args.options} if args.options else {})}}
         result = t3(project, *command, message=message, wait=args.wait)
@@ -489,13 +519,34 @@ def lookup_thread(project, delegate_id):
     return ("found", thread)
 
 
+def thread_tree(project, record, thread, *, starting=False):
+    path, plan = thread.get("worktreePath"), record.get("workspace")
+    if not plan:
+        if path:
+            raise ValueError("Unexpected worktree for the shared workspace.")
+        return project
+    if starting and not path and thread.get("status") not in TERMINAL:
+        return None  # No checkout yet. enter and finish still require the actual tree.
+    if not path:
+        raise ValueError("Missing T3 worker workspace.")
+    with closing(database(project)) as con:
+        info = workspace.get(con, record["task"])
+    if (info["token"] != record["title"] or info["base"] != plan["base"] or info["owned"] != plan["owned"]
+            or not starting and not info["path"]):
+        raise ValueError("Unbound or stale worktree. Verify enter and the original assignment.")
+    tree = workspace.verify_tree(project, info, path, plan.get("branch"))
+    if thread.get("branch") and thread["branch"] != workspace.branch(tree):
+        raise ValueError("T3 worktree branch changed.")
+    return tree
+
+
 def verify_bound_thread(project, record, thread, *, required_project):
     if (thread.get("parentThreadId") != record["parentThreadId"]
             or thread.get("title") != record["title"]
             or thread.get("providerInstanceId") != record["provider"]
-            or thread.get("model") != record["model"]
-            or thread.get("worktreePath")):
+            or thread.get("model") != record["model"]):
         raise ValueError("T3 thread does not match this parent, title, provider, model or workspace.")
+    thread_tree(project, record, thread, starting=True)
     try:
         rows = threads(project)
     except (ValueError, OSError, subprocess.SubprocessError):
@@ -639,7 +690,7 @@ def collect_one(project, record, rows, output=None):
         raise ValueError("Thread missing from this project. Verify worker exit before requeue.")
     reply = t3(project, "thread", "show", tid, "--messages", "1", "--json")
     thread = reply["thread"]
-    if (thread["threadId"] != tid or thread["projectId"] != listed["projectId"] or thread["worktreePath"]
+    if (thread["threadId"] != tid or thread["projectId"] != listed["projectId"]
             or thread["providerInstanceId"] != record["provider"] or thread["model"] != record["model"]
             or thread.get("parentThreadId") != parent
             # A child that waited for its own background work ends in a later run. finish has matched that run.
@@ -647,6 +698,7 @@ def collect_one(project, record, rows, output=None):
             or thread.get("title") != record["title"] or thread.get("pendingBackgroundTasks")
             or not thread.get("latestRunId") or thread["latestRunId"] != record.get("runId", thread["latestRunId"])):
         raise ValueError("T3 thread, project, workspace, provider, model or run changed. Review manually.")
+    tree = thread_tree(project, record, thread, starting=thread["status"] not in TERMINAL)
     if not record.get("threadId"):
         record.update(threadId=tid, runId=thread["latestRunId"])
         save_run(project, record)
@@ -664,9 +716,14 @@ def collect_one(project, record, rows, output=None):
                 or messages[-1].get("runId") != record["runId"]):
             raise ValueError("No final assistant reply from this run.")
         output = messages[-1]["text"]
-    result["handoff"] = validate_handoff(project, record, output)
-    save_run(project, record, result["handoff"])
+    result["handoff"] = validate_handoff(tree, record, output)
+    workspace_result = save_run(project, record, result["handoff"])
+    if workspace_result:
+        result["workspace"] = workspace_result
     result["action"] = "Worker slot released. Review evidence independently. Checks and leases are unchanged."
+    if workspace_result:
+        result["action"] += (" Inspect and integrate this exact commit before staging."
+                             if result["handoff"]["result"] == "ready" else " Keep the checkpoint for --resume.")
     with closing(database(project)) as con:
         result.update(dispatch.after_return(con, folder(project)))
     return result
@@ -745,6 +802,7 @@ def main(argv=None):
         if command == "model":
             p.add_argument("--tier", choices=studio.MODELS, required=True)
         if command in ("launch", "prepare"):
+            workspace.arguments(p)
             p.add_argument("--model", help="Exact T3 model slug. Leave out to resolve the brief's complexity")
             p.add_argument("--task-file", type=Path, required=True, help="Filled studio worker brief")
             p.add_argument("--resource", action="append", default=[], help="Required lease, repeat for each slot")

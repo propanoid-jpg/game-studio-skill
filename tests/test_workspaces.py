@@ -1,0 +1,309 @@
+"""Real Git, SQLite and worker profiles. Only the T3 transport is simulated."""
+import json
+from pathlib import Path
+from types import SimpleNamespace
+import sys
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import codex_adapter as studio
+import dispatch
+import ledger
+import t3_adapter as t3
+import workspace as w
+
+
+@pytest.fixture()
+def repo(tmp_path, monkeypatch):
+    root = (tmp_path / "game project").resolve()
+    d = root / ".claude/game-studio"
+    d.mkdir(parents=True)
+    monkeypatch.setenv("GAME_STUDIO_DIR", str(d))
+    monkeypatch.setenv("GAME_STUDIO_TEST_HARNESS", "codex")
+    monkeypatch.setattr(ledger, "_me", [])
+    monkeypatch.setattr(ledger, "_studio", [])
+    (root / "AGENTS.md").write_text(studio.HYBRID)
+    (root / ".gitignore").write_text(".validation/\n")
+    config = d / "project.md"
+    config.write_text("Workers (<max_workers>): 4\n- `worker_workspace` `worktree`\n")
+    w.git(root, "init", "-q", "-b", "main")
+    w.git(root, "config", "user.name", "Test")
+    w.git(root, "config", "user.email", "test@example.invalid")
+    con = ledger.connect(d)
+    con.execute("INSERT INTO rows(key,title) VALUES('R','Road')")
+    for i in range(3):
+        ledger.add_task(con, f"Repair gate {i}", "R", checks=["The repaired gate opens correctly"])
+    ledger.dump(con, d)
+    w.git(root, "add", ".")
+    w.git(root, "commit", "-qm", "Base")
+    try:
+        yield root, con
+    finally:
+        con.close()
+
+
+def task(root, number, *owned, **options):
+    path = root.parent / f"brief {number}.txt"
+    path.write_text(f"SKILLS: none (local check)\nCHUNK MODEL: test; complexity: medium; reason: logic\n"
+                    f"LEDGER: #{number}\nLONG RUNS: none\nVERIFY: Check the gate.\n", encoding="utf-8")
+    return SimpleNamespace(task=number, task_file=path, model="test", role="feature-dev",
+                           project=root, own=owned, resource=[], min_free_gib=0, wait=False,
+                           previous_exited=False, **options)
+
+
+def launch(root, con, number, *owned, **options):
+    run = ledger.set_status(con, number, "running", owner="feature-dev", execution="delegated")
+    args = task(root, number, *owned, task_name=run, **options)
+    msg = studio.brief(args)["message"]
+    info = w.get(con, number)
+    tree = Path(info["path"])
+    assert str(tree) in msg
+    assert not w.native_warning(con, root, number, msg)
+    assert w.native_warning(con, root, number, "LEDGER: #1")
+    w.enter(tree, number, run)
+    return tree, run
+
+
+def test_two_workers_and_coordinator(repo):
+    main, con = repo
+    d = main / ".claude/game-studio"
+    a, ra = launch(main, con, 1, "one file.txt")
+    b, rb = launch(main, con, 2, "sub/")
+    assert not (a / ".claude/game-studio/ledger.db").exists()
+    with pytest.raises(SystemExit, match="worker ledger"):
+        ledger.connect(a / ".claude/game-studio")
+    (main / "foreign").write_text("pending")
+    w.git(main, "add", "foreign")
+    (main / "own").write_text("director")
+    w.save(main, None, "director", ["own"])
+    assert w.git(main, "diff", "--cached", "--name-only") == "foreign"
+    (a / "one file.txt").write_text("first")
+    (b / "sub").mkdir()
+    (b / "sub/two.txt").write_text("second")
+    first = w.save(a, 1, "Part one", [], ra)["commit"]
+    second = w.save(b, 2, "Part two", [], rb)["commit"]
+    assert w.git(main, "diff", "--cached", "--name-only") == "foreign"
+    assert not (main / "one file.txt").exists()
+    with pytest.raises(ValueError, match="inactive"):
+        w.review(main, 1, first)
+    result = dispatch.returned(con, d, [ra, rb])
+    assert [x["commit"] for x in result["workspaces"]] == [first, second]
+    with pytest.raises(SystemExit, match="unintegrated"):
+        ledger.set_status(con, 1, "done")
+    with pytest.raises(SystemExit, match="unintegrated"):
+        ledger.stage(con, [1], 3, "batch")
+    with pytest.raises(ValueError, match="tracked changes"):
+        w.review(main, 1, first)
+    w.git(main, "commit", "-qm", "Other director")
+    with pytest.raises(ValueError, match="exact"):
+        w.review(main, 2, first)
+    w.review(main, 2, second)
+    w.review(main, 1, first)
+    assert (main / "one file.txt").read_text() == "first"
+    assert (main / "sub/two.txt").read_text() == "second"
+    assert w.git(main, "merge-base", first, "HEAD") == first
+    assert w.git(main, "merge-base", second, "HEAD") == second
+    assert not w.changes(main)
+    ledger.set_status(con, 1, "done")
+    (main / "foreign").write_text("do not snapshot")
+    w.git(main, "add", "foreign")
+    (main / "untouched").write_text("untracked")
+    ledger.snapshot(con, d, "checkpoint")
+    assert w.git(main, "diff", "--cached", "--name-only") == "foreign"
+    assert w.git(main, "show", "--pretty=", "--name-only", "HEAD") == ".claude/game-studio/ledger.sql"
+    assert sorted(w.changes(main)) == ["foreign", "untouched"]
+
+
+def test_ownership_and_recovery(repo):
+    main, con = repo
+    a, run = launch(main, con, 1, "gate/")
+    for invalid in ("../bad", "/root", "C:/foo", "h/*", "dir/../foo", ".git/config"):
+        with pytest.raises(ValueError):
+            w.assignment(main, task(main, 2, invalid))
+    with pytest.raises(ValueError, match="Overlapping"):
+        launch(main, con, 2, "Gate/one")
+    with pytest.raises(ValueError, match="assignment key"):
+        w.enter(a, 1, "old")
+    (a / "gate").mkdir()
+    (a / "gate/one").write_text("partial")
+    (a / "foreign").write_text("unowned")
+    with pytest.raises(ValueError, match="Outside"):
+        w.save(a, 1, "bad", [], run)
+    assert not w.git(a, "diff", "--cached", "--name-only")
+    (a / "foreign").unlink()
+    sha = w.save(a, 1, "WIP", [], run)["commit"]
+    (a / "gate/two").write_text("interrupted")
+    with pytest.raises(ValueError, match="Unsaved"):
+        dispatch.returned(con, main / ".claude/game-studio", [run])
+    ledger.set_status(con, 1, "queued", note="Confirmed exit", exited=run)
+    with pytest.raises(ValueError, match="inactive"):
+        w.save(a, 1, "late", [], run)
+    same, fresh = launch(main, con, 1, "gate/", resume=True)
+    assert fresh != run and same == a and w.head(same) == sha
+    assert (same / "gate/two").read_text() == "interrupted"
+    with pytest.raises(ValueError, match="assignment key"):
+        w.enter(same, 1, run)
+    with pytest.raises(ValueError, match="assignment key"):
+        w.save(same, 1, "late predecessor", [], run)
+    w.save(same, 1, "Done", [], fresh)
+    dispatch.returned(con, main / ".claude/game-studio", [fresh])
+    (main / "gate").mkdir()
+    (main / "gate/one").write_text("a different edit")
+    w.commit(main, ["gate/one"], "Conflict")
+    with pytest.raises(ValueError, match="conflict"):
+        w.review(main, 1, w.head(same))
+    assert not (main / ".git/MERGE_HEAD").exists()
+
+
+def test_ready_checks_every_commit(repo):
+    main, con = repo
+    a, run = launch(main, con, 1, "gate")
+    (a / "extra").write_text("unowned")
+    w.commit(a, ["extra"], "outside")
+    (a / "extra").unlink()
+    w.commit(a, ["extra"], "undo outside")
+    (a / "gate").write_text("within scope")
+    w.save(a, 1, "ready", [], run)
+    with pytest.raises(ValueError, match="Outside"):
+        dispatch.returned(con, main / ".claude/game-studio", [run])
+    assert ledger.running_count(con) == 1
+
+
+def test_release_preserves_proof_and_never_forces_a_dirty_tree(repo):
+    main, con = repo
+    a, run = launch(main, con, 1, "gate")
+    assert "locked Studio task" in w.git(main, "worktree", "list", "--porcelain")
+    with pytest.raises(ValueError, match="locked"):
+        w.git(main, "worktree", "remove", str(a))
+    (a / "gate").write_text("worker")
+    sha = w.save(a, 1, "gate", [], run)["commit"]
+    proof = ".validation/task 1/proof.txt"
+    (a / proof).parent.mkdir(parents=True)
+    (a / proof).write_text("the proof")
+    dispatch.returned(con, main / ".claude/game-studio", [run])
+    result = w.review(main, 1, sha, [proof])
+    saved = main / result["preserved"][0]
+    assert saved.read_text() == "the proof"
+    with pytest.raises(ValueError, match="accepted"):
+        w.release(main, 1, sha, remove=True)
+    ledger.set_status(con, 1, "done")
+    (a / "dirty").write_text("new work")
+    with pytest.raises(ValueError, match="Unsaved"):
+        w.release(main, 1, sha, remove=True)
+    (a / "dirty").unlink()
+    (a / proof).write_text("updated proof")
+    with pytest.raises(ValueError, match="differs"):
+        w.release(main, 1, sha, remove=True)
+    assert saved.read_text() == "the proof"
+    (a / proof).write_text("the proof")
+    (a / ".claude/game-studio/ledger.db.secret").write_text("keep")
+    with pytest.raises(ValueError, match="Outside"):
+        w.release(main, 1, sha, remove=True)
+    (a / ".claude/game-studio/ledger.db.secret").unlink()
+    w.release(main, 1, sha, remove=True)
+    assert not a.exists() and saved.read_text() == "the proof"
+    assert w.git(main, "merge-base", sha, "HEAD") == sha
+
+
+def server(monkeypatch, main):
+    rows, calls = {}, []
+
+    def call(project, *args, **kwargs):
+        if project == main.parent:
+            raise ValueError("No T3 Code project matches '.'.")
+        assert project == main
+        if args[1] == "list":
+            return [row for row in rows.values() if not row.get("parentThreadId")]
+        if args[1] == "show":
+            return {"thread": rows[args[2]], "messages": []}
+        assert args[1] == "start"
+        calls.append((args, kwargs))
+        return {"threadId": "worker", "runId": "run"}
+    monkeypatch.setattr(t3, "t3", call)
+    return rows, calls
+
+
+def test_t3_child(repo, monkeypatch):
+    main, con = repo
+    rows, calls = server(monkeypatch, main)
+    rows["parent"] = dict(threadId="parent", projectId="project", providerInstanceId="codex",
+                          status="running", worktreePath=None)
+    args = task(main, 1, "gate", parent_thread="parent", provider="claude")
+    payload = t3.launch(main, args)
+    assert not calls and payload["isolation"] == "worktree"
+    assert "whoami reports claude" in payload["task"]
+    a = main.parent / "T3 assigned path"
+    w.git(main, "worktree", "add", "-qb", "t3/feature", str(a), "HEAD")
+    row = rows["thread:child"] = dict(threadId="thread:child", projectId="project", parentThreadId="parent",
+        title=payload["title"], providerInstanceId="claudeAgent", model="test", runCount=1, branch="t3/feature",
+        latestRunId="run", status="running", worktreePath=str(a))
+    t3.bind(main, SimpleNamespace(task=1, title=payload["title"], delegate_id="node:child"))
+    w.enter(a, 1, payload["clientRequestId"])
+    (a / "gate").write_text("worker")
+    sha = w.save(a, 1, "gate", [], payload["clientRequestId"])["commit"]
+    row["status"] = "completed"
+    data = dict(task=1, role=args.role, result="ready", summary=sha + " gate", evidence=["proof"], next="test")
+    result = dict(taskId="node:child", childThreadId="thread:child", childRunId="run", latestTerminalRunId="run",
+                  workState="result_available", status="completed", latestTerminalStatus="completed",
+                  hasPendingChildRuns=False, **payload["target"])
+    (main / "proof").write_text("wrong tree")
+    with pytest.raises(ValueError, match="Missing"):
+        t3.finish(main, 1, dict(result, summary=data))
+    data["evidence"] = ["gate"]
+    with pytest.raises(ValueError, match="commit"):
+        t3.finish(main, 1, dict(result, summary=dict(data, summary="ready")))
+    assert ledger.running_count(con) == 1
+    reply = t3.finish(main, 1, dict(result, summary=data))
+    assert reply["workspace"]["commit"] == sha
+    assert ledger.running_count(con) == 0
+    assert t3.collect(main, 1)["ok"]
+    row["worktreePath"] = str(main)
+    assert not t3.collect(main, 1)["ok"]
+    assert not (main / "gate").exists()
+    row["worktreePath"] = str(a)
+    w.review(main, 1, sha)
+    assert t3.collect(main, 1)["ok"]
+    (a / ".validation").mkdir()
+    (a / ".validation/check").write_text("extra proof")
+    assert "locked Studio task" in w.git(main, "worktree", "list", "--porcelain")
+    ledger.main(["check", "pass", "1", "1", "--evidence", "gate"])
+    ledger.main(["done", "1", "--evidence", "gate"])
+    assert "locked" not in w.git(main, "worktree", "list", "--porcelain")
+    assert (main / f".validation/worktrees/1/{sha}/check").read_text() == "extra proof"
+    assert a.exists()  # T3 owns removal on its own schedule.
+
+
+def test_t3_cli_and_resume(repo, monkeypatch):
+    main, con = repo
+    rows, calls = server(monkeypatch, main)
+    with pytest.raises(ValueError, match="--own"):
+        t3.launch(main, task(main, 1))
+    first = t3.launch(main, task(main, 1, "gate"))
+    cmd, opts = calls[0]
+    assert cmd[cmd.index("--worktree") + 1] == w.head(main)
+    name = cmd[cmd.index("--branch") + 1]
+    a = main.parent / "worker"
+    w.git(main, "worktree", "add", "-qb", name, str(a), "HEAD")
+    w.enter(a, 1, first["title"].split()[-1])
+    (a / "gate").write_text("checkpoint")
+    sha = w.save(a, 1, "WIP", [], first["title"].split()[-1])["commit"]
+    rows["worker"] = dict(threadId="worker", projectId="project", title=first["title"],
+                          providerInstanceId="codex", model="test", runCount=1,
+                          latestRunId="run", status="completed", worktreePath=str(a))
+    partial = dict(task=1, role="feature-dev", result="partial", summary=sha, next="continue", evidence=["gate"])
+    t3.collect_one(main, first, rows, partial)
+    with pytest.raises(ValueError, match="Review"):
+        w.review(main, 1, sha)
+    ledger.set_status(con, 1, "queued", note="Resume from checkpoint")
+    with pytest.raises(ValueError, match="resume"):
+        t3.launch(main, task(main, 1, "gate"))
+    second = t3.launch(main, task(main, 1, "gate", resume=True))
+    b = main.parent / "replacement"
+    w.git(main, "worktree", "add", "-qb", second["workspace"]["branch"], str(b), "HEAD")
+    w.enter(b, 1, second["title"].split()[-1])
+    assert (b / "gate").read_text() == "checkpoint"
+    assert w.head(a) == sha and not w.changes(b)
+    assert not (main / "gate").exists()
+    t3.launch(main, task(main, 2, read_only=True))
+    assert "--worktree" not in calls[-1][0] and "SHARED READ ONLY" in calls[-1][1]["message"]

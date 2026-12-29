@@ -47,6 +47,8 @@ def say(event, msg, block):
 
 
 def open_ledger(root):
+    if (root / ".git").is_file():
+        return None
     d = root / ".claude" / "game-studio"
     if not (d / "ledger.db").exists() and not (d / "ledger.sql").exists():
         return None
@@ -384,7 +386,9 @@ def launch(event, data, root):
     if not row:
         say(event, f"game-studio: launch refused. Ledger task {tid} does not exist.", True)
     import codex_adapter
-    warning = codex_adapter.batch_warning(root, con, tid, prompt)
+    import workspace
+    warning = workspace.native_warning(con, root, tid, prompt) or codex_adapter.batch_warning(
+        root, con, tid, prompt, reserved=workspace.enabled(root))
     if warning:
         say(event, "game-studio: launch refused. " + warning, True)
     if ledger.foreign(con, tid):

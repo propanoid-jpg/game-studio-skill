@@ -183,8 +183,9 @@ def reserve(con, d, assignments):
 
 def returned(con, d, runs):
     """Only a confirmed final reply releases a native slot. A stop hook is advisory."""
+    import workspace
     ledger.need_known()
-    ids = []
+    ids, trees = [], []
     with con:
         con.execute("BEGIN IMMEDIATE")
         for name in dict.fromkeys(runs):
@@ -193,6 +194,9 @@ def returned(con, d, runs):
                 raise ValueError("Use the exact task_name from the native reservation.")
             tid = int(match[1])
             ledger.need_mine(con, tid, "returned")
+            tree = workspace.returned(con, d.resolve().parents[1], tid, name)
+            if tree:
+                trees.append(tree)
             if not con.execute("UPDATE worker_runs SET returned=1 WHERE task=? AND token=? AND kind='delegated' "
                                "AND EXISTS (SELECT 1 FROM tasks WHERE id=? AND status='running')",
                                (tid, name, tid)).rowcount:
@@ -202,4 +206,5 @@ def returned(con, d, runs):
     if path:
         path.with_suffix(".wake").unlink(missing_ok=True)
     return {"returned": ids, "action": "Review or stage these tasks. Checks and leases are unchanged.",
+            **({"workspaces": trees, "action": "Review, integrate exact commits, then verify or stage."} if trees else {}),
             **after_return(con, d)}

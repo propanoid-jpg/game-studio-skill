@@ -17,6 +17,12 @@ next to this file when the skill is copied into a project (start from `project.e
 project's instruction file and the user's latest explicit corrections win over this skill on any
 conflict.
 
+**Git workspace.** Check `worker_workspace` in project.md. For `worktree`, read
+[Git worktrees](references/worktrees.md) before briefing, accepting, pausing or resuming.
+All directors use the original checkout. Writers checkpoint only in assigned trees. The
+director saves named files, integrates reviewed commits and preserves evidence before cleanup.
+In this mode every `snapshot` instruction below covers ledger.sql only.
+
 **Default verification.** In `milestone`, finish the full requested batch first. Check the
 integrated result once, collect failures, fix them together and recheck affected cases.
 For several builders, plan one verifier with `--after` their IDs. Send `VERIFY: batch ID`
@@ -361,7 +367,7 @@ queue: what is open, what runs, who owns it, where the evidence is.
 | `status` | the one progress line; quote it, never count by hand |
 | `audit EVIDENCE_DIR` | where the ledger and the evidence folders disagree: finished work still marked running, handoffs with no task |
 | `hold`, `hold --mine`, `hold --off` | launches on hold (a pause, or the user said to start nothing) for every coordinator, for this one only, and lifted; `status` shows it |
-| `snapshot` | write the text copy `ledger.sql` and commit the whole tree locally; never pushes |
+| `snapshot` | save `ledger.sql` locally. In shared mode this also commits the working tree. Never pushes |
 
 - Order is data, not memory: give every task its priority, and record "B needs A" as a
   dependency when the task is added, so `next` is the launch order. Priorities come from the

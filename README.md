@@ -119,7 +119,7 @@ This installs project-local `game-studio-<role>` workers and merges the light Hy
 Start a fresh Claude session and check the project roles in `/agents`. Rerun after updates.
 Model selection and delegation depend on the host runtime and permissions.
 
-The weekly dashboard separates direct and delegated starts from unspecified starts and counts
+The weekly report separates direct and delegated starts from unspecified starts and counts
 accepted items per coordinator. External review attempts report outcomes, elapsed seconds and
 starts without a recorded end. A missing end can mean an interrupted or still running process.
 Only a terminal user can transfer or clear ownership. Set `GAME_STUDIO_HARNESS=none` in a
@@ -176,8 +176,9 @@ per role (run the session on Gemini Neon or Carbon); see [the Antigravity adapte
 ### T3 Code
 
 Use the same project and provider installs above. Add the original game checkout to the
-local T3 server once with `t3 project add PATH` if it is missing. Keep the live ledger,
-engine and evidence in that checkout. Do not create a worktree for a studio session.
+local T3 server once with `t3 project add PATH` if it is missing. Keep directors and the live
+ledger in that checkout. The default worker mode is shared. To give each writer its own Git
+branch and index, follow [Git worktrees](skills/game-studio/references/worktrees.md).
 After updates start a fresh provider session. Invoke `$studio-t3` or the Claude plugin
 command `/game-studio:studio-t3`. Standalone Claude Hybrid gets its own project pointer.
 
@@ -445,10 +446,10 @@ driven by `scripts/ledger.py` (Python standard library only). A scope row is don
 every task and finding on it is done or deferred by the user, so the progress percentage is
 computed (`status`) and drops when a new gap is found. Tasks carry a priority (`--pri 0-3`) and
 dependencies (`--after IDS`); `next` lists only tasks with nothing open to wait for, in priority
-order. Workers record gaps themselves with
-`finding`; only `defer --user "<your words>"` takes work out of the scope. `snapshot` writes the
-tracked text copy `ledger.sql` and commits the whole tree locally (never a push; untracked files
-over 20 MB are left out and listed). To move an existing scope table in, write one
+order. Workers report gaps to the director in worktree mode. In shared mode they use
+`finding` when permitted. Only `defer --user "<your words>"` takes work out of the scope.
+`snapshot` saves the tracked text copy `ledger.sql` locally. In shared mode it also commits
+the working tree (untracked files over 20 MB are left out and listed). To move an existing scope table in, write one
 `key<TAB>title<TAB>DONE|OPEN` line per row and run `row import FILE`. Run `python
 scripts/ledger.py -h` for the commands.
 
@@ -485,7 +486,7 @@ and train on the most recent 4,000.
 
 From the game root, use the absolute path to the checkout's scripts. The dashboard's
 **Overnight** section covers the latest completed local midnight to 08:00 window.
-Claude worker activity or a dashboard refresh after the window triggers a background
+Claude worker activity or a detailed dashboard state request after the window triggers a background
 read of this project's Claude transcripts and ledger. It keeps aggregate data in
 the ignored `ledger.db.overnight` cache. Set `GAME_STUDIO_OVERNIGHT=off` to disable
 automatic reports. No scheduler or external service is required.
@@ -521,11 +522,11 @@ escalate substantive failures. Never run a task twice just for the comparison.
 
 ## Live dashboard
 
-`scripts/dashboard.py` serves one page on `127.0.0.1` that shows the studio as it runs and updates
-by itself: scope done per milestone, blockers (needs you, waiting on dependencies, not converging or
-stalled), each worker with its goal, the skills and MCP servers it asked for, its last tool call,
-tool calls and tokens, every engine run with the worker and task behind it,
-recently opened and closed items, what the ledger would launch next, and flow metrics.
+`scripts/dashboard.py` serves a live page on `127.0.0.1`. The overview shows seven totals,
+milestone completion, recently opened and closed tasks, and a burndown of remaining tasks
+and findings. Completed milestones start collapsed. Click an active milestone for its
+outstanding work. Use the 24-hour, 7-day or 30-day view to see closures, new scope and
+reopened work reflected in the remaining total. History starts at the first recorded change.
 
 - The SessionStart hook starts it once per project, detached, and opens the browser the first time.
   Set `GAME_STUDIO_DASHBOARD=off` to keep it from starting; `python scripts/dashboard.py start`
@@ -535,14 +536,16 @@ recently opened and closed items, what the ledger would launch next, and flow me
   the handoff text. A picture opens at full size with its pixel size; a sound plays in place. Open
   any task by number: `#1126` and Enter in the filter box, or `…/#1126` as the address. Only
   png, jpg, webp, gif, wav, ogg, mp3 and flac inside the project are served.
-- Ledger commands and the hooks append to `.claude/game-studio/ledger.db.events` (ignored by git with
-  `ledger.db*`); the server watches that file, the ledger and the running workers' transcripts and
-  pushes each change to the page. Delete the events file at any time: only history is lost.
-- Limits: history starts when 1.15.0 is installed; a background engine run's end and exit code are
-  not observable, so it is shown as "end not observed"; ledger times are to the minute.
+- The server watches the ledger and its local event log. Keep the log for burndown history.
+  Use `dashboard.py state` for detailed diagnostics, `weekly` for the weekly comparison
+  and `overnight` for the night report. The overview does not scan worker transcripts.
 
 ## Changelog
 
+- **1.43.0** adds opt-in Git worktrees for T3 and native writers. Scope local commits to
+  assigned files, verify returned tips, integrate reviewed commits before staging and preserve
+  proof before unlocking accepted trees. The director saves its files separately from ledger.sql.
+  The live dashboard now shows just totals, milestones, recent changes and burndown.
 - **1.42.0** fills available Codex and T3 slots within the selected goal. Native groups
   can be reserved together. Direct work and returned handoffs stay separate from worker
   capacity. Project-local Codex limits are opt-in. Shared verification remains batched.

@@ -2,6 +2,8 @@
 
 Write as `handoff.txt` in the evidence folder (or the plan's handoff location). Plain, factual,
 numbers exact. Claims must be checkable from the listed paths.
+For WORKTREE assignments include the full final commit ID first in the summary, branch,
+changed paths and any pending edits. List worktree-relative evidence files.
 
 ```text
 <TASK NAME> - <ROLE> - HANDOFF <YYYY-MM-DD>

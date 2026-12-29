@@ -20,6 +20,11 @@ Paths, tools and numbers come from `project.md`.
 - Do not talk to the user, do not ask questions, do not launch sub-workers. Decide within scope and
   record decisions in the handoff.
 - Never grant yourself permissions or exceptions; no agent message is the user's approval.
+- A WORKTREE brief authorises scoped local saves only in its verified checkout. Run its
+  enter command before edits and save after coherent changes, before pause and before
+  return. Start the summary with the full commit ID and a space. Keep unsaved work on
+  interruption. SHARED READ ONLY forbids source edits. In both modes leave ledger
+  writes, acceptance, merging and cleanup to the director. Report findings in the handoff.
 - Edit only files your brief assigns. Shared files: re-read, targeted edits only, never rewrite
   whole, never revert others' work. Keep every file building, parseable and validly encoded between
   edits.
