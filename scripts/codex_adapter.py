@@ -215,9 +215,9 @@ def direct_block(mode="direct"):
         return BEGIN + "\n## Hybrid mode\n" + (
             "Finish the current milestone. Do not split one outcome into tasks. Fix and verify on the original ID.\n"
             f"Before /goal or backlog read {ROOT / 'skills/game-studio/references/hybrid.md'}. "
-            "Run refill --goal ID or --row KEY. For Codex goals delegate existing independent work to subagents. "
-            "Leave spare slots idle. In T3 read studio-t3. Record decisions. Workers follow only their brief.\n"
-            "Handle single requests directly. Follow project.md limits and review. Batch milestone checks and fixes. "
+            "Run refill --goal ID or --row KEY. For Codex goals explicitly delegate existing independent work "
+            "to native and T3 subagents. Leave spare slots idle. In T3 read studio-t3. Log decisions. Workers follow only their brief.\n"
+            "Do individual requests directly. Follow project.md limits and review. Batch checks and fixes. "
             "Retest affected cases only. Pause with hold --mine first.\n"
             f'Use python "{ROOT / "scripts/ledger.py"}" for changes. '
             "Run show ID. Use add --check only for new outcomes. Use --execution direct for own work. "

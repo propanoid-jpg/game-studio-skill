@@ -554,6 +554,8 @@ reopened work reflected in the remaining total. History starts at the first reco
 
 ## Changelog
 
+- **1.44.4** makes milestone completion and in-place repairs explicit in the
+  generated Hybrid `AGENTS.md` and preserves the rule across provider reinstalls.
 - **1.44.3** keeps Hybrid major repairs on their original task, requires a reason
   for independent parallel work on an active row and leaves spare slots idle.
   `focus` and `show` flag a criterion with five or more failures across distinct
