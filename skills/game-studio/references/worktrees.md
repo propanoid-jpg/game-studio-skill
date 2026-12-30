@@ -14,6 +14,7 @@ Add these lines to project.md, adjusting the integration branch and disk estimat
 - `worker_workspace` `worktree`
 - `integration_branch` `main`
 - `worktree_space_gib` `12`
+- `worktree_cleanup` `unlock` (`remove` in large LFS repos to retire accepted T3 worktrees immediately)
 ```
 
 Use Git 2.38+ and install the project's filters, including Git LFS where applicable. Commit
@@ -77,13 +78,16 @@ in the worker tree. Leases, shared hardware budgets, holds and the verification 
    only the pinned tip locally and verifies its ancestry. No check passes automatically.
 3. Stage builders only after integration. Verify the combined result at the planned checkpoint.
    Record checks and close accepted tasks. Requeue repairs with the relevant proof and paths.
-4. On `ledger.py done` the director automatically releases integrated T3 trees after
-   preserving evidence. For native trees run `W release --task 42 --commit FULL_SHA --remove`
-   to retire the checkout while retaining the branch. T3 handles its own unlocked trees
-   under Settings → Worktrees → Cleanup. Preserve uncommitted changes there. Release checks
-   integration, clean status, ownership and ignored files and saves remaining .validation proof.
-   Keep the tree if anything is missing, changed or unsafe. After review retry T3 release
-   with `W release --task 42 --commit FULL_SHA`. Never use a forced removal.
+4. On `ledger.py done` the director automatically preserves non-disposable `.validation/`
+   evidence, unlinks symlinks/junctions inside `worktree_disposable` and `.validation/`,
+   purges disposable caches, removes accepted native trees and clean superseded predecessor
+   trees, and unlocks accepted T3 trees (or removes them immediately when `worktree_cleanup`
+   is `remove`). In `unlock` mode T3 handles its own unlocked trees under Settings →
+   Worktrees → Cleanup. Release checks integration, clean status, ownership and ignored files
+   (`__pycache__/` is always disposable) and keeps the locked tree if anything is missing,
+   changed or unsafe. After review retry manual release with
+   `W release --task 42 --commit FULL_SHA` (`--remove` to delete the directory). Never use a
+   forced removal.
 
 ## Pause, crash or quota limit
 

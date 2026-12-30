@@ -542,6 +542,10 @@ reopened work reflected in the remaining total. History starts at the first reco
 
 ## Changelog
 
+- **1.43.1** unlinks disposable and `.validation/` directory links before releasing worktrees,
+  treats `__pycache__/` as disposable, excludes disposable `.validation/` caches from preserved
+  proof, retires accepted native and clean superseded predecessor worktrees on `done`, and adds
+  opt-in `worktree_cleanup` `remove` for large LFS repositories.
 - **1.43.0** adds opt-in Git worktrees for T3 and native writers. Scope local commits to
   assigned files, verify returned tips, integrate reviewed commits before staging and preserve
   proof before unlocking accepted trees. The director saves its files separately from ledger.sql.

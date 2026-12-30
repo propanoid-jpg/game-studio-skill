@@ -307,3 +307,105 @@ def test_t3_cli_and_resume(repo, monkeypatch):
     assert not (main / "gate").exists()
     t3.launch(main, task(main, 2, read_only=True))
     assert "--worktree" not in calls[-1][0] and "SHARED READ ONLY" in calls[-1][1]["message"]
+
+
+def _make_dir_link(link_path: Path, target_path: Path):
+    import os
+    import subprocess
+    if os.name == "nt":
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link_path), str(target_path)],
+                       check=True, capture_output=True)
+    else:
+        link_path.symlink_to(target_path, target_is_directory=True)
+
+
+def test_release_unlinks_junctions_skips_disposable_and_retires_superseded_and_t3(repo, monkeypatch):
+    main, con = repo
+    (main / ".gitignore").write_text(
+        ".validation/*\n!.validation/tracked/\n.tmp/\nunowned_ignored/\n__pycache__/\n*.pyc\n",
+        encoding="utf-8",
+    )
+    (main / ".validation/tracked").mkdir(parents=True)
+    (main / ".validation/tracked/keep.json").write_text("{\"ok\": true}\n", encoding="utf-8")
+    (main / "assets").mkdir()
+    (main / "assets/hero.png").write_text("precious-live-asset", encoding="utf-8")
+    config = main / ".claude/game-studio/project.md"
+    config.write_text(
+        "Workers (<max_workers>): 4\n"
+        "- `worker_workspace` `worktree`\n"
+        "- `worktree_cleanup` `remove`\n"
+        "- `worktree_disposable` `.tmp/ .validation/mm/`\n",
+        encoding="utf-8",
+    )
+    w.git(main, "add", ".gitignore", ".validation/tracked/keep.json", "assets/hero.png",
+          ".claude/game-studio/project.md")
+    w.git(main, "commit", "-qm", "Track validation baseline and live asset")
+
+    rows, calls = server(monkeypatch, main)
+    first = t3.launch(main, task(main, 1, "gate"))
+    a = main.parent / "attempt_one"
+    w.git(main, "worktree", "add", "-qb", calls[0][0][calls[0][0].index("--branch") + 1], str(a), "HEAD")
+    w.enter(a, 1, first["title"].split()[-1])
+    (a / "gate").write_text("checkpoint")
+    sha1 = w.save(a, 1, "WIP", [], first["title"].split()[-1])["commit"]
+    # Add junction pointing into main/assets and proof inside superseded Attempt 1
+    (a / ".tmp/mm_state/1").mkdir(parents=True)
+    _make_dir_link(a / ".tmp/mm_state/1/live_assets", main / "assets")
+    (a / ".validation/1").mkdir(parents=True)
+    (a / ".validation/1/attempt1.log").write_text("first-attempt-log", encoding="utf-8")
+    rows["worker"] = dict(threadId="worker", projectId="project", title=first["title"],
+                          providerInstanceId="codex", model="test", runCount=1,
+                          latestRunId="run", status="completed", worktreePath=str(a))
+    t3.collect_one(main, first, rows,
+                   dict(task=1, role="feature-dev", result="partial", summary=sha1, next="continue", evidence=["gate"]))
+    ledger.set_status(con, 1, "queued", note="Resume from checkpoint")
+
+    second = t3.launch(main, task(main, 1, "gate", resume=True))
+    b = main.parent / "attempt_two"
+    w.git(main, "worktree", "add", "-qb", second["workspace"]["branch"], str(b), "HEAD")
+    w.enter(b, 1, second["title"].split()[-1])
+    (b / "gate").write_text("final-gate")
+    sha2 = w.save(b, 1, "Finish gate", [], second["title"].split()[-1])["commit"]
+
+    # Create disposable junction, disposable .validation/mm cache, __pycache__, and real proof in Attempt 2
+    (b / ".tmp/mm_state/1").mkdir(parents=True)
+    _make_dir_link(b / ".tmp/mm_state/1/live_assets", main / "assets")
+    (b / ".validation/mm/run1").mkdir(parents=True)
+    _make_dir_link(b / ".validation/mm/run1/assets_link", main / "assets")
+    (b / ".validation/mm/run1/temp.txt").write_text("scratch", encoding="utf-8")
+    (b / "tools/pkg/__pycache__").mkdir(parents=True)
+    (b / "tools/pkg/__pycache__/helper.cpython-312.pyc").write_bytes(b"\x00\x01")
+    (b / ".validation/1").mkdir(parents=True)
+    (b / ".validation/1/final.log").write_text("final-proof", encoding="utf-8")
+
+    rows["worker"] = dict(threadId="worker", projectId="project", title=second["title"],
+                          providerInstanceId="codex", model="test", runCount=1,
+                          latestRunId="run", status="completed", worktreePath=str(b))
+    t3.collect_one(main, second, rows,
+                   dict(task=1, role="feature-dev", result="ready", summary=sha2 + " gate",
+                        next="verify", evidence=["gate"]))
+    w.review(main, 1, sha2)
+
+    # An unapproved link inside an ignored non-disposable dir must still block release and keep the tree
+    (b / "unowned_ignored").mkdir()
+    _make_dir_link(b / "unowned_ignored/bad_link", main / "assets")
+    ledger.set_status(con, 1, "done")
+    with pytest.raises(ValueError, match="Directory link present"):
+        w.release(main, 1, sha2, remove=True)
+    w.unlink_reparse(b / "unowned_ignored/bad_link", True)
+    (b / "unowned_ignored").rmdir()
+    ledger.set_status(con, 1, "queued", note="Reopen to test full done lifecycle")
+
+    ledger.main(["check", "pass", "1", "1", "--evidence", "gate"])
+    ledger.main(["done", "1", "--evidence", "gate"])
+
+    # Both Attempt 2 (integrated T3) and Attempt 1 (clean superseded T3) are removed under worktree_cleanup=remove
+    assert not b.exists()
+    assert not a.exists()
+    # Target of the directory junctions in main/assets is 100% intact!
+    assert (main / "assets/hero.png").read_text(encoding="utf-8") == "precious-live-asset"
+    # Real proof from both attempts is preserved, while .validation/mm scratch was NOT copied
+    assert (main / f".validation/worktrees/1/{sha2}/1/final.log").read_text(encoding="utf-8") == "final-proof"
+    assert (main / f".validation/worktrees/1/{sha1}/1/attempt1.log").read_text(encoding="utf-8") == "first-attempt-log"
+    assert not (main / f".validation/worktrees/1/{sha2}/mm").exists()
+    assert not w.inventory(con)

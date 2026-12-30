@@ -1832,6 +1832,8 @@ def main(argv=None):
                 if not total or open_:
                     break
                 set_status(con, up, "done", f"closed with its last follow-up, {a.id}")
+                import workspace
+                workspace.after_acceptance(con, d.resolve().parents[1], up)
                 print(f"task {up} done too: its checks had passed and {a.id} was the last item under it.")
         print(f"task {a.id} {st}; {status_line(con)}")
     elif a.cmd == "dup":

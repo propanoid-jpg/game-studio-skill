@@ -27,6 +27,13 @@ def setting(project, key, default):
     return match[1]
 
 
+def cleanup_mode(project):
+    mode = setting(project, "worktree_cleanup", "unlock")
+    if mode not in ("unlock", "remove"):
+        raise ValueError("Set worktree_cleanup to unlock or remove.")
+    return mode
+
+
 def enabled(project):
     mode = setting(project, "worker_workspace", "shared")
     if mode not in ("shared", "worktree"):
@@ -133,9 +140,13 @@ def arguments(parser):
     parser.add_argument("--resume", action="store_true", help="Continue an interrupted writer after verified exit")
 
 
-def get(con, task, *, optional=False, commit=None):
-    cur = (con.execute("SELECT * FROM worker_trees WHERE task=? AND tip=? AND released=0", (task, commit))
-           if commit else con.execute("SELECT * FROM worker_trees WHERE task=? AND active=1", (task,)))
+def get(con, task, *, optional=False, commit=None, token=None):
+    if token:
+        cur = con.execute("SELECT * FROM worker_trees WHERE task=? AND token=? AND released=0", (task, token))
+    elif commit:
+        cur = con.execute("SELECT * FROM worker_trees WHERE task=? AND tip=? AND released=0", (task, commit))
+    else:
+        cur = con.execute("SELECT * FROM worker_trees WHERE task=? AND active=1", (task,))
     row = cur.fetchone()
     if not row:
         if optional:
@@ -532,65 +543,209 @@ def review(project, task, sha=None, evidence=()):
                 "next": "Verify the combined result. Keep evidence and the worktree until acceptance."}
 
 
+REPARSE_ATTR = 0x400  # Windows FILE_ATTRIBUTE_REPARSE_POINT (junctions and symlinks)
+DIR_ATTR = 0x10       # Windows FILE_ATTRIBUTE_DIRECTORY
+
+
+def is_reparse(path):
+    try:
+        st = path.lstat()
+    except OSError:
+        return False
+    return path.is_symlink() or bool(getattr(st, "st_file_attributes", 0) & REPARSE_ATTR)
+
+
+def is_disposable(disposable, name):
+    clean = name.replace("\\", "/").rstrip("/")
+    return (owns(disposable, name) or (bool(clean) and owns(disposable, clean + "/"))
+            or "__pycache__" in clean.split("/"))
+
+
+def scan_reparse_points(tree):
+    """Find symlinks and Windows junctions under tree without descending into .git or any link."""
+    if is_reparse(tree):
+        raise ValueError(f"Worktree root cannot be a link: {tree}")
+    found = []
+    stack = [tree]
+    while stack:
+        current = stack.pop()
+        try:
+            with os.scandir(current) as it:
+                entries = list(it)
+        except OSError as exc:
+            raise ValueError(f"Cannot scan worktree directory {current}: {exc}") from exc
+        for entry in entries:
+            if current == tree and entry.name == ".git":
+                continue
+            st = entry.stat(follow_symlinks=False)
+            attrs = getattr(st, "st_file_attributes", 0)
+            rep = entry.is_symlink() or bool(attrs & REPARSE_ATTR)
+            path = Path(entry.path)
+            if rep:
+                dir_link = entry.is_dir(follow_symlinks=False) or bool(attrs & DIR_ATTR)
+                rel = path.relative_to(tree).as_posix() + ("/" if dir_link else "")
+                found.append((rel, path, dir_link))
+            elif entry.is_dir(follow_symlinks=False):
+                stack.append(path)
+    return found
+
+
+def unlink_reparse(path, dir_link):
+    if not is_reparse(path):
+        return
+    if dir_link:
+        os.rmdir(path)
+    else:
+        path.unlink()
+
+
+def _chmod_retry(func, path, _exc_info):
+    os.chmod(path, 0o700)
+    func(path)
+
+
+def purge_ignored_paths(tree, rel_paths):
+    """Delete validated ignored paths after all links under tree have been unlinked."""
+    if scan_reparse_points(tree):
+        raise ValueError(f"Reparse points remain under worktree: {tree}")
+    parents = set()
+    for rel in sorted(set(rel_paths), key=len, reverse=True):
+        target = tree / rel.rstrip("/")
+        if is_reparse(target):
+            raise ValueError(f"Refusing to purge unremoved link: {target}")
+        if not target.exists():
+            continue
+        parent = target.parent
+        while parent != tree and tree in parent.parents:
+            parents.add(parent)
+            parent = parent.parent
+        if target.is_dir():
+            shutil.rmtree(target, onerror=_chmod_retry)
+        else:
+            os.chmod(target, 0o700)
+            target.unlink()
+    for folder in sorted(parents, key=lambda p: len(str(p)), reverse=True):
+        try:
+            if folder.is_dir() and not any(folder.iterdir()):
+                folder.rmdir()
+        except OSError:
+            pass
+
+
+def native_tree(project, info, tree):
+    return info["token"].startswith("task_") and tree.parent == project.parent / (project.name + "-worktrees")
+
+
+def _release_tree(con, project, info, *, remove=False, check_owner=True, superseded=False):
+    task = info["task"]
+    if check_owner:
+        ledger.need_mine(con, task, "released")
+    if not con.execute("SELECT 1 FROM tasks WHERE id=? AND status='done'", (task,)).fetchone():
+        raise ValueError("Only an accepted worktree merged into the director branch can be released.")
+    if not superseded:
+        sha = info["tip"]
+        if (not info["integrated"] or not info["ready"] or not sha
+                or git(project, "merge-base", sha, director(project)) != sha):
+            raise ValueError("Only an accepted worktree merged into the director branch can be released.")
+    else:
+        if not info["path"]:
+            con.execute("UPDATE worker_trees SET released=1 WHERE token=?", (info["token"],))
+            return {"task": task, "released": "", "removed": False, "preserved": []}
+        if not Path(info["path"]).exists():
+            git(project, "worktree", "prune")
+            con.execute("UPDATE worker_trees SET released=1 WHERE token=?", (info["token"],))
+            return {"task": task, "released": info["path"], "removed": True, "preserved": []}
+    tree = verify_tree(project, info)
+    is_native = native_tree(project, info, tree)
+    if remove and not is_native and cleanup_mode(project) != "remove":
+        raise ValueError("Only native trees can be removed here. Leave T3 cleanup to T3.")
+    lock(project, tree, task)
+    if not superseded:
+        expected_head = info["tip"]
+        if audit(tree, info)[0] != expected_head:
+            raise ValueError("New commits after handoff. Keep the worktree.")
+    else:
+        expected_head = head(tree)
+        if changes(tree) or git(tree, "diff", "--cached", "--name-only", "-z"):
+            raise ValueError("Unsaved changes in worktree. Keep it and save a scoped checkpoint.")
+    disposable = [literal(p, folder=True) for p in setting(project, "worktree_disposable", "").split()]
+    # Godot validation and tool scratch folders may contain Windows junctions back into the source tree.
+    links = scan_reparse_points(tree)
+    for rel, link_path, _ in links:
+        if not (is_disposable(disposable, rel) or owns([".validation/"], rel)):
+            raise ValueError(f"Directory link present. Review it before cleanup: {link_path}")
+    top_ignored = paths(git(tree, "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"))
+    disp_top = [p for p in top_ignored if is_disposable(disposable, p)]
+    check_top = [p for p in top_ignored if not is_disposable(disposable, p)]
+    for _, link_path, dir_link in sorted(links, key=lambda x: len(str(x[1])), reverse=True):
+        unlink_reparse(link_path, dir_link)
+    if scan_reparse_points(tree):
+        raise ValueError(f"Reparse points remain under worktree: {tree}")
+    disp_sub, proof_files = [], []
+    for entry in check_top:
+        for item in paths(git(tree, "ls-files", "--others", "--ignored", "--exclude-standard", "-z",
+                              "--", entry.rstrip("/"))):
+            (disp_sub if is_disposable(disposable, item) else proof_files).append(item)
+    check_scope(disposable + [".validation/"], proof_files)
+    saved = preserve(project, info, proof_files)
+    if changes(tree) or head(tree) != expected_head:
+        raise ValueError("Worktree changed while preserving evidence.")
+    val_purge = [p for p in proof_files] if remove else []
+    purge_ignored_paths(tree, disp_top + disp_sub + val_purge)
+    lock(project, tree, task, release=True)
+    if remove:
+        try:
+            git(project, "worktree", "remove", str(tree))
+        except (OSError, ValueError):
+            if tree.is_dir():
+                lock(project, tree, task)
+            raise
+        git(project, "worktree", "prune")
+    con.execute("UPDATE worker_trees SET released=1 WHERE token=?", (info["token"],))
+    return {"task": task, "released": str(tree), "removed": remove, "preserved": saved}
+
+
 def release(project, task, sha, *, remove=False):
-    """Unlock a completed assignment for T3 cleanup, or retire an explicitly selected native tree."""
+    """Unlock a completed assignment for T3 cleanup, or retire an explicitly selected worktree."""
     with closing(db(project)) as con, con:
         con.execute("BEGIN IMMEDIATE")
         info = get(con, task, commit=sha)
-        ledger.need_mine(con, task, "released")
-        if (not info["integrated"] or not info["ready"] or sha != info["tip"]
-                or not con.execute("SELECT 1 FROM tasks WHERE id=? AND status='done'", (task,)).fetchone()
-                or git(project, "merge-base", sha, director(project)) != sha):
+        if sha != info["tip"]:
             raise ValueError("Only an accepted worktree merged into the director branch can be released.")
-        tree = verify_tree(project, info)
-        if remove and (not info["token"].startswith("task_") or
-                       tree.parent != project.parent / (project.name + "-worktrees")):
-            raise ValueError("Only native trees can be removed here. Leave T3 cleanup to T3.")
-        lock(project, tree, task)
-        if audit(tree, info)[0] != sha:
-            raise ValueError("New commits after handoff. Keep the worktree.")
-        # Godot validation folders may contain Windows junctions back into the source tree.
-        for parent, dirs, _ in os.walk(tree, onerror=raise_error):
-            for item in dirs:
-                directory = Path(parent, item)
-                if directory.is_symlink() or getattr(directory.lstat(), "st_file_attributes", 0) & 0x400:
-                    raise ValueError(f"Directory link present. Review it before cleanup: {directory}")
-        ignored = paths(git(tree, "ls-files", "--others", "--ignored", "--exclude-standard", "-z"))
-        disposable = [literal(p, folder=True) for p in setting(project, "worktree_disposable", "").split()]
-        check_scope(disposable + [".validation/"], ignored)
-        saved = preserve(project, info, ignored)
-        if changes(tree) or head(tree) != sha:
-            raise ValueError("Worktree changed while preserving evidence.")
-        lock(project, tree, task, release=True)
-        if remove:
-            try:
-                git(project, "worktree", "remove", str(tree))
-            except (OSError, ValueError):
-                if tree.is_dir():
-                    lock(project, tree, task)
-                raise
-        con.execute("UPDATE worker_trees SET released=1 WHERE token=?", (info["token"],))
-        return {"task": task, "released": str(tree), "removed": remove, "preserved": saved}
-
-
-def raise_error(error):
-    raise error
+        return _release_tree(con, project, info, remove=remove, check_owner=True, superseded=False)
 
 
 def after_acceptance(con, project, task):
-    """A T3 tree is eligible for server cleanup only after the director closes the integrated task."""
-    rows = con.execute("SELECT path,tip FROM worker_trees WHERE task=? AND integrated<>'' AND released=0",
-                       (task,)).fetchall()
-    for path, sha in rows:
-        if Path(path).parent == project.parent / (project.name + "-worktrees"):
-            print(f"Native tree retained. After review run workspace.py release --task {task} --commit {sha} --remove.")
-            continue
+    """Release or retire all clean integrated and superseded trees once the director closes the task."""
+    if not enabled(project):
+        return
+    if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='worker_trees'").fetchone():
+        return
+    auto_remove = cleanup_mode(project) == "remove"
+    rows = con.execute(
+        "SELECT token,path,tip,integrated FROM worker_trees WHERE task=? AND released=0 ORDER BY active DESC, rowid",
+        (task,),
+    ).fetchall()
+    for token, path, sha, integrated in rows:
+        is_native = (token.startswith("task_") and bool(path)
+                     and Path(path).parent == project.parent / (project.name + "-worktrees"))
+        remove = is_native or auto_remove
         try:
-            result = release(project, task, sha)
-            print(f"Preserved {len(result['preserved'])} files. Released {result['released']} for T3 cleanup.")
+            with closing(db(project)) as wcon, wcon:
+                wcon.execute("BEGIN IMMEDIATE")
+                info = get(wcon, task, optional=True, token=token)
+                if not info:
+                    continue
+                result = _release_tree(wcon, project, info, remove=remove, check_owner=False,
+                                       superseded=not integrated)
+            if result["released"]:
+                verb = "Removed" if result["removed"] else "Released"
+                suffix = "" if result["removed"] else " for T3 cleanup"
+                print(f"Preserved {len(result['preserved'])} files. {verb} {result['released']}{suffix}.")
         except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError) as exc:
-            print(f"Task closed. Check the retained tree: {exc} Retry workspace.py release --task {task} --commit {sha}.",
-                  file=sys.stderr)
+            retry = (f" Retry workspace.py release --task {task} --commit {sha}" + (" --remove." if is_native else ".")
+                     if integrated and sha else "")
+            print(f"Task closed. Check the retained tree: {exc}{retry}", file=sys.stderr)
 
 
 def main(argv=None):
