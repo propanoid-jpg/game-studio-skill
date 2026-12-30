@@ -340,6 +340,7 @@ def test_release_unlinks_junctions_skips_disposable_and_retires_superseded_and_t
     w.git(main, "add", ".gitignore", ".validation/tracked/keep.json", "assets/hero.png",
           ".claude/game-studio/project.md")
     w.git(main, "commit", "-qm", "Track validation baseline and live asset")
+    con.execute("INSERT INTO deps(task, needs) VALUES (3, 1), (3, 2)")
 
     rows, calls = server(monkeypatch, main)
     first = t3.launch(main, task(main, 1, "gate"))
@@ -384,24 +385,43 @@ def test_release_unlinks_junctions_skips_disposable_and_retires_superseded_and_t
     t3.collect_one(main, second, rows,
                    dict(task=1, role="feature-dev", result="ready", summary=sha2 + " gate",
                         next="verify", evidence=["gate"]))
-    w.review(main, 1, sha2)
 
-    # An unapproved link inside an ignored non-disposable dir must still block release and keep the tree
+    # An unapproved link inside an ignored non-disposable dir blocks auto-retire on integrate, keeping b locked
     (b / "unowned_ignored").mkdir()
     _make_dir_link(b / "unowned_ignored/bad_link", main / "assets")
-    ledger.set_status(con, 1, "done")
+    w.review(main, 1, sha2)
+    assert not a.exists()  # Clean superseded Attempt 1 retired immediately on integrate!
+    assert b.exists()      # Attempt 2 kept locked because of unowned_ignored/bad_link
     with pytest.raises(ValueError, match="Directory link present"):
         w.release(main, 1, sha2, remove=True)
     w.unlink_reparse(b / "unowned_ignored/bad_link", True)
     (b / "unowned_ignored").rmdir()
-    ledger.set_status(con, 1, "queued", note="Reopen to test full done lifecycle")
 
-    ledger.main(["check", "pass", "1", "1", "--evidence", "gate"])
-    ledger.main(["done", "1", "--evidence", "gate"])
-
-    # Both Attempt 2 (integrated T3) and Attempt 1 (clean superseded T3) are removed under worktree_cleanup=remove
+    # In worktree_cleanup=remove mode, manual retry works while staged (before done)
+    ledger.stage(con, [1], 3, "milestone batch")
+    w.release(main, 1, sha2, remove=True)
     assert not b.exists()
-    assert not a.exists()
+
+    # Normal clean task under worktree_cleanup=remove retires immediately on integrate (before stage/done!)
+    third = t3.launch(main, task(main, 2, "other_gate"))
+    c = main.parent / "task_two_tree"
+    w.git(main, "worktree", "add", "-qb", calls[-1][0][calls[-1][0].index("--branch") + 1], str(c), "HEAD")
+    w.enter(c, 2, third["title"].split()[-1])
+    (c / "other_gate").write_text("gate-2")
+    sha3 = w.save(c, 2, "Task 2", [], third["title"].split()[-1])["commit"]
+    (c / ".validation/2").mkdir(parents=True)
+    (c / ".validation/2/proof2.log").write_text("task2-proof", encoding="utf-8")
+    rows["worker"] = dict(threadId="worker", projectId="project", title=third["title"],
+                          providerInstanceId="codex", model="test", runCount=1,
+                          latestRunId="run", status="completed", worktreePath=str(c))
+    t3.collect_one(main, third, rows,
+                   dict(task=2, role="feature-dev", result="ready", summary=sha3 + " other_gate",
+                        next="verify", evidence=["other_gate"]))
+    int_res = w.review(main, 2, sha3)
+    assert not c.exists() and int_res.get("retired")
+    assert (main / f".validation/worktrees/2/{sha3}/2/proof2.log").read_text(encoding="utf-8") == "task2-proof"
+    ledger.stage(con, [2], 3, "milestone batch")
+
     # Target of the directory junctions in main/assets is 100% intact!
     assert (main / "assets/hero.png").read_text(encoding="utf-8") == "precious-live-asset"
     # Real proof from both attempts is preserved, while .validation/mm scratch was NOT copied

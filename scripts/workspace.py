@@ -539,8 +539,17 @@ def review(project, task, sha=None, evidence=()):
         if git(project, "merge-base", tip, integrated) != tip:
             raise ValueError("Could not verify integration. Preserve both trees.")
         con.execute("UPDATE worker_trees SET integrated=? WHERE token=?", (integrated, info["token"]))
-        return {"task": task, "commit": tip, "integrated": integrated, "files": files, "preserved": preserved,
-                "next": "Verify the combined result. Keep evidence and the worktree until acceptance."}
+    result = {"task": task, "commit": tip, "integrated": integrated, "files": files, "preserved": preserved,
+              "next": "Verify the combined result. Keep evidence and the worktree until acceptance."}
+    if cleanup_mode(project) == "remove":
+        retired = _retire_task_trees(project, task, require_done=False)
+        for item in retired["preserved"]:
+            if item not in result["preserved"]:
+                result["preserved"].append(item)
+        if retired["removed"]:
+            result["retired"] = retired["removed"]
+            result["next"] = "Verify the combined result. Integrated worktree retired after preserving proof."
+    return result
 
 
 REPARSE_ATTR = 0x400  # Windows FILE_ATTRIBUTE_REPARSE_POINT (junctions and symlinks)
@@ -636,11 +645,11 @@ def native_tree(project, info, tree):
     return info["token"].startswith("task_") and tree.parent == project.parent / (project.name + "-worktrees")
 
 
-def _release_tree(con, project, info, *, remove=False, check_owner=True, superseded=False):
+def _release_tree(con, project, info, *, remove=False, check_owner=True, superseded=False, require_done=True):
     task = info["task"]
     if check_owner:
         ledger.need_mine(con, task, "released")
-    if not con.execute("SELECT 1 FROM tasks WHERE id=? AND status='done'", (task,)).fetchone():
+    if require_done and not con.execute("SELECT 1 FROM tasks WHERE id=? AND status='done'", (task,)).fetchone():
         raise ValueError("Only an accepted worktree merged into the director branch can be released.")
     if not superseded:
         sha = info["tip"]
@@ -707,25 +716,26 @@ def _release_tree(con, project, info, *, remove=False, check_owner=True, superse
 
 def release(project, task, sha, *, remove=False):
     """Unlock a completed assignment for T3 cleanup, or retire an explicitly selected worktree."""
+    need_done = cleanup_mode(project) != "remove"
     with closing(db(project)) as con, con:
         con.execute("BEGIN IMMEDIATE")
         info = get(con, task, commit=sha)
         if sha != info["tip"]:
             raise ValueError("Only an accepted worktree merged into the director branch can be released.")
-        return _release_tree(con, project, info, remove=remove, check_owner=True, superseded=False)
+        return _release_tree(con, project, info, remove=remove, check_owner=True, superseded=False,
+                             require_done=need_done)
 
 
-def after_acceptance(con, project, task):
-    """Release or retire all clean integrated and superseded trees once the director closes the task."""
-    if not enabled(project):
-        return
-    if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='worker_trees'").fetchone():
-        return
+def _retire_task_trees(project, task, *, require_done):
     auto_remove = cleanup_mode(project) == "remove"
-    rows = con.execute(
-        "SELECT token,path,tip,integrated FROM worker_trees WHERE task=? AND released=0 ORDER BY active DESC, rowid",
-        (task,),
-    ).fetchall()
+    with closing(db(project)) as rcon:
+        if not rcon.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='worker_trees'").fetchone():
+            return {"removed": [], "preserved": []}
+        rows = rcon.execute(
+            "SELECT token,path,tip,integrated FROM worker_trees WHERE task=? AND released=0 ORDER BY active DESC, rowid",
+            (task,),
+        ).fetchall()
+    removed, preserved = [], []
     for token, path, sha, integrated in rows:
         is_native = (token.startswith("task_") and bool(path)
                      and Path(path).parent == project.parent / (project.name + "-worktrees"))
@@ -737,15 +747,27 @@ def after_acceptance(con, project, task):
                 if not info:
                     continue
                 result = _release_tree(wcon, project, info, remove=remove, check_owner=False,
-                                       superseded=not integrated)
+                                       superseded=not integrated, require_done=require_done)
+            preserved.extend(result["preserved"])
             if result["released"]:
+                if result["removed"]:
+                    removed.append(result["released"])
                 verb = "Removed" if result["removed"] else "Released"
                 suffix = "" if result["removed"] else " for T3 cleanup"
                 print(f"Preserved {len(result['preserved'])} files. {verb} {result['released']}{suffix}.")
         except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError) as exc:
-            retry = (f" Retry workspace.py release --task {task} --commit {sha}" + (" --remove." if is_native else ".")
+            retry = (f" Retry workspace.py release --task {task} --commit {sha}" + (" --remove." if remove else ".")
                      if integrated and sha else "")
-            print(f"Task closed. Check the retained tree: {exc}{retry}", file=sys.stderr)
+            label = "Task closed." if require_done else "Integrated."
+            print(f"{label} Check the retained tree: {exc}{retry}", file=sys.stderr)
+    return {"removed": removed, "preserved": preserved}
+
+
+def after_acceptance(con, project, task):
+    """Release or retire all clean integrated and superseded trees once the director closes the task."""
+    if not enabled(project):
+        return
+    _retire_task_trees(project, task, require_done=True)
 
 
 def main(argv=None):

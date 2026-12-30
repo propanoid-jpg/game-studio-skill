@@ -14,7 +14,7 @@ Add these lines to project.md, adjusting the integration branch and disk estimat
 - `worker_workspace` `worktree`
 - `integration_branch` `main`
 - `worktree_space_gib` `12`
-- `worktree_cleanup` `unlock` (`remove` in large LFS repos to retire accepted T3 worktrees immediately)
+- `worktree_cleanup` `unlock` (`remove` in large LFS repos to retire integrated worktrees immediately on `integrate`)
 ```
 
 Use Git 2.38+ and install the project's filters, including Git LFS where applicable. Commit

@@ -551,6 +551,9 @@ reopened work reflected in the remaining total. History starts at the first reco
 
 ## Changelog
 
+- **1.44.1** retires integrated and clean superseded worktrees immediately on `workspace.py integrate`
+  when `worktree_cleanup` is `remove`, so large staged milestone batches do not hold dozens of
+  merged LFS worktrees on disk while awaiting batch verification.
 - **1.44.0** adds explicit milestone locks to the ledger and makes row imports atomic.
 - **1.43.1** unlinks disposable and `.validation/` directory links before releasing worktrees,
   treats `__pycache__/` as disposable, excludes disposable `.validation/` caches from preserved
