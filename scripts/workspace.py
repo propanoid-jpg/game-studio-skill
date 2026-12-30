@@ -201,12 +201,17 @@ def reserve(con, project, task, token, plan, *, native=False, minimum=0):
             raise ValueError("Resume with the exact original owned paths.")
         carry = old["carry"]
         if old["path"]:
-            tree = verify_tree(project, old)
-            if native:
-                con.execute("UPDATE worker_trees SET token=?,ready=0 WHERE task=? AND active=1", (token, task))
-                return get(con, task)
-            # T3 creates a fresh tree. Only replay a clean, scoped checkpoint, never a dirty directory.
-            tip, files = audit(tree, old)
+            if old["released"] and not Path(old["path"]).exists():
+                if native:
+                    raise ValueError("Native worktree was already removed. Resume in a fresh T3 worktree.")
+                tip, files = (audit_commits(project, old, old["tip"]) if old["tip"] else (old["base"], []))
+            else:
+                tree = verify_tree(project, old)
+                if native:
+                    con.execute("UPDATE worker_trees SET token=?,ready=0 WHERE task=? AND active=1", (token, task))
+                    return get(con, task)
+                # T3 creates a fresh tree. Only replay a clean, scoped checkpoint, never a dirty directory.
+                tip, files = audit(tree, old)
             if files:
                 if moved(project, old["base"], plan["base"], files):
                     raise ValueError("Checkpoint conflicts with the new base. Resume the original tree natively.")
@@ -277,18 +282,24 @@ def moved(project, base, tip, files):
     return overlap(files, paths(git(project, "diff", "--no-renames", "--name-only", "-z", base, tip)))
 
 
+def audit_commits(root, info, tip):
+    if git(root, "merge-base", info["base"], tip) != info["base"]:
+        raise ValueError("Wrong worktree base.")
+    commits = info["base"] + ".." + tip
+    if git(root, "rev-list", "--merges", commits):
+        raise ValueError("Worker merges require manual review.")
+    check_scope(info["owned"], paths(git(root, "log", "--format=", "--no-renames", "--name-only", "-z", commits)))
+    files = paths(git(root, "diff", "--no-renames", "--name-only", "-z", info["base"], tip))
+    check_scope(info["owned"], files)
+    return tip, files
+
+
 def audit(tree, info):
     """Review every commit, including an out-of-scope change later reverted."""
     tip = head(tree)
     if changes(tree) or git(tree, "diff", "--cached", "--name-only", "-z"):
         raise ValueError("Unsaved changes in worktree. Keep it and save a scoped checkpoint.")
-    commits = info["base"] + ".." + tip
-    if git(tree, "rev-list", "--merges", commits):
-        raise ValueError("Worker merges require manual review.")
-    check_scope(info["owned"], paths(git(tree, "log", "--format=", "--no-renames", "--name-only", "-z", commits)))
-    files = paths(git(tree, "diff", "--no-renames", "--name-only", "-z", info["base"], tip))
-    check_scope(info["owned"], files)
-    return tip, files
+    return audit_commits(tree, info, tip)
 
 
 def commit(root, names, message):
@@ -463,13 +474,21 @@ def open_native(project, task, token, args):
 
 def preserve(project, info, evidence):
     """Publish only regular files under the ignored evidence directory. Never replace previous proof."""
-    tree = Path(info["path"])
     prefix = ".validation/"
     names = [literal(p) for p in evidence if p.replace("\\", "/").startswith(prefix)]
     if not names:
         return []
     target = f"{prefix}worktrees/{info['task']}/{info['tip'] or info['base']}/"
     git(project, "check-ignore", "--", target)
+    if info.get("released") and info.get("path") and not Path(info["path"]).exists():
+        result = []
+        for name in names:
+            dest = project / target / name.removeprefix(prefix)
+            if dest.resolve() != dest or not dest.is_file():
+                raise ValueError("Unsafe or missing evidence path: " + name)
+            result.append(dest.relative_to(project).as_posix())
+        return result
+    tree = Path(info["path"])
     result = []
     for name in names:
         source = tree / name
@@ -497,14 +516,32 @@ def returned(con, project, task, token, summary=None, *, ready=True, evidence=()
         return None
     if info["token"] != token:
         raise ValueError("Stale worktree handoff.")
+    if info["released"] and ready and info["ready"] and info["tip"] and not Path(info["path"]).exists():
+        tip, files = audit_commits(project, info, info["tip"])
+        if info["carry"] or not files or summary is not None and summary.split()[:1] != [tip]:
+            raise ValueError("Ready requires a scoped workspace save and its exact full commit in summary.")
+        return {"path": info["path"], "branch": info["branch"], "base": info["base"], "commit": tip, "files": files,
+                "preserved": preserve(project, info, evidence), "retired": True}
     tree = verify_tree(project, info)
     if ready:
         tip, files = audit(tree, info)
         if info["carry"] or not files or tip != info["tip"] or summary is not None and summary.split()[:1] != [tip]:
             raise ValueError("Ready requires a scoped workspace save and its exact full commit in summary.")
         con.execute("UPDATE worker_trees SET ready=1 WHERE token=?", (token,))
-        return {"path": str(tree), "branch": info["branch"], "base": info["base"], "commit": tip, "files": files,
-                "preserved": preserve(project, info, evidence)}
+        out = {"path": str(tree), "branch": info["branch"], "base": info["base"], "commit": tip, "files": files,
+               "preserved": preserve(project, info, evidence)}
+        if cleanup_mode(project) == "remove" and not native_tree(project, info, tree):
+            try:
+                rel = _release_tree(con, project, dict(info, ready=1), remove=True, check_owner=False,
+                                    superseded=False, require_done=False, require_integrated=False)
+                for item in rel["preserved"]:
+                    if item not in out["preserved"]:
+                        out["preserved"].append(item)
+                if rel["removed"]:
+                    out["retired"] = True
+            except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError) as exc:
+                print(f"Returned. Check the retained tree: {exc}", file=sys.stderr)
+        return out
     return {"path": str(tree), "checkpoint": head(tree), "pending": changes(tree)}
 
 
@@ -516,13 +553,19 @@ def review(project, task, sha=None, evidence=()):
             if sha and sha != info["tip"]:
                 raise ValueError("Different worktree commit already integrated.")
             return info
-        tree = verify_tree(project, info)
         main = director(project)
+        retired_early = bool(info["released"] and info["ready"] and info["tip"]
+                             and info["path"] and not Path(info["path"]).exists())
+        tree = None if retired_early else verify_tree(project, info)
         if not sha:
+            if retired_early:
+                audit_commits(project, info, info["tip"])
+                return dict(info, head=info["tip"], pending=[],
+                            diff=git(project, "diff", "--stat", info["base"], info["tip"]))
             return dict(info, head=head(tree), pending=changes(tree),
                         diff=git(tree, "diff", "--stat", info["base"], "HEAD"))
         live(con, task, info["token"], director_only=True, returned=True)
-        tip, files = audit(tree, info)
+        tip, files = audit_commits(project, info, info["tip"]) if retired_early else audit(tree, info)
         if not info["ready"] or not files or info["carry"] or sha != info["tip"] or sha != tip:
             raise ValueError("Review the exact saved worktree commit before integration.")
         preserved = preserve(project, info, evidence)
@@ -645,7 +688,8 @@ def native_tree(project, info, tree):
     return info["token"].startswith("task_") and tree.parent == project.parent / (project.name + "-worktrees")
 
 
-def _release_tree(con, project, info, *, remove=False, check_owner=True, superseded=False, require_done=True):
+def _release_tree(con, project, info, *, remove=False, check_owner=True, superseded=False, require_done=True,
+                  require_integrated=True):
     task = info["task"]
     if check_owner:
         ledger.need_mine(con, task, "released")
@@ -653,8 +697,10 @@ def _release_tree(con, project, info, *, remove=False, check_owner=True, superse
         raise ValueError("Only an accepted worktree merged into the director branch can be released.")
     if not superseded:
         sha = info["tip"]
-        if (not info["integrated"] or not info["ready"] or not sha
-                or git(project, "merge-base", sha, director(project)) != sha):
+        if not info["ready"] or not sha:
+            raise ValueError("Only an accepted worktree merged into the director branch can be released.")
+        if require_integrated and (not info["integrated"]
+                                   or git(project, "merge-base", sha, director(project)) != sha):
             raise ValueError("Only an accepted worktree merged into the director branch can be released.")
     else:
         if not info["path"]:

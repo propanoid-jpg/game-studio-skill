@@ -551,6 +551,9 @@ reopened work reflected in the remaining total. History starts at the first reco
 
 ## Changelog
 
+- **1.44.2** retires verified ready T3 worktrees immediately on worker return under
+  `worktree_cleanup` `remove` and inspects, merges or resumes their commits directly from `.git`,
+  eliminating disk backlog when returned handoffs queue ahead of integration.
 - **1.44.1** retires integrated and clean superseded worktrees immediately on `workspace.py integrate`
   when `worktree_cleanup` is `remove`, so large staged milestone batches do not hold dozens of
   merged LFS worktrees on disk while awaiting batch verification.

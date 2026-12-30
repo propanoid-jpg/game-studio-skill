@@ -534,6 +534,12 @@ def thread_tree(project, record, thread, *, starting=False):
     if (info["token"] != record["title"] or info["base"] != plan["base"] or info["owned"] != plan["owned"]
             or not starting and not info["path"]):
         raise ValueError("Unbound or stale worktree. Verify enter and the original assignment.")
+    if (not starting and info.get("released") and info.get("ready") and info.get("tip")
+            and not Path(path).exists()):
+        if (Path(path).resolve() != Path(info["path"]).resolve()
+                or (thread.get("branch") and thread["branch"] != info["branch"])):
+            raise ValueError("T3 worktree branch changed.")
+        return None
     tree = workspace.verify_tree(project, info, path, plan.get("branch"))
     if thread.get("branch") and thread["branch"] != workspace.branch(tree):
         raise ValueError("T3 worktree branch changed.")
@@ -667,6 +673,8 @@ def validate_handoff(project, record, data):
     for item in data["evidence"]:
         if not isinstance(item, str) or not item.strip() or Path(item).anchor:
             raise ValueError("Expected project-relative evidence.")
+        if project is None:
+            continue
         path = (project / item).resolve()
         if not path.is_relative_to(project) or not path.is_file():
             raise ValueError("Missing or out-of-project evidence: " + item)

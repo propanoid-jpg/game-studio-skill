@@ -379,19 +379,19 @@ def test_release_unlinks_junctions_skips_disposable_and_retires_superseded_and_t
     (b / ".validation/1").mkdir(parents=True)
     (b / ".validation/1/final.log").write_text("final-proof", encoding="utf-8")
 
+    # An unapproved link inside an ignored non-disposable dir blocks auto-retire on return and integrate, keeping b locked
+    (b / "unowned_ignored").mkdir()
+    _make_dir_link(b / "unowned_ignored/bad_link", main / "assets")
     rows["worker"] = dict(threadId="worker", projectId="project", title=second["title"],
                           providerInstanceId="codex", model="test", runCount=1,
                           latestRunId="run", status="completed", worktreePath=str(b))
     t3.collect_one(main, second, rows,
                    dict(task=1, role="feature-dev", result="ready", summary=sha2 + " gate",
                         next="verify", evidence=["gate"]))
-
-    # An unapproved link inside an ignored non-disposable dir blocks auto-retire on integrate, keeping b locked
-    (b / "unowned_ignored").mkdir()
-    _make_dir_link(b / "unowned_ignored/bad_link", main / "assets")
+    assert b.exists()  # Kept locked on return because of unowned_ignored/bad_link
     w.review(main, 1, sha2)
     assert not a.exists()  # Clean superseded Attempt 1 retired immediately on integrate!
-    assert b.exists()      # Attempt 2 kept locked because of unowned_ignored/bad_link
+    assert b.exists()      # Attempt 2 still kept locked because of unowned_ignored/bad_link
     with pytest.raises(ValueError, match="Directory link present"):
         w.release(main, 1, sha2, remove=True)
     w.unlink_reparse(b / "unowned_ignored/bad_link", True)
@@ -402,7 +402,7 @@ def test_release_unlinks_junctions_skips_disposable_and_retires_superseded_and_t
     w.release(main, 1, sha2, remove=True)
     assert not b.exists()
 
-    # Normal clean task under worktree_cleanup=remove retires immediately on integrate (before stage/done!)
+    # Normal clean T3 task under worktree_cleanup=remove retires IMMEDIATELY on return, then inspects & integrates from .git!
     third = t3.launch(main, task(main, 2, "other_gate"))
     c = main.parent / "task_two_tree"
     w.git(main, "worktree", "add", "-qb", calls[-1][0][calls[-1][0].index("--branch") + 1], str(c), "HEAD")
@@ -414,12 +414,17 @@ def test_release_unlinks_junctions_skips_disposable_and_retires_superseded_and_t
     rows["worker"] = dict(threadId="worker", projectId="project", title=third["title"],
                           providerInstanceId="codex", model="test", runCount=1,
                           latestRunId="run", status="completed", worktreePath=str(c))
-    t3.collect_one(main, third, rows,
-                   dict(task=2, role="feature-dev", result="ready", summary=sha3 + " other_gate",
-                        next="verify", evidence=["other_gate"]))
-    int_res = w.review(main, 2, sha3)
-    assert not c.exists() and int_res.get("retired")
+    ret_res = t3.collect_one(main, third, rows,
+                             dict(task=2, role="feature-dev", result="ready", summary=sha3 + " other_gate",
+                                  next="verify", evidence=["other_gate"]))
+    assert not c.exists() and ret_res["workspace"].get("retired")
     assert (main / f".validation/worktrees/2/{sha3}/2/proof2.log").read_text(encoding="utf-8") == "task2-proof"
+    assert t3.collect(main, 2)["ok"]
+    inspected = w.review(main, 2)
+    assert inspected["head"] == sha3 and not inspected["pending"]
+    int_res = w.review(main, 2, sha3, [".validation/2/proof2.log"])
+    assert (main / "other_gate").read_text(encoding="utf-8") == "gate-2"
+    assert int_res["preserved"] == [f".validation/worktrees/2/{sha3}/2/proof2.log"]
     ledger.stage(con, [2], 3, "milestone batch")
 
     # Target of the directory junctions in main/assets is 100% intact!
