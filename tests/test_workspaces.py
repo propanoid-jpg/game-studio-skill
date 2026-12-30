@@ -434,3 +434,71 @@ def test_release_unlinks_junctions_skips_disposable_and_retires_superseded_and_t
     assert (main / f".validation/worktrees/1/{sha1}/1/attempt1.log").read_text(encoding="utf-8") == "first-attempt-log"
     assert not (main / f".validation/worktrees/1/{sha2}/mm").exists()
     assert not w.inventory(con)
+
+
+@pytest.mark.skipif(w.shutil.which("git-lfs") is None, reason="git-lfs required")
+def test_worktree_lfs_skip_and_owned_hydration(repo, monkeypatch):
+    main, con = repo
+    monkeypatch.setattr(studio, "disk_minimum", lambda project: 1)
+    w.subprocess.check_call(["git", "-C", str(main), "lfs", "install", "--local"], stdout=w.subprocess.DEVNULL)
+    (main / ".gitattributes").write_text("*.bin filter=lfs diff=lfs merge=lfs -text\n", encoding="utf-8")
+    p = main / ".claude/game-studio/project.md"
+    p.write_text(
+        p.read_text(encoding="utf-8")
+        + "- `worktree_cleanup` `remove`\n"
+        + "- `worktree_lfs_skip` `art_source/ art/generated/`\n",
+        encoding="utf-8",
+    )
+    b_runtime = b"\x89PNG\r\n\x1a\n" + w.os.urandom(2048)
+    b_source = b"BLENDER-v502" + w.os.urandom(4096)
+    b_plate = b"\x89PNG\r\n\x1a\n" + w.os.urandom(3072)
+    for rel, raw in (
+        ("mm/assets/hero.bin", b_runtime),
+        ("art_source/hero.bin", b_source),
+        ("art_source/spec.json", b'{"rig": "hero"}\n'),
+        ("art/generated/plate.bin", b_plate),
+    ):
+        dest = main / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(raw)
+    w.git(main, "add", ".")
+    w.git(main, "commit", "-qm", "Add LFS fixtures")
+
+    # Code worker owning only gate: art_source/hero.bin and art/generated/plate.bin stay 130-byte LFS pointers!
+    d = main / ".claude/game-studio"
+    run1 = ledger.set_status(con, 1, "running", owner="feature-dev", execution="delegated")
+    opened1 = w.open_native(main, 1, run1, SimpleNamespace(own=["gate"], read_only=False, resume=False))
+    wt1 = Path(opened1["path"])
+    entered1 = w.enter(wt1, 1, run1)
+    assert "hydrated_lfs" not in entered1
+    assert (wt1 / "mm/assets/hero.bin").read_bytes() == b_runtime
+    assert (wt1 / "art_source/spec.json").read_text(encoding="utf-8") == '{"rig": "hero"}\n'
+    assert w.lfs_filter.is_lfs_pointer(wt1 / "art_source/hero.bin")
+    assert w.lfs_filter.is_lfs_pointer(wt1 / "art/generated/plate.bin")
+    assert w.changes(wt1) == []
+    (wt1 / "gate").write_text("code-ok\n", encoding="utf-8")
+    sha1 = w.save(wt1, 1, "Code edit", [], run1)["commit"]
+    dispatch.returned(con, d, [run1])
+    w.review(main, 1, sha1)
+    assert not wt1.exists()
+
+    # Art worker owning art_source/: enter() automatically hydrates art_source/hero.bin while keeping art/generated/ skipped!
+    run2 = ledger.set_status(con, 2, "running", owner="art-owner", execution="delegated")
+    opened2 = w.open_native(main, 2, run2, SimpleNamespace(own=["art_source/"], read_only=False, resume=False))
+    wt2 = Path(opened2["path"])
+    assert w.lfs_filter.is_lfs_pointer(wt2 / "art_source/hero.bin")
+    entered2 = w.enter(wt2, 2, run2)
+    assert entered2.get("hydrated_lfs") == 1
+    assert (wt2 / "art_source/hero.bin").read_bytes() == b_source
+    assert w.lfs_filter.is_lfs_pointer(wt2 / "art/generated/plate.bin")
+    assert w.changes(wt2) == []
+
+    # Modifying hydrated LFS asset in wt2 commits via LFS clean and merges back into main smudged!
+    b_source_v2 = b"BLENDER-v502-UPDATED" + w.os.urandom(5120)
+    (wt2 / "art_source/hero.bin").write_bytes(b_source_v2)
+    sha2 = w.save(wt2, 2, "Update hero blend", [], run2)["commit"]
+    dispatch.returned(con, d, [run2])
+    w.review(main, 2, sha2)
+    assert not wt2.exists()
+    assert (main / "art_source/hero.bin").read_bytes() == b_source_v2
+    assert w.changes(main) == []

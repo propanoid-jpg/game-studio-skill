@@ -15,6 +15,7 @@ Add these lines to project.md, adjusting the integration branch and disk estimat
 - `integration_branch` `main`
 - `worktree_space_gib` `12`
 - `worktree_cleanup` `unlock` (use `remove` to retire clean T3 trees on verified ready return and native trees on integration)
+- `worktree_lfs_skip` `art_source/ art/generated/` (optional space-separated prefixes kept as Git LFS pointers in linked worktrees and hydrated automatically on `enter` when owned)
 ```
 
 Use Git 2.38+ and install the project's filters, including Git LFS where applicable. Commit

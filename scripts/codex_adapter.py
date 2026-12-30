@@ -364,6 +364,9 @@ def install_claude_roles(project):
         changes[path] = claude_role(name, project)
     for path, content in changes.items():
         write_profile(path, content)
+    if (project / ".git").is_dir():
+        import lfs_filter
+        lfs_filter.ensure_configured(project)
     return {"project": str(project), "mode": "hybrid", "workers": len(roles()), "files": len(changes),
             "next": "Start a fresh Claude Code session to discover game-studio-<role> workers and load the hooks."}
 
@@ -483,6 +486,9 @@ def install(project, runtime="codex", mode=None, codex_workers=None):
         path.unlink()
         if not any(path.parent.iterdir()):
             path.parent.rmdir()
+    if (project / ".git").is_dir():
+        import lfs_filter
+        lfs_filter.ensure_configured(project)
     return {"project": str(project), "mode": mode, "workers": len(roles()), "files": len(changes),
             "next": "Fill project.md paths/caps, then " + (
                 "run agy from the project and ask it to list its custom subagents (game-studio-<role>). "

@@ -15,6 +15,7 @@ import tempfile
 import cli
 import codex_adapter as studio
 import ledger
+import lfs_filter
 
 
 def setting(project, key, default):
@@ -359,8 +360,14 @@ def enter(tree, task, key):
             check_scope(info["owned"], changes(tree))
             git(tree, "commit", "-qm", f"Resume task {task} from {info['carry']}")
             con.execute("UPDATE worker_trees SET carry='',tip=? WHERE token=?", (head(tree), token))
-    return {"task": task, "path": str(tree), "branch": branch(tree), "base": info["base"],
-            "head": head(tree), "owned": info["owned"], "director": str(project)}
+            info = get(con, task)
+    overlap_lfs = lfs_filter.prefixes_overlap(info["owned"], lfs_filter.skip_prefixes(project))
+    hydrated = lfs_filter.hydrate_lfs(tree, overlap_lfs) if overlap_lfs else []
+    result = {"task": task, "path": str(tree), "branch": branch(tree), "base": info["base"],
+              "head": head(tree), "owned": info["owned"], "director": str(project)}
+    if hydrated:
+        result["hydrated_lfs"] = len(hydrated)
+    return result
 
 
 def save(root, task, message, names, key=None):
@@ -463,6 +470,7 @@ def open_native(project, task, token, args):
         if tree.resolve() != tree:
             raise ValueError("Use a local worktrees folder without links.")
         if not tree.exists():
+            lfs_filter.ensure_configured(project)
             tree.parent.mkdir(exist_ok=True)
             git(project, "worktree", "add", "-q", "-b", name, str(tree), info["base"])
         with closing(db(project)) as con, con:

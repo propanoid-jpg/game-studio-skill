@@ -180,6 +180,8 @@ def doctor(project):
         try:
             report["integration_head"] = workspace.director(project)
             workspace.check_disk(project)
+            if workspace.lfs_filter.skip_prefixes(project) and not workspace.lfs_filter.is_configured(project):
+                issues.append("Configure worktree_lfs_skip filter with codex_adapter.py install")
         except (OSError, ValueError) as exc:
             issues.append(str(exc))
     mode = studio.project_mode(studio.read(project / "AGENTS.md"))
@@ -462,6 +464,7 @@ def launch(project, args):
     command = ["thread", "start", ".", "-", "--title", title, "--provider", record["provider"],
                "--model", args.model, "--json"]
     if plan and not parent:
+        workspace.lfs_filter.ensure_configured(project)
         command.extend(["--worktree", plan["base"], "--branch", plan["branch"]])
     for key, value in args.options.items():
         command.extend(["--option", f"{key}={value}"])

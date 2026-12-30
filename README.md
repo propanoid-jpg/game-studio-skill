@@ -554,6 +554,9 @@ reopened work reflected in the remaining total. History starts at the first reco
 
 ## Changelog
 
+- **1.44.5** adds opt-in `worktree_lfs_skip` to skip unpacking heavy non-runtime Git LFS folders
+  in linked worktrees while keeping `git status` clean and automatically hydrating skipped LFS files
+  when a writer owns them on `workspace.py enter`.
 - **1.44.4** makes milestone completion and in-place repairs explicit in the
   generated Hybrid `AGENTS.md` and preserves the rule across provider reinstalls.
 - **1.44.3** keeps Hybrid major repairs on their original task, requires a reason
