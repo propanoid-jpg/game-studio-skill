@@ -36,6 +36,26 @@ class Tooling(unittest.TestCase):
         self.assertEqual(result.count("#1 queued"), 1)
         self.assertIn("#2 queued", result)
 
+    def test_hybrid_repairs_keep_the_original_id(self):
+        (self.root / "AGENTS.md").write_text("<!-- game-studio:hybrid -->\n")
+        config = self.d / "project.md"
+        config.write_text("## Worker hard limits\n- `hybrid_review` `major`\n")
+        repair = ("ledger", "add", "Repair gate", "--row", "MAP")
+        self.call("ledger", "check", "pass", "1", "1", "--evidence", "map.png")
+        self.call("ledger", "done", "1", "--evidence", "map.png")
+        self.assertIn("Fix on task 1", self.call(*repair, "--from", "1", ok=False))
+        self.call("ledger", "check", "fail", "1", "1", "--note", "Gate is missing", "--evidence", "gate.png")
+        self.assertIn("#1 queued", self.call("ledger", "show", "1"))
+        self.assertIn("focus 1", self.call(*repair, "--independent", "  ", ok=False))
+        self.assertIn("task 2 queued", self.call("ledger", "add", "River", "--row", "MAP",
+                                                 "--independent", "Separate river crossing"))
+        self.assertIn("Separate river crossing", self.call("ledger", "show", "2"))
+        self.assertIn("Fix on task 1", self.call(*repair, "--from", "1", "--after", "2", ok=False))
+        self.assertIn("task 3 queued", self.call("ledger", "add", "Review", "--row", "MAP",
+                                                 "--from", "1", "--after", "1,2"))
+        config.write_text("## Worker hard limits\n- `hybrid_review` `all`\n")
+        self.assertIn("task 4 queued", self.call(*repair, "--from", "1"))
+
     def test_hybrid_major_review(self):
         agents = self.root / "AGENTS.md"
         agents.write_text("<!-- game-studio:hybrid -->\n")

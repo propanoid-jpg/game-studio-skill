@@ -27,10 +27,11 @@ workers never run this loop. Handle ordinary individual requests directly.
    gate, its open dependencies and blocking follow-ups. For a row goal use `refill
    --row MAP --row UI` with just the requested rows. Repeat on resume and on a new turn.
    In T3 use the same plan through `T3 refill`. Never expand scope to keep workers busy.
-2. Fill all safe slots from `fill`, substituting from `reserve` for conflicts. Inspect
+2. Use safe slots for existing independent outcomes from `fill`, substituting from `reserve` for conflicts. Inspect
    the IDs together with `focus` and `show`. Confirm actual host availability, shared
-   resources and disjoint writes. Split substantial independent work, define missing
-   checks and keep the next group ready. Do not invent work or dispatch duplicate QA.
+   resources and disjoint writes. Keep implementation, diagnosis and repairs for one
+   outcome on one ID. File boundaries, symptoms, failed tests and spare slots do not
+   justify new tasks. Leave excess slots idle. Do not dispatch duplicate QA.
 3. For native Codex run `ledger.py reserve 42=feature-dev 43=ui-dev` for the selected
    group. Send each returned `task_name` **once** with its ID, role and self-contained
    brief. A single worker can use `start ID --execution delegated --owner ROLE`.
@@ -57,6 +58,15 @@ including self-review, QA and external reviews. Omitting the setting or using `a
 keeps the usual workflow. The ledger enforces this setting project-wide while the
 Hybrid marker is active, including explicit Studio sessions in that project.
 
+- This overrides splitting by file ownership. Before planning, inspect open work on the
+  row. Finish existing blockers, then complete their parent. Preserve assignments and
+  evidence. Give the current owner all related corrections in one brief. Use `check fail`
+  on a broken criterion (also reopens done) or `check add` for a missing criterion on open work.
+  Requeue the same ID if another worker needs to continue.
+- `add --from ID` is reserved for a required review waiting on ID via `--after`.
+  Reuse an existing review or batch verifier. For a separate requested outcome on an
+  active row with no dependencies, give `add --independent "why this outcome is separate"`.
+  Never remove the parent, invent dependencies or change rows to bypass a refusal.
 - Include the policy in each brief. Workers report observations with evidence, impact
   and affected check, grouped by cause. Reviewers return a verdict only through the
   report. They make no edits, check changes or backlog entries. The director records checks.

@@ -14,7 +14,7 @@ Add these lines to project.md, adjusting the integration branch and disk estimat
 - `worker_workspace` `worktree`
 - `integration_branch` `main`
 - `worktree_space_gib` `12`
-- `worktree_cleanup` `unlock` (`remove` in large LFS repos to retire integrated worktrees immediately on `integrate`)
+- `worktree_cleanup` `unlock` (use `remove` to retire clean T3 trees on verified ready return and native trees on integration)
 ```
 
 Use Git 2.38+ and install the project's filters, including Git LFS where applicable. Commit
@@ -70,7 +70,10 @@ in the worker tree. Leases, shared hardware budgets, holds and the verification 
 
 1. `W inspect --task 42` shows the path, base, branch, tip and pending edits. Review
    `git diff BASE SHA` from the original checkout, individual commits and the actual worker
-   evidence. Check project-specific gates in the assigned tree before integration.
+   evidence. With `worktree_cleanup` set to `remove`, complete required in-tree checks
+   before reporting ready. T3 can retire the directory on return. Inspect the saved
+   commit from the original checkout and use the preserved evidence under
+   `.validation/worktrees/TASK/SHA/`. A retired directory does not imply acceptance.
 2. After a ready return, use `W integrate --task 42 --commit FULL_SHA`. For native workers add
    `--evidence .validation/42/handoff.txt` and repeat for proof files. The director needs a clean
    tracked tree and index. A changed branch, unexpected files, overlapping changes or conflicts

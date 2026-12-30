@@ -215,7 +215,8 @@ def direct_block(mode="direct"):
         return BEGIN + "\n## Hybrid mode\n" + (
             f"Before /goal or backlog work read {ROOT / 'skills/game-studio/references/hybrid.md'}. "
             "For Codex goals, explicitly delegate independent tasks to subagents. Run refill --goal ID or --row KEY. "
-            "Fill safe native and T3 slots before waiting and after each return. Read studio-t3 in T3. "
+            "Use safe native and T3 slots for existing independent work. Keep repairs on the same ID. "
+            "Leave excess slots idle. Read studio-t3 in T3. "
             "Record goal decisions. Workers follow only their brief.\n"
             "Do individual requests directly. Follow project.md limits and review. In milestone build first, check together, "
             "group fixes, recheck affected cases only. On pause run hold --mine first.\n"

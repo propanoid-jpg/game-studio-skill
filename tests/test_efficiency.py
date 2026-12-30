@@ -1,5 +1,6 @@
 """Compact coordinator reads, evidence safety and bounded resource waits."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -47,7 +48,8 @@ class EfficiencyTests(unittest.TestCase):
 
     def plan_shared_check(self):
         self.seed()
-        self.call("add", "Panel", "--row", "UI", "--check", "The bar is visible in the game",
+        self.call("add", "Panel", "--row", "UI", "--independent", "Separate equipment panel",
+                  "--check", "The bar is visible in the game",
                   "--check", "The panel fits the viewport")
         self.call("add", "Verify UI", "--row", "UI", "--after", "1,2",
                   "--check", "Changing equipment updates the bar")
@@ -219,9 +221,22 @@ class EfficiencyTests(unittest.TestCase):
         self.assertEqual(db.read_bytes(), before)
         self.assertIn("Build", self.call("next"))
 
+    def test_distinct_failures_prompt_grouped_repair_without_blocking_launch(self):
+        self.seed()
+        for i in range(5):
+            self.call("check", "fail", "1", "1", "--defect", f"part-{i}", "--note", "Missing sprite")
+        self.assertIn("5 failures across different defects", self.call("show", "1"))
+        self.assertIn("group remaining repairs", self.call("focus", "1", "--json"))
+        with closing(sqlite3.connect(self.d / "ledger.db")) as con:
+            self.assertIsNone(ledger.review_warning(con, 1))
+        self.call("check", "pass", "1", "1", "--evidence", "bar.png")
+        self.call("check", "fail", "1", "1", "--defect", "new", "--note", "New issue")
+        self.assertNotIn("group remaining repairs", self.call("show", "1"))
+
     def test_focus_preserves_ownership_dependencies_checks_and_leases(self):
         self.seed()
-        self.call("add", "Child", "--row", "UI", "--from", "1", "--check", "The gate is loaded in game")
+        self.call("finding", "Child", "--row", "UI", "--from", "1", "--sev", "S1", "--director",
+                  "--evidence", "gate.png", "--check", "The gate is loaded in game")
         self.call("add", "Consumer", "--row", "UI", "--after", "1", "--check", "The main menu still opens")
         self.call("start", "2", "--owner", "prep", who="codex")
         adapter.update_lease(SimpleNamespace(resource="blender:slot_a", action="claim", task=2, owner="task_2"), self.root)

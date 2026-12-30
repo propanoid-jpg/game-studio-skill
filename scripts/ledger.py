@@ -554,7 +554,7 @@ def failed_proofs(events):
     return proofs
 
 
-def review_warning(con, tid, brief="", role="", history=None):
+def review_warning(con, tid, brief="", role="", history=None, *, advisory=False):
     """A repeated failure of one open check warrants triage. Separate checks often share a review."""
     if not tid:
         return
@@ -583,6 +583,16 @@ def review_warning(con, tid, brief="", role="", history=None):
     check, defect = key
     count = len(failures[key])
     if count < 2:
+        if advisory:
+            # Distinct defects can share a broad criterion. Flag repeated passes
+            # through review without treating them as identical launch blockers.
+            counts = {}
+            for (number, _), times in failures.items():
+                counts[number] = counts.get(number, 0) + len(times)
+            number = max(counts, key=counts.get)
+            if counts[number] >= STUCK:
+                return (f"Check {number} has {counts[number]} failures across different defects. "
+                        "Inspect the full criterion, group remaining repairs on this ID and verify together.")
         return
     prefix = f"Task {tid} check {check} failed {count} times" + (f" for {defect}" if defect else "") + ". "
     if defect and not target:
@@ -646,7 +656,7 @@ def detail(con, tid, history):
         print("Closed. Record new work with finding --from", tid)
         return
     problem = completion_problem(con, tid)
-    warning = review_warning(con, tid, history=history)
+    warning = review_warning(con, tid, history=history, advisory=True)
     if warning:
         print(warning)
     print(problem or "Acceptance requirements met. Verify the evidence before accepting.")
@@ -718,6 +728,37 @@ def rewritten(con, tid=None):
     return [r for r in con.execute(
         f"SELECT c.task, count(*) FROM checks c JOIN tasks t ON t.id=c.task WHERE c.state='replaced' AND t.status"
         f" NOT IN {CLOSED} GROUP BY c.task HAVING count(*)>=? ORDER BY c.task", (REWRITES,)) if ids is None or r[0] in ids]
+
+
+def plan_task(con, project, args):
+    """Serialize the Hybrid scope check and insertion across directors."""
+    import codex_adapter
+    major = codex_adapter.major_review(project)
+    with con:
+        con.execute("BEGIN IMMEDIATE")
+        note = args.note
+        if major:
+            needs = parse_ids(con, args.after)
+            if args.parent.lower() != "none":
+                if not args.parent.isdecimal():
+                    sys.exit("ledger: --from takes a task ID or none.")
+                parent = int(args.parent)
+                need_task(con, parent)
+                if parent not in needs:
+                    sys.exit(f"ledger: no task created. Fix on task {parent}. Run show {parent}, use check fail "
+                             "for a broken criterion (reopens done) or check add for missing criteria on open work. "
+                             "Finish existing blockers first. Do not retry as a standalone task or review.")
+            elif not needs and not args.independent.strip():
+                active = con.execute(f"SELECT id FROM tasks WHERE row=? AND {HOLDS} ORDER BY id LIMIT 8",
+                                     (args.row,)).fetchall()
+                if active:
+                    ids = " ".join(str(i) for i, in active)
+                    sys.exit(f"ledger: no task created. Inspect existing work with focus {ids}. Fix on the matching "
+                             "ID. Only for a separate requested outcome use --independent with the reason.")
+        if args.independent.strip():
+            note = " | ".join(filter(None, [note, "Independent outcome: " + args.independent.strip()]))
+        return add_task(con, args.title, args.row, note=note, pri=args.pri, after=args.after,
+                        parent=args.parent, checks=args.check)
 
 
 def add_task(con, title, row, kind="task", sev="", evidence="", note="", status="queued", pri=2, after="",
@@ -1111,7 +1152,7 @@ def focus_task(con, project, tid, history, affected):
         warnings.append("blocking follow-ups")
     if not waits and any(c["action"] != "inspect" for c in checks):
         warnings.append("verification needed")
-    triage = review_warning(con, tid, history=history)
+    triage = review_warning(con, tid, history=history, advisory=True)
     if triage:
         warnings.append(triage)
     return dict(id=tid, title=short(title, 160), row=row, status=st, agent=agent, owner=owner, parent=parent,
@@ -1448,6 +1489,8 @@ def main(argv=None):
     s.add_argument("--open", action="store_true", help="list: open rows only")
 
     s = sub.add_parser("add", help="add a task to a scope row")
+    s.add_argument("--independent", default="", metavar="REASON",
+                   help="why this requested outcome is separate from open work on the row")
     s.add_argument("title")
     s.add_argument("--row", required=True)
     s.add_argument("--note", default="")
@@ -1695,7 +1738,7 @@ def main(argv=None):
                      HOLDS, HOLDS, f"HAVING count(t.id)=0 OR sum({HOLDS})>0" if a.open else "")
             show(con.execute(q).fetchall())
     elif a.cmd == "add":
-        print(add_task(con, a.title, a.row, note=a.note, pri=a.pri, after=a.after, parent=a.parent, checks=a.check))
+        print(plan_task(con, d.resolve().parent.parent, a))
     elif a.cmd == "pri":
         need_task(con, a.id)
         write(con, "UPDATE tasks SET pri=?, updated=? WHERE id=?", (a.value, now(), a.id))

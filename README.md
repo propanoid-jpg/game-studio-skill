@@ -76,6 +76,9 @@ See [the director workflow](skills/game-studio/references/hybrid.md).
 For major-only review, put `` - `hybrid_review` `major` `` under **Worker hard limits** in
 the project's `project.md`. Reviewers report ranked observations. The director handles
 S0/S1 on the original task and leaves minor issues and polish in the report.
+In this mode `add --from ID` requires a review waiting on that ID via `--after`.
+Use `check fail` to reopen a broken criterion. For a separate requested outcome
+without dependencies on an active row, supply `--independent "reason"` to `add`.
 Omit the setting or use `all` for the existing workflow.
 
 ### Batch verification
@@ -551,6 +554,10 @@ reopened work reflected in the remaining total. History starts at the first reco
 
 ## Changelog
 
+- **1.44.3** keeps Hybrid major repairs on their original task, requires a reason
+  for independent parallel work on an active row and leaves spare slots idle.
+  `focus` and `show` flag a criterion with five or more failures across distinct
+  defects so the director can group the remaining work without blocking launches.
 - **1.44.2** retires verified ready T3 worktrees immediately on worker return under
   `worktree_cleanup` `remove` and inspects, merges or resumes their commits directly from `.git`,
   eliminating disk backlog when returned handoffs queue ahead of integration.
