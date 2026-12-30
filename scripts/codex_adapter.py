@@ -213,15 +213,14 @@ def antigravity_rule(mode="studio"):
 def direct_block(mode="direct"):
     if mode == "hybrid":
         return BEGIN + "\n## Hybrid mode\n" + (
-            f"Before /goal or backlog work read {ROOT / 'skills/game-studio/references/hybrid.md'}. "
-            "For Codex goals, explicitly delegate independent tasks to subagents. Run refill --goal ID or --row KEY. "
-            "Use safe native and T3 slots for existing independent work. Keep repairs on the same ID. "
-            "Leave excess slots idle. Read studio-t3 in T3. "
-            "Record goal decisions. Workers follow only their brief.\n"
-            "Do individual requests directly. Follow project.md limits and review. In milestone build first, check together, "
-            "group fixes, recheck affected cases only. On pause run hold --mine first.\n"
+            "Finish the current milestone. Do not split one outcome into tasks. Fix and verify on the original ID.\n"
+            f"Before /goal or backlog read {ROOT / 'skills/game-studio/references/hybrid.md'}. "
+            "Run refill --goal ID or --row KEY. For Codex goals delegate existing independent work to subagents. "
+            "Leave spare slots idle. In T3 read studio-t3. Record decisions. Workers follow only their brief.\n"
+            "Handle single requests directly. Follow project.md limits and review. Batch milestone checks and fixes. "
+            "Retest affected cases only. Pause with hold --mine first.\n"
             f'Use python "{ROOT / "scripts/ledger.py"}" for changes. '
-            "Reuse or add a task with --check. Run show ID. Use --execution direct for own work. "
+            "Run show ID. Use add --check only for new outcomes. Use --execution direct for own work. "
             "Record proof, accept or requeue. Report IDs and tests. Explicit Studio uses game-studio.\n"
         ) + END + "\n"
     routing = (

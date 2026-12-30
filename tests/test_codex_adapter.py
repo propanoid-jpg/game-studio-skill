@@ -216,6 +216,16 @@ class AdapterTests(unittest.TestCase):
         a.lease(args)
         self.assertFalse((self.project / ".claude/game-studio/ledger.db").exists())
 
+    def test_hybrid_milestone_rule_survives_reinstall(self):
+        a.install(self.project, mode="hybrid")
+        path = self.project / "AGENTS.md"
+        original = path.read_text(encoding="utf-8")
+        self.assertEqual(original.count("Finish the current milestone."), 1)
+        self.assertIn("Do not split one outcome into tasks. Fix and verify on the original ID.", original)
+        a.install(self.project, "antigravity")
+        a.install(self.project)
+        self.assertEqual(path.read_text(encoding="utf-8"), original)
+
     def test_verification_checkpoint(self):
         a.install(self.project, mode="hybrid")
         config = a.project_config(self.project)
