@@ -14,6 +14,7 @@ LEDGER = {
     "hold": "hold --mine  |  hold  (every coordinator; resume only when authorised with hold --off)",
     "dump": "dump", "audit": "audit evidence", "snapshot": 'snapshot -m "Reviewed milestone"',
     "row": 'row add MAP "Town map"  |  row import rows.tsv  |  row list --open  |  row milestone Alpha MAP',
+    "milestone": 'milestone list  |  milestone close "Act I"  |  milestone reopen "Act I"',
     "add": 'add "Fix map" --row MAP --check "Town map opens from every gate"',
     "finding": 'finding "Gate hides map" --from 42 --sev S1 --evidence evidence/gate.png --check "Map visible under gate menu"',
     "check": 'check list 42  |  check add 42 "Map opens from every gate"  |  check pass 42 1 --evidence evidence/map.png  |  check fail 42 1 --note "Gate hides map"  |  check invalidate 42 2 --note "Camera moved"  |  check replace 42 1 "Map opens at both new gates" --why "Map changed"',

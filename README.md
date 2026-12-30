@@ -520,6 +520,15 @@ same task always gets the same arm. The report separates assigned arms, actual
 model mismatches, usage, acceptance and failures. Keep normal review gates and
 escalate substantive failures. Never run a task twice just for the comparison.
 
+## Closing milestone scope
+
+Use `python scripts/ledger.py milestone list` to see which milestones accept new work.
+After acceptance, run `python scripts/ledger.py milestone close "Act I"` to freeze its scope.
+Completion percentages still reflect the tasks. A lock prevents adding or importing rows,
+reassigning rows or tasks into the milestone, and adding tasks or findings to its rows.
+Existing items can still be reviewed or moved out. The lock survives a ledger restore.
+Use `python scripts/ledger.py milestone reopen "Act I"` to allow additions again.
+
 ## Live dashboard
 
 `scripts/dashboard.py` serves a live page on `127.0.0.1`. The overview shows seven totals,
@@ -542,6 +551,7 @@ reopened work reflected in the remaining total. History starts at the first reco
 
 ## Changelog
 
+- **1.44.0** adds explicit milestone locks to the ledger and makes row imports atomic.
 - **1.43.1** unlinks disposable and `.validation/` directory links before releasing worktrees,
   treats `__pycache__/` as disposable, excludes disposable `.validation/` caches from preserved
   proof, retires accepted native and clean superseded predecessor worktrees on `done`, and adds

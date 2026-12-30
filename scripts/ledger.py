@@ -20,6 +20,8 @@ from pathlib import Path
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS rows (
   key TEXT PRIMARY KEY, title TEXT NOT NULL, milestone TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS closed_milestones (
+  key TEXT PRIMARY KEY, name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS tasks (
   id INTEGER PRIMARY KEY, row TEXT REFERENCES rows(key), title TEXT NOT NULL,
   kind TEXT NOT NULL DEFAULT 'task' CHECK (kind IN ('task','finding')),
@@ -342,9 +344,48 @@ def write(con, sql, args=()):
         raise
 
 
-def need_row(con, key):
-    if key is not None and not con.execute("SELECT 1 FROM rows WHERE key=?", (key,)).fetchone():
+def need_row(con, key, *, destination=False):
+    if key is None:  # A finding can be unplaced until the coordinator identifies its row.
+        return
+    result = con.execute("SELECT milestone FROM rows WHERE key=?", (key,)).fetchone()
+    if not result:
         sys.exit(f"ledger: no scope row '{key}' (see: row list).")
+    if destination:
+        need_open_milestone(con, result[0])
+
+
+def milestone_key(name):
+    return " ".join(name.split()).casefold()
+
+
+def need_open_milestone(con, name):
+    if name:
+        locked = con.execute("SELECT name FROM closed_milestones WHERE key=?", (milestone_key(name),)).fetchone()
+        if locked:
+            sys.exit(f'ledger: milestone "{locked[0]}" is closed. Choose an open milestone or explicitly reopen '
+                     f'with ledger.py milestone reopen "{locked[0]}".')
+
+
+def milestone_command(con, action, name):
+    """A scope lock is explicit. Progress and work already assigned to a row are unchanged."""
+    if (action == "list") != (name is None) or (name is not None and not name.strip()):
+        sys.exit('ledger: milestone list | milestone close NAME | milestone reopen NAME')
+    with con:
+        con.execute("BEGIN" if action == "list" else "BEGIN IMMEDIATE")
+        names = {milestone_key(m): m for m, in con.execute("SELECT DISTINCT milestone FROM rows WHERE milestone<>''")}
+        closed = dict(con.execute("SELECT key, name FROM closed_milestones"))
+        names.update(closed)  # Still addressable after the last row moves out.
+        if action == "list":
+            show((names[k], "CLOSED" if k in closed else "OPEN") for k in sorted(names))
+            return
+        key = milestone_key(name)
+        if key not in names:
+            sys.exit(f'ledger: unknown milestone "{name}". See ledger.py milestone list.')
+        if action == "close":
+            con.execute("INSERT OR IGNORE INTO closed_milestones VALUES(?,?)", (key, names[key]))
+        else:
+            con.execute("DELETE FROM closed_milestones WHERE key=?", (key,))
+    print(f'{names[key]} | {"CLOSED" if action == "close" else "OPEN"}')
 
 
 def need_task(con, tid):
@@ -684,6 +725,10 @@ def add_task(con, title, row, kind="task", sev="", evidence="", note="", status=
     """Returns the line to print. A third generation of follow-ups is not a new item: it goes on
     the first task of its chain, which opens again, so a chain cannot run on forever. An S2/S3
     finding from a review, or past the cap on its first task, is nice to have: it holds nothing."""
+    if not con.in_transaction:
+        with con:
+            con.execute("BEGIN IMMEDIATE")
+            return add_task(con, title, row, kind, sev, evidence, note, status, pri, after, parent, checks)
     if str(parent or "none").lower() == "none":
         parent = None
     else:
@@ -693,7 +738,7 @@ def add_task(con, title, row, kind="task", sev="", evidence="", note="", status=
             sys.exit("ledger: --from takes the ID of the task this came out of, or none.")
         need_task(con, parent)
         row = row or con.execute("SELECT row FROM tasks WHERE id=?", (parent,)).fetchone()[0]
-    need_row(con, row)
+    need_row(con, row, destination=True)
     vet_checks(checks)
     needs = parse_ids(con, after)
     t = now()
@@ -713,6 +758,7 @@ def add_task(con, title, row, kind="task", sev="", evidence="", note="", status=
         review = kind == "task" and parent in needs  # a review adds no work to the chain, so it is never folded
         if not nice and not review and len(ids) > DEPTH and (
                 original := con.execute("SELECT status FROM tasks WHERE id=?", (first,)).fetchone()[0]) != "deferred":
+            need_row(con, con.execute("SELECT row FROM tasks WHERE id=?", (first,)).fetchone()[0], destination=True)
             what = " ".join(x for x in (f"[{kind} {sev}".strip() + f" from task {parent}, {t}]", title, evidence) if x)
             write(con, "UPDATE tasks SET status=CASE status WHEN 'done' THEN 'queued' ELSE status END, updated=?,"
                   " note=trim(note || ' | ' || ?, ' |') WHERE id=?", (t, what, first))
@@ -1390,6 +1436,10 @@ def main(argv=None):
     s = sub.add_parser("snapshot", help="commit ledger.sql locally, including the whole tree in shared mode only")
     s.add_argument("-m", "--message", default="")
 
+    s = sub.add_parser("milestone", help="list, close or reopen a named milestone for new scope")
+    s.add_argument("action", choices=["list", "close", "reopen"])
+    s.add_argument("name", nargs="?", help="existing milestone name for close or reopen")
+
     s = sub.add_parser("row", help="scope rows: add | import | list | milestone")
     s.add_argument("action", choices=["add", "import", "list", "milestone"])
     s.add_argument("args", nargs="*", help="add: KEY TITLE | import: FILE (key<TAB>title[<TAB>DONE]) | list | "
@@ -1594,35 +1644,48 @@ def main(argv=None):
         audit(con, d, a.evidence_dir)
     elif a.cmd == "snapshot":
         snapshot(con, d, a.message)
+    elif a.cmd == "milestone":
+        milestone_command(con, a.action, a.name)
     elif a.cmd == "row":
         if a.action == "add":
             if len(a.args) != 2:
                 sys.exit("ledger: row add KEY TITLE")
-            write(con, "INSERT INTO rows(key,title,milestone) VALUES(?,?,?)", (*a.args, a.milestone))
+            with con:
+                con.execute("BEGIN IMMEDIATE")
+                need_open_milestone(con, a.milestone)
+                con.execute("INSERT INTO rows(key,title,milestone) VALUES(?,?,?)", (*a.args, a.milestone.strip()))
             print(f"row {a.args[0]} added")
         elif a.action == "import":
             if len(a.args) != 1:
                 sys.exit("ledger: row import FILE")
             count = 0
-            for line in Path(a.args[0]).read_text(encoding="utf-8").splitlines():
-                f = [x.strip() for x in line.split("\t")]
-                if len(f) < 2 or not f[0]:
-                    continue
-                write(con, "INSERT OR IGNORE INTO rows(key,title,milestone) VALUES(?,?,?)", (f[0], f[1], a.milestone))
-                if len(f) > 2 and f[2].upper() == "DONE" and not con.execute(
-                        "SELECT 1 FROM tasks WHERE row=?", (f[0],)).fetchone():
-                    add_task(con, "imported as done", f[0], status="done")
-                count += 1
+            lines = Path(a.args[0]).read_text(encoding="utf-8").splitlines()
+            with con:
+                con.execute("BEGIN IMMEDIATE")
+                need_open_milestone(con, a.milestone)
+                for line in lines:
+                    f = [x.strip() for x in line.split("\t")]
+                    if len(f) < 2 or not f[0]:
+                        continue
+                    con.execute("INSERT OR IGNORE INTO rows(key,title,milestone) VALUES(?,?,?)",
+                                (f[0], f[1], a.milestone.strip()))
+                    if len(f) > 2 and f[2].upper() == "DONE" and not con.execute(
+                            "SELECT 1 FROM tasks WHERE row=?", (f[0],)).fetchone():
+                        add_task(con, "imported as done", f[0], status="done")
+                    count += 1
             print(f"{count} rows imported; {status_line(con)}")
         elif a.action == "milestone":
             if not a.args or not a.args[0].strip():
                 sys.exit("ledger: row milestone NAME [KEY ...]")
             name, keys = a.args[0].strip(), a.args[1:]
-            for key in keys:
-                need_row(con, key)
-            marks = ",".join("?" * len(keys))
-            n = write(con, f"UPDATE rows SET milestone=? WHERE key IN ({marks})" if keys else
-                      "UPDATE rows SET milestone=? WHERE milestone=''", (name, *keys)).rowcount
+            with con:
+                con.execute("BEGIN IMMEDIATE")
+                need_open_milestone(con, name)
+                for key in keys:
+                    need_row(con, key)
+                marks = ",".join("?" * len(keys))
+                n = con.execute(f"UPDATE rows SET milestone=? WHERE key IN ({marks})" if keys else
+                                "UPDATE rows SET milestone=? WHERE milestone=''", (name, *keys)).rowcount
             emit(con, "milestone", name=name, rows=n)
             print(f"{n} rows now belong to milestone {name}")
         else:
@@ -1880,9 +1943,11 @@ def main(argv=None):
                   (now(), f"also reported by task {a.by}: real work", a.id))
             print(f"finding {a.id} is real work again and holds its row; {status_line(con)}")
     elif a.cmd == "move":
-        need_task(con, a.id)
-        need_row(con, a.row)
-        write(con, "UPDATE tasks SET row=?, updated=? WHERE id=?", (a.row, now(), a.id))
+        with con:
+            con.execute("BEGIN IMMEDIATE")
+            need_task(con, a.id)
+            need_row(con, a.row, destination=True)
+            con.execute("UPDATE tasks SET row=?, updated=? WHERE id=?", (a.row, now(), a.id))
         print(f"task {a.id} on row {a.row}")
     elif a.cmd == "list":
         where, args = [], []

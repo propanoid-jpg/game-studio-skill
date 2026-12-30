@@ -2,6 +2,14 @@
 
 Run from the game root. Prefix each command below with Python and the absolute path to the plugin's scripts folder. Substitute real IDs, paths and evidence. Use --help at either command level. Examples separated by | are alternatives. Never paste an example as a batch. A coordinator changes task state. Workers report findings under their own brief.
 
+## Milestone scope
+
+Use `ledger.py milestone list` for scope locks. Row progress is counted separately.
+`ledger.py milestone close NAME` prevents additions and moves into that milestone,
+including imported rows and inherited or folded findings. Existing tasks remain visible.
+Choose an open destination for new work. Use `ledger.py milestone reopen NAME` only
+when the scope is being reopened. Quote names containing spaces.
+
 ## Coordinator loop
 
 In `milestone` follow [batch verification](qa.md#batch-verification). For multiple owners

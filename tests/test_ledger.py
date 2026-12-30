@@ -102,6 +102,72 @@ class LedgerTests(unittest.TestCase):
         self.run_ledger("move", "1", "--row", "7")
         self.assertIn("(0 without a row)", self.run_ledger("status"))
 
+    def test_closed_milestone_guards_every_scope_destination_until_reopened(self):
+        self.run_ledger("row", "add", "A", "Town", "--milestone", "Act I")
+        self.run_ledger("row", "add", "B", "Next town")
+        self.run_ledger("add", "build town", "--row", "A")
+        self.run_ledger("add", "finish road", "--row", "B")
+        self.run_ledger("done", "1")
+        self.assertIn("Act I | OPEN", self.run_ledger("milestone", "list"))
+        self.assertIn("unknown milestone", self.run_ledger("milestone", "close", "Act V", ok=False))
+        self.run_ledger("milestone", "close", "Act I")
+        self.run_ledger("dump")
+        (self.studio / "ledger.db").unlink()
+        self.assertIn("Act I | CLOSED", self.run_ledger("milestone", "list"))
+        tsv = Path(self.project, "rows.tsv")
+        tsv.write_text("C\tThird town\tDONE\nD\tBridge\n", encoding="utf-8")
+        for command in [
+            ("row", "add", "C", "Gate", "--milestone", " act  i "),
+            ("row", "import", str(tsv), "--milestone", "Act I"),
+            ("row", "milestone", "Act I", "B"),
+            ("row", "milestone", "Act I"),
+            ("add", "extension", "--row", "A"),
+            ("finding", "broken gate", "--from", "none", "--row", "A"),
+            ("finding", "inherited", "--from", "1", "--sev", "S1"),
+            ("move", "2", "--row", "A"),
+        ]:
+            with self.subTest(command=command):
+                result = self.run_ledger(*command, ok=False)
+                self.assertIn('milestone "Act I" is closed', result)
+                self.assertIn('milestone reopen "Act I"', result)
+        with sqlite3.connect(self.studio / "ledger.db") as con:
+            self.assertEqual(con.execute("SELECT key,milestone FROM rows ORDER BY key").fetchall(),
+                             [("A", "Act I"), ("B", "")])
+            self.assertEqual(con.execute("SELECT row,status FROM tasks ORDER BY id").fetchall(),
+                             [("A", "done"), ("B", "queued")])
+        self.run_ledger("finding", "needs triage", "--from", "none")
+        self.run_ledger("milestone", "reopen", "ACT I")
+        self.run_ledger("row", "import", str(tsv), "--milestone", "Act I")
+        self.run_ledger("row", "milestone", "Act I", "B")
+        self.run_ledger("move", "2", "--row", "A")
+        self.run_ledger("add", "extension", "--row", "A")
+        self.run_ledger("finding", "inherited", "--from", "1", "--sev", "S1")
+        self.assertIn("Act I | OPEN", self.run_ledger("milestone", "list"))
+
+    def test_closed_milestone_checks_folded_followup_and_rolls_back_mixed_import(self):
+        self.run_ledger("row", "add", "A", "Town", "--milestone", "Archived")
+        self.run_ledger("row", "add", "E", "Empty", "--milestone", "Archived")
+        self.run_ledger("row", "add", "B", "Next town", "--milestone", "Current")
+        self.run_ledger("add", "original", "--row", "A")
+        self.run_ledger("add", "follow up", "--row", "B", "--from", "1")
+        self.run_ledger("add", "more", "--row", "B", "--from", "2")
+        self.run_ledger("milestone", "close", "Archived")
+        before = self.run_ledger("show", "1")
+        self.assertIn('milestone "Archived" is closed',
+                      self.run_ledger("finding", "fold", "--from", "3", "--sev", "S1", ok=False))
+        self.assertEqual(before, self.run_ledger("show", "1"))
+        tsv = Path(self.project, "rows.tsv")
+        tsv.write_text("Z\tNew\tDONE\nE\tExisting\tDONE\n", encoding="utf-8")
+        self.assertIn('milestone "Archived" is closed',
+                      self.run_ledger("row", "import", str(tsv), "--milestone", "Current", ok=False))
+        self.assertNotIn("Z |", self.run_ledger("row", "list"))
+        self.assertNotIn("imported as done", self.run_ledger("list", "--all"))
+        self.run_ledger("move", "1", "--row", "B")
+        self.run_ledger("row", "milestone", "Current", "A", "E")
+        self.assertIn("Archived | CLOSED", self.run_ledger("milestone", "list"))
+        self.run_ledger("milestone", "reopen", "Archived")
+        self.run_ledger("row", "add", "Z", "New", "--milestone", "Archived")
+
     def test_import_and_restore_from_the_text_copy(self):
         tsv = Path(self.project, "rows.tsv")
         tsv.write_text("1\tIntro\tDONE\n2\tAct I\tOPEN\n3\tAct II\n", encoding="utf-8")
