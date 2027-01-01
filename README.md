@@ -554,6 +554,8 @@ reopened work reflected in the remaining total. History starts at the first reco
 
 ## Changelog
 
+- **1.45.1** checks Hybrid Claude model eligibility during T3 preparation and native launch.
+  A hardest label or an explicit model flag alone cannot authorise Fable.
 - **1.45.0** adds optional migration coverage, persistent consumer decisions, focused verification
   and context restoration. Projects using the mm provider enable it with
   ``- `migration_guard` `mm``` in project.md. Mark migration tasks with `[migration]` and use

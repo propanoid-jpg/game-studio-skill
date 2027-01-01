@@ -101,12 +101,15 @@ def main():
                 import estimate
                 tid = estimate.brief_features(prompt)["task"]
                 import workspace
-                if tid or workspace.enabled(root):
+                if tid or workspace.enabled(root) or data["tool_input"].get("model") or worker(data) == "designer":
                     con = gate.open_ledger(root)
                     if con is not None:
                         try:
-                            warning = workspace.native_warning(con, root, tid, prompt) or codex_adapter.batch_warning(
-                                root, con, tid, prompt, reserved=workspace.enabled(root))
+                            warning = codex_adapter.claude_warning(
+                                root, con, tid, worker(data), data["tool_input"].get("model"), prompt)
+                            if not warning:
+                                warning = workspace.native_warning(con, root, tid, prompt) or codex_adapter.batch_warning(
+                                    root, con, tid, prompt, reserved=workspace.enabled(root))
                         finally:
                             con.close()
             if warning:

@@ -442,6 +442,47 @@ class T3Tests(unittest.TestCase):
         ledger.write_atomic(t.receipt(self.d, 3), json.dumps(dup))
         self.assertNotEqual(run_check("pass", 1, "node:rev-qa").returncode, 0)
 
+    def test_hybrid_fable_cannot_be_forced_by_tier_or_cli(self):
+        args = self.args
+        args.provider = "claude"
+        args.capabilities = self.root / "catalog.json"
+        args.capabilities.write_text(json.dumps(self.catalog()))
+        for model in (None, "claude-fable-5-2"):
+            args.model = model
+            args.task_file.write_text(f"CHUNK MODEL: {model or 'auto'}; complexity: hardest; reason: S0 D3D12 crash\n")
+            with self.assertRaisesRegex(ValueError, "Fable refused"):
+                t.launch(self.root, args)
+        self.assertFalse(t.receipt(self.d, 1).exists())
+        self.assertEqual(self.con.execute("SELECT status FROM tasks WHERE id=1").fetchone()[0], "queued")
+        self.assertFalse(self.calls)
+
+    def test_fable_exceptions_are_scoped_to_role_and_live_defect(self):
+        line = "CHUNK MODEL: claude-fable-5-2; complexity: hardest; reason: unresolved actor timing\n"
+        def check(role, detail="", task=1):
+            return studio.claude_warning(self.root, self.con, task, role, "claude-fable-5-2", line + detail)
+        self.assertIsNone(check("designer", "FOUNDATION: skills and item scaling"))
+        self.assertTrue(check("feature-dev", "FOUNDATION: timing"))
+        self.assertTrue(check("visual-review"))
+        self.con.execute("UPDATE tasks SET note='external claude-fable-5-2 visual-review' WHERE id=1")
+        self.assertIsNone(check("visual-review"))
+        self.assertTrue(check("feature-dev"))
+        self.assertTrue(check("visual-review", task=2))
+        ledger.emit(self.d, "status", id=1, to="running", note="Studio task")
+        receipt = dict(title="Studio task", agent="codex", worker="claude", role="feature-dev",
+                       provider="claudeAgent", task=1, model="claude-opus-5-6", output=self.handoff)
+        t.receipt(self.d, 1).write_text(json.dumps(receipt))
+        ledger.emit(self.d, "check", id=1, n=1, action="fail", defect="actor", proof="proof.txt")
+        self.assertIsNone(check("feature-dev", "DEFECT: 1 actor"))
+        self.assertTrue(check("feature-dev", "DEFECT: 1 other"))
+        self.assertTrue(check("feature-dev", "DEFECT: 1 actor", task=2))
+        ledger.emit(self.d, "worker_start", task=1, agent="native", role="feature-dev", model="opus")
+        ledger.emit(self.d, "check", id=1, n=1, action="fail", defect="actor", proof="proof.txt")
+        self.assertTrue(check("feature-dev", "DEFECT: 1 actor"))
+        ledger.emit(self.d, "worker_stop", agent="native", waiting=False)
+        self.assertIsNone(check("feature-dev", "DEFECT: 1 actor"))
+        (self.root / "proof.txt").unlink()
+        self.assertTrue(check("feature-dev", "DEFECT: 1 actor"))
+
     def catalog(self, **disabled):
         def provider(name, option, levels, *models):
             return dict(providerInstanceId=name, canRunChildTask=True, canRunCrossProviderChildTask=True,

@@ -433,6 +433,11 @@ def launch(project, args):
     if who == worker == "antigravity" and args.role in ("qa", "visual-review") and studio.caps(project)["external_review"]:
         raise ValueError("Use codex_adapter.py review for this project's external review.")
     args = resolve_brief(args, who, worker)
+    if worker == "claude":
+        with closing(database(project)) as con:
+            warning = studio.claude_warning(project, con, args.task, args.role, args.model, args.task_text)
+        if warning:
+            raise ValueError(warning)
     title = f"Studio #{args.task} {args.role} {os.urandom(6).hex()}"
     record = {"task": args.task, "title": title, "role": args.role, "agent": who,
               "worker": worker, "provider": PROVIDERS[worker], "model": args.model, "options": args.options}

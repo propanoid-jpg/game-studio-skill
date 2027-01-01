@@ -387,8 +387,10 @@ def launch(event, data, root):
         say(event, f"game-studio: launch refused. Ledger task {tid} does not exist.", True)
     import codex_adapter
     import workspace
-    warning = workspace.native_warning(con, root, tid, prompt) or codex_adapter.batch_warning(
-        root, con, tid, prompt, reserved=workspace.enabled(root))
+    warning = codex_adapter.claude_warning(root, con, tid, role, tool_input.get("model"), prompt)
+    if not warning:
+        warning = workspace.native_warning(con, root, tid, prompt) or codex_adapter.batch_warning(
+            root, con, tid, prompt, reserved=workspace.enabled(root))
     if warning:
         say(event, "game-studio: launch refused. " + warning, True)
     if ledger.foreign(con, tid):

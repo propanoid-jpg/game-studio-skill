@@ -78,6 +78,10 @@ when required. Never use a thread to bypass limits or an unavailable approval.
 
 ### Choose the model
 
+For Hybrid Claude workers apply the role and escalation rules in
+[Hybrid](../game-studio/references/hybrid.md) before choosing a tier. T3 checks both
+automatic and exact model requests before reserving a slot. A refusal leaves the task queued.
+
 The tiers in the game-studio skill's "Model choice" section apply here too. Judge the complexity
 of the current chunk and write `CHUNK MODEL: auto; complexity: medium; reason: WHY`. Leave out
 `--model`. The adapter picks the model and puts its exact slug in the worker's brief:

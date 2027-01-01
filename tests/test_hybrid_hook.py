@@ -46,6 +46,14 @@ class HybridHookTests(unittest.TestCase):
     def shell(self, command):
         return self.hook(hook_event_name="PreToolUse", tool_name="Bash", tool_input={"command": command})
 
+    def test_hybrid_fable_needs_more_than_high_severity(self):
+        (self.project / "AGENTS.md").write_text("<!-- game-studio:hybrid -->\n")
+        prompt = "LEDGER: #1\nCHUNK MODEL: fable; complexity: hardest; reason: S0 crash"
+        result = self.hook(hook_event_name="PreToolUse", tool_name="Agent",
+                           tool_input={"model": "fable", "subagent_type": "game-studio-feature-dev", "prompt": prompt})
+        self.assertEqual(result["permissionDecision"], "deny")
+        self.assertIn("Opus", result["permissionDecisionReason"])
+
     def events(self, kind):
         path = self.d / "ledger.db.events"
         lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []

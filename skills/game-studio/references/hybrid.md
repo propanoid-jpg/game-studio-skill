@@ -161,6 +161,14 @@ Only attribute verdicts actually received. Missing or inconclusive verdicts stay
   prep for capture setup, integration for combined checks and visual-review for independent art review.
   In Claude Code give art building, generation, visual review, game code, UI and debugging to `opus`, preparation
   and combined checks to `sonnet`, and call `fable` when `opus` has failed on the same cause.
+  This also applies when a Codex director selects Claude through T3. Use `complex` for
+  unknown-cause debugging, cross-system implementation and visual judgement. High severity,
+  priority and a timeout alone never justify `hardest`. To escalate, record the Opus failure
+  with `check fail ID N --defect KEY --evidence FILE --note WHY` on the same task and put
+  `DEFECT: N KEY` in the new brief. The prior Opus assignment must have returned. Fable also
+  supports foundational design by a designer with a `FOUNDATION: dependent systems` line
+  and an explicitly required Fable review recorded on that task. All Fable briefs include
+  a hardest CHUNK MODEL line with a reason. Return implementation to the appropriate role.
   For the mechanical trial only, when both models are permitted, use `ledger.py focus ID
   --mechanical prep` or `--mechanical integration` for an already warranted delegation
   of fixed commands with explicit expected results. Use the assigned `haiku` or `sonnet`

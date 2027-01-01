@@ -637,6 +637,102 @@ def verification_guidance(project, *, worker=False):
     return f"Verification {mode}: {checkpoint} Preserve required gates. Batch animation frames. Reuse valid proof."
 
 
+def opus_gap(project, con, tid, prompt):
+    """Match the same live defect, its evidence and the preceding Opus assignment."""
+    import ledger
+    from evidence import location
+    match = re.search(r"(?m)^DEFECT:[ \t]*(\d+)[ \t]+([\w.-]+)[ \t]*$", prompt)
+    if not match or not tid:
+        return False
+    number, defect = int(match[1]), match[2]
+    if not con.execute("SELECT 1 FROM checks WHERE task=? AND n=? AND state='open'", (tid, number)).fetchone():
+        return False
+    d = project / ".claude/game-studio"
+    last = None
+    returned = False
+    failed = None
+    try:
+        with (d / ledger.EVENTS).open("rb") as events:
+            for raw in events:
+                if not any(tag in raw for tag in (b'"worker_start"', b'"worker_stop"', b'"status"', b'"check"')):
+                    continue
+                try:
+                    event = json.loads(raw)
+                except ValueError:
+                    continue
+                if not isinstance(event, dict):
+                    continue
+                kind = event.get("kind")
+                if kind == "status" and event.get("id") == tid and event.get("to") == "running":
+                    # Claude's foreground hook can log worker_start just before its ledger transition.
+                    if (last and last["kind"] == "worker_start" and not event.get("note")
+                            and event.get("owner") == last.get("role") and not failed):
+                        continue
+                    last, failed, returned = event, None, False
+                elif kind == "worker_start" and event.get("task") == tid:
+                    last, failed, returned = event, None, False
+                elif (kind == "worker_stop" and last and last.get("agent")
+                      and event.get("agent") == last["agent"] and not event.get("waiting")):
+                    returned = True
+                elif kind == "check" and event.get("id") == tid and event.get("n") == number:
+                    failed = event if event.get("action") == "fail" and event.get("defect") == defect else None
+        if not last or not failed or location(project, failed.get("proof")) != "file":
+            return False
+        if last["kind"] == "worker_start":
+            if not returned:
+                return False
+            model = last.get("model")
+        else:
+            import t3_adapter
+            receipt = t3_adapter.read_receipt(t3_adapter.receipt(d, tid), tid)
+            if (receipt["title"] != last.get("note") or receipt.get("provider") != "claudeAgent"
+                    or not receipt.get("output") or receipt["output"].get("task") != tid):
+                return False
+            model = receipt["model"]
+        return bool(re.fullmatch(r"(?:claude-)?opus(?:-[\d-]+)?", model or "", re.I))
+    except (OSError, ValueError, AttributeError, TypeError):
+        return False
+
+
+def claude_warning(project, con, tid, role_name, model, prompt):
+    """Hybrid Claude routing applies to exact model names as well as automatic choices."""
+    rules = project / "AGENTS.md"
+    if not rules.is_file() or project_mode(read(rules)) != "hybrid":
+        return
+    if str(model).lower() == "inherit":
+        return "Select the Hybrid worker model explicitly. Inheriting a director model bypasses role selection."
+    if not model and role_name == "designer":
+        model = "fable"
+    family = re.search(r"(?:^|[-/:])(haiku|sonnet|opus|fable)(?:$|[-.:/])", str(model or ""), re.I)
+    if not family:
+        return
+    family = family[1].lower()
+    if family != "fable":
+        if role_name in ("feature-dev", "ui-dev") and family != "opus":
+            return "Hybrid Claude feature and UI work requires Opus."
+        return
+    lines = re.findall(r"(?mi)^[ \t]*CHUNK MODEL:[ \t]*[^;\r\n]+;[ \t]*complexity:[ \t]*hardest;"
+                       r"[ \t]*reason:[ \t]*(\S[^\r\n]*)$", prompt)
+    if len(lines) != 1:
+        return "Hybrid Fable requires one hardest CHUNK MODEL line and a specific reason."
+    if role_name == "designer" and re.search(r"(?m)^FOUNDATION:[ \t]*\S.+$", prompt):
+        return
+    if tid and role_name in ("visual-review", "qa"):
+        # Only an explicit review requirement on this task. Never infer it from global settings.
+        requirements = con.execute("SELECT title FROM tasks WHERE id=? UNION ALL "
+                                   "SELECT text FROM checks WHERE task=? AND state='open' UNION ALL "
+                                   "SELECT note FROM tasks WHERE id=?", (tid, tid, tid))
+        requirement = r"(?i)\b(?:external |independent |required )?(?:claude-)?fable(?:-[\d-]+)? (?:visual-)?review\b"
+        if any(re.search(requirement, row[0]) for row in requirements):
+            return
+    if opus_gap(project, con, tid, prompt):
+        return
+    return ("Hybrid Fable refused. Use the role default for this chunk. Severity and hardest alone do not "
+            "qualify. Escalation needs a documented Opus failure on this task, an open failed check with "
+            "--defect and --evidence FILE, and the matching DEFECT: number key. Foundational design requires "
+            "designer and FOUNDATION: dependent systems. A Fable review must be explicit in the task or open check.")
+
+
 def batch_warning(project, con, tid, prompt, *, reserved=False):
     """Validate a shared check assignment, including stale launches after a builder returned."""
     ledger, _ = studio()
