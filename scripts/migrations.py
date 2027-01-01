@@ -59,7 +59,8 @@ def summary(con, tid):
     pending.sort(key=lambda p: p not in direct)
     return (f"Migration #{tid} {plan['old']} -> {plan['new']}. Decisions: {plan['decisions']}. "
             f"Pending {len(pending)}/{len(plan['states'])} ({len(direct.intersection(pending))} direct): {pending[:6]}. "
-            f"Verified: {list(plan['proof'])}. Remaining: {sorted(set(plan['tests']) - plan['proof'].keys())}. "
+            f"Verified: {list(plan['proof'])}. Pending evidence review: {list(plan.get('candidates', {}))}. "
+            f"Remaining: {sorted(set(plan['tests']) - plan['proof'].keys() - plan.get('candidates', {}).keys())}. "
             f"Blockers: {plan['blockers'][:4]}. Refresh with mm migration scan {tid}.")
 
 
@@ -175,7 +176,8 @@ def scan(project, plan):
     if not tests:
         errors.append("No affected behavior cases")
     if states != plan["states"] or sorted(tests) != plan["tests"] or errors:
-        plan["proof"].clear()
+        from migration_mm import retain
+        retain(plan)
     plan.update(states=states, tests=sorted(tests), blockers=errors)
     return errors
 
@@ -237,7 +239,8 @@ def extend(project, plan, args):
             plan["paths"].append(path)
     if not plan["decisions"]:
         sys.exit("Record the new ownership contract with --decision.")
-    plan["proof"].clear()
+    from migration_mm import retain
+    retain(plan)
 
 
 def command(con, args):
@@ -298,7 +301,7 @@ def command(con, args):
                 raise ValueError("Migration inputs changed during verification.")
             plan["verified_at"] = head
         except (ValueError, OSError, subprocess.SubprocessError) as exc:
-            plan["proof"].clear()
+            migration_mm.retain(plan)
             errors.append(str(exc))
     payload = json.dumps(plan, ensure_ascii=False)
     with con:

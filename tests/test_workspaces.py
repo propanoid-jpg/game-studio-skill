@@ -135,6 +135,30 @@ def test_worker_baseline_grant_and_hook_delivery(repo, capsys):
             "args": {"CommandLine": case, "Cwd": str(b)}}})["reason"]
 
 
+def test_worker_receipts_staged_before_early_removal(repo, monkeypatch):
+    import migration_mm
+    main, con = repo
+    project = main / ".claude/game-studio/project.md"
+    project.write_text(project.read_text() + "- `migration_guard` `mm`\n- `worktree_cleanup` `remove`\n")
+    w.save(main, None, "enable portable checks", [".claude/game-studio/project.md"])
+    tree, run = launch(main, con, 1, "src/")
+    index = tree / ".validation/mm/verification.sqlite"
+    index.parent.mkdir(parents=True)
+    index.touch()
+    (tree / "src").mkdir()
+    (tree / "src/script").write_text("updated")
+    tip = w.save(tree, 1, "edit", [], run)["commit"]
+    def stage(root, reason, *args):
+        assert index.exists() and root == main
+        assert args == ("cache", "stage-worker", str(tree))
+        return {"staged": 2}
+    monkeypatch.setattr(migration_mm, "mm", stage)
+    monkeypatch.setattr(w, "native_tree", lambda *args: False)
+    out = w.returned(con, main, 1, run, tip, ready=True, evidence=["src/script"])
+    assert out["worker_tests"] == {"staged": 2}
+    assert out["retired"] and not tree.exists()
+
+
 def test_two_workers_and_coordinator(repo):
     main, con = repo
     d = main / ".claude/game-studio"

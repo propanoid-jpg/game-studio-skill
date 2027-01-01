@@ -559,6 +559,9 @@ reopened work reflected in the remaining total. History starts at the first reco
 
 ## Changelog
 
+- **1.46.1** stages eligible mm test results before worker cleanup. Migration verification
+  revalidates completed cases together and schedules only missing or invalid cases.
+  Update the project's mm executable with support for `cache stage-worker` and `migration reusable`.
 - **1.46.0** enforces verification permissions on assigned worktree shell calls in Claude,
   Codex and Antigravity. Directors can extend the active assignment without relaunching it.
 - **1.45.1** checks Hybrid Claude model eligibility during T3 preparation and native launch.

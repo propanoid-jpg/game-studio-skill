@@ -109,8 +109,15 @@ the host hooks. Shared readers and directors remain responsible for their own bu
    tracked tree and index. A changed branch, unexpected files, overlapping changes or conflicts
    require review. Never reset, stash or overwrite another owner's files. The command merges
    only the pinned tip locally and verifies its ancestry. No check passes automatically.
-3. Stage builders only after integration. Verify the combined result at the planned checkpoint.
-   Record checks and close accepted tasks. Requeue repairs with the relevant proof and paths.
+3. Stage builders only after integration. Compare each acceptance criterion with the preserved
+   evidence. Credit matching results once. A worker return, different checkout or merge commit
+   alone gives no reason to repeat a run. Before a rerun name the missing case, failed assertion
+   or changed dependency. Verify shared interactions once at the planned checkpoint.
+   For mm migrations the adapter stages eligible test receipts before cleanup. Check
+   `worker_tests` on return or integration. The normal runner verifies inputs and logs before
+   reuse. Use migration verification directly, without running its individual tests first.
+   Preserve independent review, required hardware checks and measurements. Record checks and
+   close accepted tasks. Requeue repairs with the relevant proof and paths.
 4. On `ledger.py done` the director automatically preserves non-disposable `.validation/`
    evidence, unlinks symlinks/junctions inside `worktree_disposable` and `.validation/`,
    purges disposable caches, removes accepted native trees and clean superseded predecessor

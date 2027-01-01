@@ -134,6 +134,39 @@ class MigrationTests(unittest.TestCase):
             ledger.set_status(self.con, 1, "done")
         self.assertEqual(self.con.execute("SELECT status FROM tasks").fetchone()[0], "done")
 
+    def test_retry_keeps_completed_steps_and_rechecks_only_missing_cases(self):
+        self.migrate()
+        self.run_action("extend", "--case", "mm/scripts/*=test_other")
+        first = {"dir": "one", "cache": {"key": "one", "proof": "a"}, "summary": ["ok"]}
+        second = {"dir": "two", "cache": {"key": "two", "proof": "b"}, "summary": ["ok"]}
+        gate = [{}, {"shaders": True}, {"key": "parse"}]
+        partial = migration_mm.BatchFailure("interrupted", {
+            "steps": [{"step": 1, "status": "failed"}, {"step": 2, "status": "completed"}],
+            "results": [second]})
+        with patch.object(migration_mm, "mm", side_effect=[*gate, partial]):
+            with self.assertRaisesRegex(SystemExit, "interrupted"):
+                self.run_action("verify")
+        saved = migrations.load(self.con, 1)
+        self.assertFalse(saved["proof"])
+        self.assertEqual(saved["candidates"], {"test_other": second})
+        with self.assertRaisesRegex(SystemExit, "missing"):
+            migrations.guard(self.con, 1, "done")
+        with patch.object(migration_mm, "mm", side_effect=[
+                *gate, {"retained": ["test_other"]}, [first], {"valid": True}]) as calls:
+            saved = self.run_action("verify")
+            self.assertEqual(calls.call_args_list[4].kwargs["payload"], [["test", "test_move"]])
+            self.assertEqual(saved["proof"], {"test_move": first, "test_other": second})
+        self.run_action("extend", "--decision", "Keep the existing contract")
+        with patch.object(migration_mm, "mm", side_effect=[
+                *gate, {"retained": ["test_move", "test_other"]}, {"valid": True}]) as calls:
+            saved = self.run_action("verify")
+            self.assertFalse(saved["verification"]["requested"])
+            self.assertFalse(any(call.args[2] == "batch" for call in calls.call_args_list))
+        with patch.object(migration_mm, "mm", side_effect=[
+                *gate, {"retained": ["test_move"]}, [second], {"valid": True}]) as calls:
+            self.run_action("verify")
+            self.assertEqual(calls.call_args_list[4].kwargs["payload"], [["test", "test_other"]])
+
     def test_rejected_inputs_and_missing_ban(self):
         for value in ("*=test_parse_all", "*=test_x --dry-run", "*=test_a & echo", "*=test_a --qa-task 42"):
             with self.assertRaises(SystemExit):

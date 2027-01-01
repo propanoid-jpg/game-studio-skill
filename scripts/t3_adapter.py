@@ -736,7 +736,9 @@ def collect_one(project, record, rows, output=None):
     workspace_result = save_run(project, record, result["handoff"])
     if workspace_result:
         result["workspace"] = workspace_result
-    result["action"] = "Worker slot released. Review evidence independently. Checks and leases are unchanged."
+    result["action"] = ("Worker slot released. Review the saved evidence. Credit valid results against each check. "
+                        "Run only missing cases or those invalidated by a specific change. "
+                        "A return or merge alone does not require a rerun. Checks and leases are unchanged.")
     if workspace_result:
         result["action"] += (" Inspect and integrate this exact commit before staging."
                              if result["handoff"]["result"] == "ready" else " Keep the checkpoint for --resume.")

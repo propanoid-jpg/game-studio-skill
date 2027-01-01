@@ -539,6 +539,18 @@ def open_native(project, task, token, args):
     return dict(info, instructions=writer_message(task, token, info, tree))
 
 
+def stage_tests(project, tree):
+    """Bring portable test evidence home before disposable worker files disappear."""
+    if setting(project, "migration_guard", "") != "mm" or not (tree / ".validation/mm/verification.sqlite").is_file():
+        return {}
+    import migration_mm
+    try:
+        return migration_mm.mm(project, "preserve reusable worker test evidence before cleanup",
+                               "cache", "stage-worker", str(tree))
+    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        return {"warning": "Could not stage optional test receipts. Review handoff evidence first. " + str(exc)[:300]}
+
+
 def preserve(project, info, evidence):
     """Publish only regular files under the ignored evidence directory. Never replace previous proof."""
     prefix = ".validation/"
@@ -598,6 +610,7 @@ def returned(con, project, task, token, summary=None, *, ready=True, evidence=()
         out = {"path": str(tree), "branch": info["branch"], "base": info["base"], "commit": tip, "files": files,
                "preserved": preserve(project, info, evidence)}
         if cleanup_mode(project) == "remove" and not native_tree(project, info, tree):
+            out["worker_tests"] = stage_tests(project, tree)
             try:
                 rel = _release_tree(con, project, dict(info, ready=1), remove=True, check_owner=False,
                                     superseded=False, require_done=False, require_integrated=False)
@@ -636,6 +649,7 @@ def review(project, task, sha=None, evidence=()):
         if not info["ready"] or not files or info["carry"] or sha != info["tip"] or sha != tip:
             raise ValueError("Review the exact saved worktree commit before integration.")
         preserved = preserve(project, info, evidence)
+        worker_tests = {} if retired_early else stage_tests(project, tree)
         if git(project, "diff", "--name-only", "-z") or git(project, "diff", "--cached", "--name-only", "-z"):
             raise ValueError("Director checkout has tracked changes. Review and save them first.")
         if git(project, "merge-base", tip, main) != tip:
@@ -650,7 +664,8 @@ def review(project, task, sha=None, evidence=()):
             raise ValueError("Could not verify integration. Preserve both trees.")
         con.execute("UPDATE worker_trees SET integrated=? WHERE token=?", (integrated, info["token"]))
     result = {"task": task, "commit": tip, "integrated": integrated, "files": files, "preserved": preserved,
-              "next": "Verify the combined result. Keep evidence and the worktree until acceptance."}
+              "worker_tests": worker_tests,
+              "next": "Review preserved proof first. Run only missing cases or cases with changed inputs. A merge alone does not invalidate proof."}
     if cleanup_mode(project) == "remove":
         retired = _retire_task_trees(project, task, require_done=False)
         for item in retired["preserved"]:
@@ -658,7 +673,7 @@ def review(project, task, sha=None, evidence=()):
                 result["preserved"].append(item)
         if retired["removed"]:
             result["retired"] = retired["removed"]
-            result["next"] = "Verify the combined result. Integrated worktree retired after preserving proof."
+            result["next"] += " Integrated worktree retired after preserving proof."
     return result
 
 
