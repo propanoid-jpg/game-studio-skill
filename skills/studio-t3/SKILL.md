@@ -93,6 +93,9 @@ of the current chunk and write `CHUNK MODEL: auto; complexity: medium; reason: W
 | complex | the complex model, high | newest `opus` | Gemini Neon, high |
 | hardest | the hardest model, high | newest `fable` | Gemini Carbon, high |
 
+- Claude `feature-dev` and `ui-dev` can start directly on Fable for the hardest coding.
+  Use `CHUNK MODEL: auto; complexity: hardest; reason: WHY` with the engineering difficulty.
+  No prior Opus attempt or failure evidence is required. Ordinary coding stays on Opus.
 - Save the `orchestrator_capabilities` result as JSON in the evidence or scratch directory once
   per thread and pass it as `--capabilities FILE`. The entry of the target provider inside
   `providers` is enough. The default list is short. If the adapter reports a missing model, call the

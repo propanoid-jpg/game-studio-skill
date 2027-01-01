@@ -276,7 +276,7 @@ def select_model(worker, role, tier, catalog, *, model=None, effort=None, cross=
         else:
             if worker == "claude":
                 if role in ("feature-dev", "ui-dev") and tier in ("light", "medium"):
-                    tier = "complex"  # Claude feature and UI work starts on opus.
+                    tier = "complex"  # Opus is the floor for coding. Hardest stays on Fable.
                 family, pattern = studio.CLAUDE_MODELS[tier], r"claude-{}-[\d-]+"
                 effort = effort or studio.role(role)[0].get("effort")
             else:

@@ -559,6 +559,9 @@ reopened work reflected in the remaining total. History starts at the first reco
 
 ## Changelog
 
+- **1.47.1** lets Hybrid Claude `feature-dev` and `ui-dev` start the hardest coding directly
+  on Fable in native and T3 launches. Explain the implementation difficulty on the
+  `CHUNK MODEL` line. Ordinary implementation stays on Opus.
 - **1.47.0** blocks incomplete patch handoffs and expands ownership to companion paths.
   Adds project-specific Rust function coverage checks, paired script IDs, native build
   admission, command-variable handling and duplicate read and refill suppression.

@@ -161,9 +161,10 @@ table does not apply there; see [references/antigravity.md](references/antigravi
 
 ### Model choice
 
-Pass a model on every worker launch. Take the cheapest model that can do the task well and escalate on a
-failed review, not by default. In Claude, feature and UI work starts on `opus`: do not pass `sonnet` to
-`feature-dev` or `ui-dev`, whatever the mid rows below say. A model above the role's default needs a concrete reason on the brief's
+Pass a model on every worker launch. Take the cheapest model that can do the task well.
+In Claude, `feature-dev` and `ui-dev` default to `opus` even for mid-tier tasks. Both can
+start the hardest coding directly on `fable` without a failed Opus attempt.
+A model above the role's default needs a concrete reason on the brief's
 CHUNK MODEL line; knowledge-keeper, surveyor and QA launches stay on their default without one. Game design is the exception to cheapest-first: design that many workers build on starts on the top tier (the `designer` role's default); a narrow ruling (one value, one seam, one criteria correction, a question inside one system) goes to the `designer` on the strongest tier.
 
 | Tier | Use for |
@@ -171,7 +172,7 @@ CHUNK MODEL line; knowledge-keeper, surveyor and QA launches stay on their defau
 | cheapest | Mechanical, fully specified work: surveys, inventories, grep audits, renames, running a named test list, small doc edits. |
 | mid | Scoped workers with a clear brief: stale tests, one feature or bug with a known cause, UI against locked sketches (both in Codex only), prep captures, sweeps, packaging. |
 | strongest | Judgement-heavy work: live art modelling and review, readability reviews, unknown-cause debugging, balance tuning against set targets, cross-system changes, technical trade-offs. |
-| top | Foundational game design (the `designer` role's default: mechanics, progression, economy, endgame, encounter rules, design critiques; narrow rulings go one tier down). Otherwise the hardest chunks only, never another role's default: a root cause or design a strongest-tier worker failed on (documented gap); architecture or core-system design that many workers will build on (save or data model, generation core, balance model or simulator); a diagnosis spanning several systems with no reproduction. Hand implementation and validation back down once the design or root cause is settled. |
+| top | Foundational game design is the `designer` default. Narrow rulings go one tier down. Other uses include documented gaps after a strongest-tier attempt, core architecture shared across systems, and diagnosis spanning several systems without a reproduction. Claude can also use Fable immediately for the hardest feature and UI implementation. |
 
 The model never changes the rules. If a cheaper worker's handoff fails review, reassess the remaining chunk and relaunch a fresh worker with a concrete complexity/failure reason for any escalation. A fork inherits the coordinator's model; use a
 fresh worker when a cheaper one is wanted.
@@ -185,9 +186,10 @@ modelling, visual judgement, unknown-cause or cross-system complex diagnosis and
 mid for scoped known-cause fixes (`opus` in Claude), known-criteria integration/validation, medium preparation
 and test-health triage; cheapest for fixed named-test runs, log/status/inventory audits and
 mechanical edits. Coordinator helpers use mid; art building and visual judgement use the strongest.
-The top tier is the last step of the ladder (mid, strongest, top): use it when a strongest-tier
-handoff documents a gap it could not close, for game design, or for a foundational design named in "Model choice".
-One top-tier worker settles the design or root cause and writes it down; cheaper workers build it.
+Use the top tier for a documented gap in a strongest-tier handoff, game design or foundational work
+listed in "Model choice". In Claude, the hardest coding can also start on Fable and stay with
+the implementer. Explain the technical difficulty on the hardest CHUNK MODEL line.
+Return routine implementation and validation to their usual tiers.
 
 A strongest-tier implementer follows the batch checkpoint (section 11). Once design/root cause is settled, hand corpus, suite and routine
 validation to the final check of the finished build (section 11), a fresh mid-tier integration or QA chunk; fixed isolated runs go to the cheapest tier.

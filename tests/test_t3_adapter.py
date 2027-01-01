@@ -442,7 +442,21 @@ class T3Tests(unittest.TestCase):
         ledger.write_atomic(t.receipt(self.d, 3), json.dumps(dup))
         self.assertNotEqual(run_check("pass", 1, "node:rev-qa").returncode, 0)
 
-    def test_hybrid_fable_cannot_be_forced_by_tier_or_cli(self):
+    def test_first_pass_fable_coding_with_auto_and_exact_model(self):
+        catalog = self.root / "catalog.json"
+        catalog.write_text(json.dumps(self.catalog()))
+        for task, role, model in ((1, "feature-dev", None), (2, "ui-dev", "claude-fable-5-2")):
+            args = self.brief(task)
+            args.provider, args.capabilities, args.role, args.model = "claude", catalog, role, model
+            args.task_file.write_text(args.task_file.read_text().replace(
+                "test-model; complexity: medium; reason: logic",
+                f"{model or 'auto'}; complexity: hardest; reason: implement atomic rollback across UI and save state"))
+            with patch.object(studio, "opus_gap", side_effect=AssertionError("unnecessary Opus history lookup")):
+                record = t.launch(self.root, args)
+            self.assertEqual(record["model"], "claude-fable-5-2")
+            self.assertIn("CHUNK MODEL: claude-fable-5-2", self.calls[-1][1])
+
+    def test_hybrid_fable_cannot_be_forced_by_severity_or_cli(self):
         args = self.args
         args.provider = "claude"
         args.capabilities = self.root / "catalog.json"
@@ -461,27 +475,27 @@ class T3Tests(unittest.TestCase):
         def check(role, detail="", task=1):
             return studio.claude_warning(self.root, self.con, task, role, "claude-fable-5-2", line + detail)
         self.assertIsNone(check("designer", "FOUNDATION: skills and item scaling"))
-        self.assertTrue(check("feature-dev", "FOUNDATION: timing"))
+        self.assertTrue(check("balance", "FOUNDATION: timing"))
         self.assertTrue(check("visual-review"))
         self.con.execute("UPDATE tasks SET note='external claude-fable-5-2 visual-review' WHERE id=1")
         self.assertIsNone(check("visual-review"))
-        self.assertTrue(check("feature-dev"))
+        self.assertTrue(check("balance"))
         self.assertTrue(check("visual-review", task=2))
         ledger.emit(self.d, "status", id=1, to="running", note="Studio task")
-        receipt = dict(title="Studio task", agent="codex", worker="claude", role="feature-dev",
+        receipt = dict(title="Studio task", agent="codex", worker="claude", role="balance",
                        provider="claudeAgent", task=1, model="claude-opus-5-6", output=self.handoff)
         t.receipt(self.d, 1).write_text(json.dumps(receipt))
         ledger.emit(self.d, "check", id=1, n=1, action="fail", defect="actor", proof="proof.txt")
-        self.assertIsNone(check("feature-dev", "DEFECT: 1 actor"))
-        self.assertTrue(check("feature-dev", "DEFECT: 1 other"))
-        self.assertTrue(check("feature-dev", "DEFECT: 1 actor", task=2))
-        ledger.emit(self.d, "worker_start", task=1, agent="native", role="feature-dev", model="opus")
+        self.assertIsNone(check("balance", "DEFECT: 1 actor"))
+        self.assertTrue(check("balance", "DEFECT: 1 other"))
+        self.assertTrue(check("balance", "DEFECT: 1 actor", task=2))
+        ledger.emit(self.d, "worker_start", task=1, agent="native", role="balance", model="opus")
         ledger.emit(self.d, "check", id=1, n=1, action="fail", defect="actor", proof="proof.txt")
-        self.assertTrue(check("feature-dev", "DEFECT: 1 actor"))
+        self.assertTrue(check("balance", "DEFECT: 1 actor"))
         ledger.emit(self.d, "worker_stop", agent="native", waiting=False)
-        self.assertIsNone(check("feature-dev", "DEFECT: 1 actor"))
+        self.assertIsNone(check("balance", "DEFECT: 1 actor"))
         (self.root / "proof.txt").unlink()
-        self.assertTrue(check("feature-dev", "DEFECT: 1 actor"))
+        self.assertTrue(check("balance", "DEFECT: 1 actor"))
 
     def catalog(self, **disabled):
         def provider(name, option, levels, *models):

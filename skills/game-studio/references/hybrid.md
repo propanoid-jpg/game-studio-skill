@@ -159,11 +159,14 @@ Only attribute verdicts actually received. Missing or inconclusive verdicts stay
   `subagent_type`. Codex uses `agent_type` and Antigravity uses `TypeName`, both with
   `game-studio-<role>`. Use art-owner for Blender, feature-dev for game code, ui-dev for UI,
   prep for capture setup, integration for combined checks and visual-review for independent art review.
-  In Claude Code give art building, generation, visual review, game code, UI and debugging to `opus`, preparation
-  and combined checks to `sonnet`, and call `fable` when `opus` has failed on the same cause.
-  This also applies when a Codex director selects Claude through T3. Use `complex` for
-  unknown-cause debugging, cross-system implementation and visual judgement. High severity,
-  priority and a timeout alone never justify `hardest`. To escalate, record the Opus failure
+  In Claude Code and Claude through T3, default to `opus` for game code, UI, debugging,
+  art building, generation and visual review. Use `sonnet` for preparation and combined checks.
+  For the hardest implementation work, `feature-dev` and `ui-dev` may start directly on
+  `fable` without any Opus attempt, failure record or DEFECT line. Explain the engineering
+  difficulty, for example `CHUNK MODEL: fable; complexity: hardest; reason: implement atomic rollback across UI, inventory and save state`.
+  Use `auto` in place of `fable` for automatic T3 selection. Use `complex` for ordinary
+  cross-system changes, unknown-cause debugging and visual judgement. Severity, priority
+  and timeouts alone never justify `hardest`. For other roles escalating after an Opus failure, record it
   with `check fail ID N --defect KEY --evidence FILE --note WHY` on the same task and put
   `DEFECT: N KEY` in the new brief. The prior Opus assignment must have returned. Fable also
   supports foundational design by a designer with a `FOUNDATION: dependent systems` line

@@ -712,14 +712,22 @@ def claude_warning(project, con, tid, role_name, model, prompt):
     if not family:
         return
     family = family[1].lower()
+    coding = role_name in ("feature-dev", "ui-dev")
     if family != "fable":
-        if role_name in ("feature-dev", "ui-dev") and family != "opus":
-            return "Hybrid Claude feature and UI work requires Opus."
+        if coding and family != "opus":
+            return "Use Opus for routine coding or Fable for the hardest implementation work."
         return
     lines = re.findall(r"(?mi)^[ \t]*CHUNK MODEL:[ \t]*[^;\r\n]+;[ \t]*complexity:[ \t]*hardest;"
                        r"[ \t]*reason:[ \t]*(\S[^\r\n]*)$", prompt)
     if len(lines) != 1:
         return "Hybrid Fable requires one hardest CHUNK MODEL line and a specific reason."
+    if coding:
+        # First-pass implementation is eligible without a prior worker or defect receipt.
+        if re.fullmatch(r"(?i)(?:[sp]\d+|(?:[sp]\d+\s+)?(?:[\w.-]+\s+)?(?:crash|timeout|краш|таймаут))[.!]?",
+                        lines[0].strip()):
+            return ("Hybrid Fable refused. Explain the implementation difficulty in CHUNK MODEL. "
+                    "Use Opus for ordinary debugging. Severity or a symptom alone is insufficient.")
+        return
     if role_name == "designer" and re.search(r"(?m)^FOUNDATION:[ \t]*\S.+$", prompt):
         return
     if tid and role_name in ("visual-review", "qa"):
@@ -733,7 +741,7 @@ def claude_warning(project, con, tid, role_name, model, prompt):
     if opus_gap(project, con, tid, prompt):
         return
     return ("Hybrid Fable refused. Use the role default for this chunk. Severity and hardest alone do not "
-            "qualify. Escalation needs a documented Opus failure on this task, an open failed check with "
+            "qualify. For this role, escalation needs a documented Opus failure on this task, an open failed check with "
             "--defect and --evidence FILE, and the matching DEFECT: number key. Foundational design requires "
             "designer and FOUNDATION: dependent systems. A Fable review must be explicit in the task or open check.")
 

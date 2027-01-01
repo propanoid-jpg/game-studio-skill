@@ -46,6 +46,17 @@ class HybridHookTests(unittest.TestCase):
     def shell(self, command):
         return self.hook(hook_event_name="PreToolUse", tool_name="Bash", tool_input={"command": command})
 
+    def test_hybrid_first_pass_fable_coding_requires_hardest_with_reason(self):
+        (self.project / "AGENTS.md").write_text("<!-- game-studio:hybrid -->\n")
+        for role in ("feature-dev", "ui-dev"):
+            for tier, reason, denied in (("hardest", "atomic state transitions across three systems", False),
+                                         ("hardest", "", True), ("complex", "ordinary debugging", True)):
+                prompt = f"LEDGER: #1\nCHUNK MODEL: fable; complexity: {tier}; reason: {reason}"
+                result = self.hook(hook_event_name="PreToolUse", tool_name="Agent",
+                                   tool_input={"model": "fable", "subagent_type": "game-studio-" + role,
+                                               "prompt": prompt})
+                self.assertEqual(result.get("permissionDecision") == "deny", denied, result)
+
     def test_hybrid_fable_needs_more_than_high_severity(self):
         (self.project / "AGENTS.md").write_text("<!-- game-studio:hybrid -->\n")
         prompt = "LEDGER: #1\nCHUNK MODEL: fable; complexity: hardest; reason: S0 crash"
