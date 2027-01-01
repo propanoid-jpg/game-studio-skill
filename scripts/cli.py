@@ -6,6 +6,7 @@ import subprocess
 import sys
 
 LEDGER = {
+    "migration": "migration status 42",
     "refill": "refill --goal 42  |  refill --row MAP --row UI  |  refill --clear",
     "reserve": "reserve 42=feature-dev 43=ui-dev  (native Codex workers only)",
     "returned": "returned task_42_0123456789abcdef  (after confirmed native worker exit)",

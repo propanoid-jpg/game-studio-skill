@@ -32,6 +32,8 @@ CREATE TABLE IF NOT EXISTS tasks (
   created TEXT NOT NULL, updated TEXT NOT NULL,
   pri INTEGER NOT NULL DEFAULT 2 CHECK (pri BETWEEN 0 AND 3),
   parent INTEGER REFERENCES tasks(id), nice INTEGER NOT NULL DEFAULT 0, agent TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS migrations (
+  task INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE, plan TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS deps (
   task INTEGER NOT NULL REFERENCES tasks(id), needs INTEGER NOT NULL REFERENCES tasks(id),
   PRIMARY KEY (task, needs), CHECK (task <> needs));
@@ -631,10 +633,13 @@ def review_warning(con, tid, brief="", role="", history=None, *, advisory=False)
 
 
 def detail(con, tid, history):
+    import migrations
     need_task(con, tid)
     title, row, st, pri, agent, owner, note, evidence, parent, waits = con.execute(
         f"SELECT title,row,status,pri,agent,owner,note,evidence,parent,{WAITS} FROM tasks t WHERE id=?", (tid,)).fetchone()
     print(f"#{tid} {st} P{pri} | {row or 'NO ROW'} | @{agent or 'unassigned'} | {owner or 'no owner'} | {title}")
+    if summary := migrations.summary(con, tid):
+        print(summary)
     if hint := worker_hint(con, tid):
         print(hint)
     for label, value in (("Parent", parent), ("Waits for", waits), ("Note", note), ("Evidence", evidence)):
@@ -825,6 +830,9 @@ def add_task(con, title, row, kind="task", sev="", evidence="", note="", status=
                 (row, title, kind, sev, status, evidence, note, t, t, 3 if nice else pri, parent, bool(nice))).lastrowid
     add_deps(con, tid, needs)
     add_checks(con, tid, checks)
+    if status not in ("done", "deferred"):
+        import migrations
+        migrations.enrol(con, tid, title)
     if title != "imported as done":
         emit(con, "opened", id=tid, item=kind, sev=sev, row=row, title=title, parent=parent, nice=bool(nice), by=me())
     seen = "".join(f"\n  open on this row: {i} {t}" for i, t in same) + (
@@ -943,6 +951,10 @@ def set_status(con, tid, status, note="", owner=None, evidence=None, execution=N
             return set_status(con, tid, status, note, owner, evidence, execution, t3_title=t3_title, exited=exited)
     need_task(con, tid)
     was = con.execute("SELECT status FROM tasks WHERE id=?", (tid,)).fetchone()[0]
+    if status in ("running", "done"):
+        import migrations
+        migrations.enrol(con, tid, con.execute("SELECT title FROM tasks WHERE id=?", (tid,)).fetchone()[0])
+        migrations.guard(con, tid, status)
     if status != "running":
         if exited is not None and (status != "queued" or not note.strip()):
             sys.exit("ledger: requeue --exited needs a checkpoint or launch failure in --note.")
@@ -1116,6 +1128,7 @@ def capacity(con, d, rows, *, batch=False, row=None):
 
 
 def focus_task(con, project, tid, history, affected):
+    import migrations
     from evidence import short, location
     need_task(con, tid)
     title, row, st, agent, owner, note, path, parent, waits = con.execute(
@@ -1136,6 +1149,8 @@ def focus_task(con, project, tid, history, affected):
         sys.exit(f"ledger: use live check numbers from show {tid} for --affected.")
     blockers = blocking_children(con, tid)
     warnings = []
+    if summary := migrations.summary(con, tid):
+        warnings.append(summary)
     if foreign(con, tid):
         warnings.append(f"leave with {agent}")
     if st not in ("running", "queued"):
@@ -1443,12 +1458,14 @@ def commit_tree(con, root, message):
 
 def main(argv=None):
     import dispatch
+    import migrations
     from cli import LEDGER, Parser
     p = Parser(prog="ledger.py", description=__doc__.split("\n")[0],
                epilog="Run ledger.py COMMAND --help for examples. Start with status, next, show ID. "
                       "Only coordinators change tasks. Workers may file findings.")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("init", help="create the database")
+    migrations.arguments(sub.add_parser("migration", help="plan and verify a project migration"))
     sub.add_parser("status", help="progress, capacity and suggested work")
     dispatch.arguments(sub.add_parser("refill", help="plan free worker slots within an explicit goal or rows"))
     s = sub.add_parser("reserve", help="reserve native Codex tasks in one transaction before spawning workers")
@@ -1634,7 +1651,12 @@ def main(argv=None):
         if codex_adapter.project_config(project):
             print(codex_adapter.verification_guidance(project), file=sys.stderr)
 
-    if a.cmd == "init":
+    if a.cmd == "migration":
+        need_task(con, a.id)
+        if a.action != "status":
+            need_mine(con, a.id, "edit migration coverage")
+        migrations.command(con, a)
+    elif a.cmd == "init":
         print(f"ledger: ready at {d / 'ledger.db'}")
     elif a.cmd == "refill":
         print(json.dumps(dispatch.refill(con, d, a), indent=2))
@@ -1809,6 +1831,8 @@ def main(argv=None):
             if a.action == "pass":
                 if not a.evidence:
                     sys.exit("ledger: check pass needs --evidence PATH (the log, capture or handoff that shows it).")
+                if migrations.load(con, a.id) is not None:
+                    migrations.require_evidence(d.resolve().parents[1], a.evidence, n)
                 verifier = verifier_for(con, a.id)
                 if verifier and not con.execute("SELECT 1 FROM tasks WHERE id=? AND status='running'",
                                                 (verifier,)).fetchone():

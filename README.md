@@ -554,6 +554,10 @@ reopened work reflected in the remaining total. History starts at the first reco
 
 ## Changelog
 
+- **1.45.0** adds optional migration coverage, persistent consumer decisions, focused verification
+  and context restoration. Projects using the mm provider enable it with
+  ``- `migration_guard` `mm``` in project.md. Mark migration tasks with `[migration]` and use
+  `mm migration begin` before assignment. See `ledger.py migration --help`.
 - **1.44.5** adds opt-in `worktree_lfs_skip` to skip unpacking heavy non-runtime Git LFS folders
   in linked worktrees while keeping `git status` clean and automatically hydrating skipped LFS files
   when a writer owns them on `workspace.py enter`.

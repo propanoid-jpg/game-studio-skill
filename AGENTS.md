@@ -1,6 +1,8 @@
 # Studio deployment
 
-Publish Studio to GitHub before updating a game. For plugin changes, bump both
+Every Studio plugin update must be published to the Studio GitHub repository
+before refreshing installed copies. Publish only the reviewed Studio changes.
+For plugin changes, bump both
 plugin manifests, update the version test and changelog, run the tests, push
 Studio and verify the remote commit.
 

@@ -13,6 +13,7 @@ import tempfile
 import codex_adapter as adapter
 import dispatch
 import ledger
+import migrations
 
 
 def required(project, runtime):
@@ -39,6 +40,8 @@ def reconcile(project):
     try:
         ledger.prepare_reader(con)
         status = ledger.status_line(con)
+        if progress := migrations.context(con):
+            status += "\n" + progress
         running = list(con.execute("SELECT id,owner FROM tasks WHERE status='running'"))
     finally:
         con.close()
@@ -50,16 +53,22 @@ def reconcile(project):
 
 
 def codex_context(project):
+    progress = ""
+    db = project / ".claude/game-studio/ledger.db"
+    if db.is_file():
+        with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as con:
+            if active := migrations.context(con):
+                progress = "\n" + active
     agents = project / "AGENTS.md"
     mode = adapter.project_mode(adapter.read(agents)) if agents.exists() else "studio"
     if mode == "hybrid":
         return ("Re-read AGENTS.md. Preserve explicit Studio requests and worker assignments. "
                 "Resume autonomous goals in hybrid mode. Reconcile native and T3 workers, run refill for the "
                 "current goal and explicitly delegate independent work into every free slot before waiting. "
-                "Handle individual requests directly.")
+                "Handle individual requests directly." + progress)
     if mode == "direct":
         return ("Re-read AGENTS.md. Preserve any explicit Studio request or worker assignment. "
-                "Otherwise continue in direct mode. Check the existing ledger task before resuming.")
+                "Otherwise continue in direct mode. Check the existing ledger task before resuming." + progress)
     sections = [f"## {p}\n{adapter.read(p)}" for p in required(project, "codex")]
     return "\n\n".join(["Game Studio coordinator reload after compression.", *sections, reconcile(project)])
 
@@ -260,6 +269,18 @@ def main():
     data = json.load(sys.stdin)
     root = os.environ.get("CLAUDE_PROJECT_DIR") if args.runtime == "claude" else None
     project = Path(root or data.get("cwd") or ".").resolve()
+    if data.get("hook_event_name") == "SessionStart" and data.get("source") == "compact" and (project / ".git").is_file():
+        import workspace
+        try:
+            db = workspace.primary(project) / ".claude/game-studio/ledger.db"
+            with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=2)) as con:
+                for task, tree in con.execute("SELECT task,path FROM worker_trees WHERE active=1 AND path!=''"):
+                    if Path(tree).resolve() == project and (context := migrations.worker_context(con, task)):
+                        print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": context}}))
+                        break
+        except (ValueError, OSError, sqlite3.Error):
+            pass  # An unrelated linked tree may have no Studio ledger.
+        return
     child_stop = args.runtime == "codex" and data.get("hook_event_name") == "SubagentStop"
     if (data.get("agent_id") and not child_stop) or not adapter.project_config(project):
         return

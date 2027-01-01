@@ -343,6 +343,7 @@ def live(con, task, token, *, director_only=False, returned=False):
 
 
 def enter(tree, task, key):
+    import migrations
     project = primary(tree)
     with closing(db(project)) as con, con:
         con.execute("BEGIN IMMEDIATE")
@@ -361,12 +362,15 @@ def enter(tree, task, key):
             git(tree, "commit", "-qm", f"Resume task {task} from {info['carry']}")
             con.execute("UPDATE worker_trees SET carry='',tip=? WHERE token=?", (head(tree), token))
             info = get(con, task)
+        progress = migrations.worker_context(con, task)
     overlap_lfs = lfs_filter.prefixes_overlap(info["owned"], lfs_filter.skip_prefixes(project))
     hydrated = lfs_filter.hydrate_lfs(tree, overlap_lfs) if overlap_lfs else []
     result = {"task": task, "path": str(tree), "branch": branch(tree), "base": info["base"],
               "head": head(tree), "owned": info["owned"], "director": str(project)}
     if hydrated:
         result["hydrated_lfs"] = len(hydrated)
+    if progress:
+        result["migration"] = progress
     return result
 
 

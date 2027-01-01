@@ -120,7 +120,7 @@ class Tooling(unittest.TestCase):
 
     def test_help_is_safe_and_discoverable(self):
         for script in SCRIPTS.glob("*.py"):
-            if script.stem in ("cli", "dispatch", "weekly"):  # internal modules, exercised through their public commands
+            if script.stem in ("cli", "dispatch", "weekly", "migrations", "migration_mm"):  # internal modules
                 continue
             with self.subTest(tool=script.stem):
                 self.assertTrue(self.call(script.stem, "--help").strip())
