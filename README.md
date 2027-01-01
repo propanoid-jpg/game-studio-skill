@@ -83,6 +83,11 @@ Omit the setting or use `all` for the existing workflow.
 
 ### Batch verification
 
+Bound worktree writers start with source inspection and focused checks after an owned edit.
+The shell hooks check [verification permissions](skills/game-studio/references/worktrees.md#assign-verification)
+before recognized runs. The assigning director can grant a required baseline, candidate run,
+suite or private CLI build with `--allow-run` and `--run-reason`.
+
 The default `` - `verification_mode` `milestone` `` under **Worker hard limits** applies
 across Studio, Hybrid and Direct. Implement the whole outcome, check it once, collect
 failures, repair them together and recheck only affected cases. Solo work uses its
@@ -554,6 +559,8 @@ reopened work reflected in the remaining total. History starts at the first reco
 
 ## Changelog
 
+- **1.46.0** enforces verification permissions on assigned worktree shell calls in Claude,
+  Codex and Antigravity. Directors can extend the active assignment without relaunching it.
 - **1.45.1** checks Hybrid Claude model eligibility during T3 preparation and native launch.
   A hardest label or an explicit model flag alone cannot authorise Fable.
 - **1.45.0** adds optional migration coverage, persistent consumer decisions, focused verification

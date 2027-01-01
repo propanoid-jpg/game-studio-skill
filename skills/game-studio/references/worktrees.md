@@ -51,6 +51,35 @@ in the worker tree. Leases, shared hardware budgets, holds and the verification 
    cannot access that path, preserve the reservation and report the limitation. Never fall back
    to writing in the original checkout or bypass sandbox rules.
 
+## Assign verification
+
+In a bound writer tree the shell hook checks the live reservation before recognized test,
+engine and proof commands. Start with source, static checks and saved evidence. A focused
+run needs a change to an owned file since the assigned base, including saved checkpoints
+and new files. Checking patch applicability ends with review and an isolated apply check.
+The integrator owns shared runs. Reuse valid results. Report missing gates before acceptance.
+
+For an exceptional assignment add a repeated `--allow-run NAME` and a single
+`--run-reason "specific evidence needed"` to the writer's prepare, launch, brief or open command.
+
+| Name | Scope |
+|---|---|
+| baseline | Required measurement or visual reference before editing |
+| integration | Verification of an assembled candidate, including before local edits |
+| suite | A broad test set or verification script with no visible case selector |
+| private-cli | Build a private CLI for a confirmed compiled-input mismatch or CLI work |
+| fresh | Force an uncached check when reuse cannot answer the verification question |
+
+These permissions are independent. Grant only what the assignment requires. A suite before
+editing also needs baseline or integration. Never replace a shared executable from a writer.
+If a missing check becomes necessary, the owning director can extend the exact live reservation
+from the original root with `W authorize --task 42 --key KEY --allow-run baseline --run-reason "measure the uncached transition before changing it"`.
+Use the key from the worker's enter command. A new reservation gets fresh permissions.
+
+The hook inspects recognizable shell invocations in assigned worktrees. It cannot inspect arbitrary
+program internals, establish semantic equivalence between different tests or control shells outside
+the host hooks. Shared readers and directors remain responsible for their own budgets.
+
 ## Work and return
 
 - Verify the assigned path and run the generated `enter` command before editing. It checks

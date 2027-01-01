@@ -582,6 +582,9 @@ def main():
     elif event == "PreToolUse" and tool == "Read":
         picture_size(event, tool_input, data.get("cwd") or root)
     elif event == "PreToolUse" and tool in ("Bash", "PowerShell"):
+        import run_guard
+        if reason := run_guard.from_hook(data, root):
+            say(event, reason, True)
         shell_doc_write(event, tool_input, root, data.get("cwd") or root)  # exits when it refuses or warns
         command = str(tool_input.get("command", ""))
         if engine_run(command):

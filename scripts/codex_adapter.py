@@ -479,6 +479,11 @@ def install(project, runtime="codex", mode=None, codex_workers=None):
                        for h in group.get("hooks", [])):
                 hook = {"type": "command", "command": command, "timeout": 3 if event == "Interrupt" else 20}
                 groups.append({**({"matcher": matcher} if matcher else {}), "hooks": [hook]})
+        guard = 'python "' + str(ROOT / "scripts/run_guard.py") + '"'
+        before = merged["hooks"]["PreToolUse"]
+        if not any(h.get("command") == guard for g in before for h in g.get("hooks", [])):
+            before.append({"matcher": "^(Bash|PowerShell|shell|shell_command|exec_command)$",
+                           "hooks": [{"type": "command", "command": guard, "timeout": 10}]})
         changes[hooks] = json.dumps(merged, indent=2) + "\n"
     for path, content in changes.items():
         write_profile(path, content)
@@ -1161,6 +1166,10 @@ def hook(args, data=None):
                             ". Retry this call to continue."}
     if call.get("name") == "run_command":
         text = agy_arg(params.get("CommandLine"))
+        import run_guard
+        reason = run_guard.refusal(project, text, agy_arg(params.get("Cwd")))
+        if reason:
+            return {"decision": "deny", "reason": reason}
         if unsafe_window_launch(project, agy_arg(params.get("Cwd")), text):
             return {"decision": "deny", "reason": "game-studio: run windowed Godot on the private desktop. "
                     "Use Git Bash and wrap the entire command or script with tools/window_lock.sh run --timeout 240 -- "

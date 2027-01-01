@@ -39,6 +39,10 @@ def worker(data):
 
 
 def shell(event, data, root):
+    import run_guard
+    if reason := run_guard.from_hook(data, root):
+        import gate
+        gate.say(event, reason, True)
     command = str((data.get("tool_input") or {}).get("command", ""))
     import codex_adapter
     if re.fullmatch(r"(?is)\s*(?:echo (?:idle|wait|waiting|w)|(?:sleep|Start-Sleep(?: -Seconds)?) +\d+"

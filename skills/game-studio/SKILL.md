@@ -66,8 +66,9 @@ clone (`~/.claude/plugins/marketplaces/game-studio/skills/game-studio/`), which
   reminder when a launch above the role default has no CHUNK MODEL reason, a warning on
   recursive deletes, a commit reminder when the tree has uncommitted work and the last local
   commit is over an hour old (session start and every worker return), and a delegation check that warns when the main session (never a worker)
-  writes any other file or calls a write-like MCP tool. Only the delegation check can block, and
-  only with `enforce_delegation: block`.
+  writes any other file or calls a write-like MCP tool. The delegation check can block with
+  `enforce_delegation: block`. Assigned worktrees also enforce
+  [verification permissions](references/worktrees.md#assign-verification) before shell runs.
 
 | File | Read when |
 |---|---|
