@@ -78,12 +78,24 @@ def test_worker_check_permissions(repo):
     assert not check('mm --reason "check planned cases" batch plan.json --dry-run')
     assert not run_guard.refusal(main, case)
     assert "baseline" in check(case)
+    assert "baseline" in check('M=./tools/mm/target/release/mm.exe; $M --reason "baseline" test test_gate')
+    assert "baseline" in check("mm rust build --profile both")
+    assert "suite" in check("$M --reason 'check modules' rust test --tools")
+    assert "job wait" in check("sleep 30; tail -2 progress.log")
+    assert not check("mm job wait 42")
+    assert "PowerShell" in run_guard.refusal(tree, "git status && git diff", powershell=True)
+    assert "PowerShell" in run_guard.refusal(tree, "rg foo src/{a,b}", powershell=True)
+    assert not run_guard.refusal(tree, "rg 'a && b' src", powershell=True)
+    assert not run_guard.refusal(tree, "git status && git diff")
     assert "baseline" in run_guard.refusal(main, case, str(tree))
     assert "baseline" in run_guard.refusal(main, f'cd "{tree}" && {case}')
     (tree / "unowned").write_text("unrelated")
     assert "baseline" in check(case)
     (tree / "unowned").unlink()
     (tree / "src").mkdir()
+    (tree / "src/test_only.rs").write_text("test")
+    (tree / "src/notes.md").write_text("docs")
+    assert "baseline" in check(case)
     (tree / "src/foo").write_text("change")
     assert not check(case)
     assert not check('mm --reason "exercise fixed function" rust test -p core -- feature::specific')
@@ -157,6 +169,53 @@ def test_worker_receipts_staged_before_early_removal(repo, monkeypatch):
     out = w.returned(con, main, 1, run, tip, ready=True, evidence=["src/script"])
     assert out["worker_tests"] == {"staged": 2}
     assert out["retired"] and not tree.exists()
+
+
+def test_repeat_reads_and_refill(repo):
+    import run_guard
+    main, con = repo
+    file = main / "big.rs"
+    file.write_text("x" * 9000)
+    check = lambda command: run_guard.refusal(main, command, session="same")
+    assert not check("Get-Content -Raw big.rs")
+    assert "large file read" in check("cat big.rs")
+    assert "large file read" in check("$env:PYTHONUTF8='1'\nGet-Content -Raw big.rs")
+    assert not run_guard.refusal(main, "cat big.rs", session="other")
+    file.write_text("small")
+    assert not check("cat big.rs")
+    refill = "python scripts/t3_adapter.py refill --goal 42"
+    assert not check(refill)
+    assert "refill" in check(refill)
+    (main / ".claude/game-studio/ledger.db.hold").touch()
+    assert not check(refill)
+
+
+def test_companions_and_incomplete_commit(repo):
+    main, con = repo
+    config = main / ".claude/game-studio/project.md"
+    config.write_text(config.read_text() + "- `worker_companions` `src/*.rs` `proofs.rs mm/tests/case.gd`\n")
+    (main / "mm").mkdir()
+    (main / "mm/project.godot").touch()
+    w.save(main, None, "scope", [".claude/game-studio/project.md", "mm/project.godot"])
+    tree, key = launch(main, con, 1, "src/test.rs")
+    assert set(w.get(con, 1)["owned"]) == {"proofs.rs", "mm/tests/case.gd", "mm/tests/case.gd.uid", "src/test.rs"}
+    (tree / "mm/tests").mkdir()
+    (tree / "mm/tests/case.gd").touch()
+    with pytest.raises(ValueError, match="Missing script identifier"):
+        w.save(tree, 1, "incomplete", [], key)
+    (tree / "mm/tests/case.gd.uid").write_text("uid://example")
+    sha = w.save(tree, 1, "complete", ["mm/tests/case.gd"], key)["commit"]
+    assert "mm/tests/case.gd.uid" in w.git(tree, "ls-files")
+    result = w.returned(con, main, 1, key, sha + " requires probes.patch")
+    assert result["blocked"] and not w.get(con, 1)["ready"] and tree.exists()
+    con.execute("UPDATE worker_runs SET returned=1 WHERE task=1")
+    ledger.set_status(con, 1, "queued", note="additional companion")
+    again, new_run = launch(main, con, 1, "src/test.rs", "extra.rs", resume=True)
+    assert again == tree and new_run != key and "extra.rs" in w.get(con, 1)["owned"]
+    (again / "extra.rs").write_text("companion")
+    w.save(again, 1, "finish", [], new_run)
+    result = dispatch.returned(con, main / ".claude/game-studio", [new_run])
+    assert not result.get("blocked") and w.get(con, 1)["ready"]
 
 
 def test_two_workers_and_coordinator(repo):

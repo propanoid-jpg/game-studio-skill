@@ -12,7 +12,7 @@ LEDGER = {
     "returned": "returned task_42_0123456789abcdef  (after confirmed native worker exit)",
     "focus": "focus 42 43  |  focus --row MAP --limit 4  |  focus 42 --changed tower.glb --affected 2",
     "init": "init", "status": "status", "show": "show 42", "whoami": "whoami",
-    "hold": "hold --mine  |  hold  (every coordinator; resume only when authorised with hold --off)",
+    "hold": "hold (inspect)  |  hold --mine  |  hold --all  |  hold --mine --off  |  hold --all --off",
     "dump": "dump", "audit": "audit evidence", "snapshot": 'snapshot -m "Reviewed milestone"',
     "row": 'row add MAP "Town map"  |  row import rows.tsv  |  row list --open  |  row milestone Alpha MAP',
     "milestone": 'milestone list  |  milestone close "Act I"  |  milestone reopen "Act I"',

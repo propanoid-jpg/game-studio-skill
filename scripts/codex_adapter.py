@@ -1167,7 +1167,7 @@ def hook(args, data=None):
     if call.get("name") == "run_command":
         text = agy_arg(params.get("CommandLine"))
         import run_guard
-        reason = run_guard.refusal(project, text, agy_arg(params.get("Cwd")))
+        reason = run_guard.refusal(project, text, agy_arg(params.get("Cwd")), session=data.get("conversationId", ""))
         if reason:
             return {"decision": "deny", "reason": reason}
         if unsafe_window_launch(project, agy_arg(params.get("Cwd")), text):

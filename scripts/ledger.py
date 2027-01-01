@@ -1108,7 +1108,7 @@ def capacity(con, d, rows, *, batch=False, row=None):
     if any((project / ".codex/game-studio/locks").glob("*/")):
         print(f'Check resource conflicts before launch: codex_adapter.py lease list --project "{project}"')
     if hold:
-        print("Launches on hold. Only after resume is authorised: ledger.py hold --off")
+        print("Launches on hold. Inspect ledger.py hold. Resume only the authorised scope with --mine --off or --all --off.")
     elif batch:
         print("Inspect the batch before launch. For Codex goals fill eligible slots using refill.")
     elif free == 0:
@@ -1483,10 +1483,11 @@ def main(argv=None):
     s = sub.add_parser("show", help="inspect task, checks, evidence, blockers and next action")
     s.add_argument("id", type=int)
     s.add_argument("more", nargs="*", type=int, help="additional IDs to inspect together")
-    s = sub.add_parser("hold", help="launches are on hold (a pause, or the user said to start nothing): the free-slot "
-                                    "check stays silent until hold --off")
+    s = sub.add_parser("hold", help="inspect holds, set --mine or --all, or add --off to resume that scope")
     s.add_argument("--off", action="store_true", help="lift the hold")
-    s.add_argument("--mine", action="store_true", help="only this coordinator's launches")
+    target = s.add_mutually_exclusive_group()
+    target.add_argument("--mine", action="store_true", help="only this coordinator's launches")
+    target.add_argument("--all", action="store_true", help="explicitly target the global hold")
     # Workers run `finding` only; every other command is the coordinator's.
     sub.add_parser("dump", help="write the tracked text copy ledger.sql")
     s = sub.add_parser("audit", help="list where the ledger and the evidence folders disagree")
@@ -1641,6 +1642,10 @@ def main(argv=None):
         print(me() or ("a person at a terminal" if _me[0][1] else "unknown: no harness found, none stated"))
         return
     d = studio_dir()
+    if a.cmd == "hold" and not (a.mine or a.all or a.off):
+        print(json.dumps({"global": (d / HOLD).is_file(), "mine": bool(me()) and (d / f"{HOLD}.{me()}").is_file(),
+                          "on_hold": on_hold(d)}))
+        return
     con = connect(d, create_ignore=a.cmd != "snapshot")
     if a.cmd in ("status", "next", "show"):
         import codex_adapter
@@ -1672,7 +1677,7 @@ def main(argv=None):
             sys.exit("ledger: stage requires verification_mode milestone. Follow the project's configured checkpoint.")
         stage(con, list(dict.fromkeys(a.ids)), a.verifier, a.note)
     elif a.cmd == "status":
-        print(status_line(con) + (" | LAUNCHES ON HOLD (hold --off lifts it)" if on_hold(d) else ""))
+        print(status_line(con) + (" | LAUNCHES ON HOLD (inspect with hold)" if on_hold(d) else ""))
         capacity(con, d, scoped(con, d, launchable(con, None), tasks=True))
     elif a.cmd == "show":
         try:
@@ -1692,16 +1697,17 @@ def main(argv=None):
                  unknown=sum(x.get("status", "unknown") == "unknown" for x in leases["leases"]))
             if leases["leases"]:
                 print("Resume lease audit:", json.dumps(leases), file=sys.stderr)
-            if not a.mine:
+            if a.all:
                 (d / HOLD).unlink(missing_ok=True)
-            if me():
+            elif me():
                 (d / f"{HOLD}.{me()}").unlink(missing_ok=True)
+            else:
+                sys.exit("Use hold --all --off for an authorised global resume.")
         else:
             if a.mine and not me():
-                sys.exit("ledger: hold --mine needs a known coordinator (whoami). Use hold to pause all of them.")
+                sys.exit("ledger: hold --mine needs a known coordinator (whoami). Use hold --all for a global pause.")
             (d / (f"{HOLD}.{me()}" if a.mine else HOLD)).write_text(now() + "\n", encoding="utf-8")
-        print("ledger: launches " + ("resume; fill the free slots from next" if a.off else
-                                     "on hold; nothing new starts until hold --off"))
+        print("ledger: launches " + ("on hold" if on_hold(d) else "open"))
     elif a.cmd == "dump":
         dump(con, d)
         print(f"ledger: wrote {d / 'ledger.sql'}")

@@ -403,6 +403,8 @@ def save_run(project, record, handoff=None):
                                       ready=handoff["result"] == "ready", evidence=handoff["evidence"])
             if "workspace" in record and not tree:
                 raise ValueError("Missing worktree for this T3 reservation.")
+            if tree and tree.get("blocked"):
+                handoff.update(result="blocked", next=tree["blocked"] + " " + tree["next"])
             con.execute("UPDATE worker_runs SET returned=1 WHERE task=? AND kind='t3' AND token=?", (task, title))
         elif "output" in saved:
             raise ValueError("T3 handoff already saved.")

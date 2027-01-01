@@ -83,8 +83,8 @@ class Tooling(unittest.TestCase):
         self.call("ledger", "done", "1")
         lease = ["--project", ".", "--resource", "blender", "--owner", "task_1"]
         self.call("codex_adapter", "lease", "claim", *lease)
-        self.call("ledger", "hold")
-        self.call("ledger", "hold", "--off")
+        self.call("ledger", "hold", "--all")
+        self.call("ledger", "hold", "--all", "--off")
         report = json.loads(self.call("dashboard", "weekly"))
         self.assertEqual((report["invalid_show"], report["lease_review"], report["idle"]), (1, 1, 100))
         self.assertEqual(report["acceptance"]["refused"], 1)

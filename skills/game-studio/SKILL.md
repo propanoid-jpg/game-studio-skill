@@ -367,7 +367,7 @@ queue: what is open, what runs, who owns it, where the evidence is.
 | `done ID --dropped "WORDS, DATE"` | closed as no longer needed, on the user's own words only. Its checks stay not passed; open follow-ups still hold it |
 | `status` | the one progress line; quote it, never count by hand |
 | `audit EVIDENCE_DIR` | where the ledger and the evidence folders disagree: finished work still marked running, handoffs with no task |
-| `hold`, `hold --mine`, `hold --off` | launches on hold (a pause, or the user said to start nothing) for every coordinator, for this one only, and lifted; `status` shows it |
+| `hold --all`, `hold --mine`, `hold --mine --off` (use `hold --all --off` only for an authorised global resume) | launches on hold (a pause, or the user said to start nothing) for every coordinator, for this one only, and lifted; `status` shows it |
 | `snapshot` | save `ledger.sql` locally. In shared mode this also commits the working tree. Never pushes |
 
 - Order is data, not memory: give every task its priority, and record "B needs A" as a
@@ -381,7 +381,7 @@ queue: what is open, what runs, who owns it, where the evidence is.
 - A scope row is DONE only when it has tasks and every one is done or deferred by the user. A
   new finding on a done row reopens it and the percentage drops; that is the honest number.
 - There is no queue document. Checkpoints, follow-ups and pending design or vault questions are notes
-  on ledger tasks, a pause is the ledger `hold`, and user directions go to the decision log (standing
+  on ledger tasks, a pause is the ledger `hold --mine`, and user directions go to the decision log (standing
   rules to `project.md`). Never create a TODO file for them. A project that sets the `queue_doc`
   option may keep dated user directions there, and nothing else. No task, status or percentage is
   written in a plan doc.
@@ -553,7 +553,7 @@ triaged S0-S3 and recorded as ledger findings; S0 (build break, crash, hang, dat
 **Pause:** stop launching and let running workers finish; review their returns as usual. Only on
 "pause now", or for a worker still running after 30 minutes, tell it to stop at a building state
 and write a partial handoff (done, half-done, files touched, next step): an interrupted worker
-costs a cold relaunch. Run the ledger `hold --mine` (`hold` when the user pauses every coordinator), then put each in-flight task back with
+costs a cold relaunch. Run the ledger `hold --mine` (`hold --all` when the user pauses every coordinator), then put each in-flight task back with
 `requeue ID --note "PAUSED <date>: checkpoint <evidence folder>/handoff.txt, <state>"`; brief a
 knowledge-keeper vault update; take a `snapshot`.
 

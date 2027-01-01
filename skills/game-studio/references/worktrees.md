@@ -53,6 +53,26 @@ in the worker tree. Leases, shared hardware budgets, holds and the verification 
 
 ## Assign verification
 
+Use a self-contained commit for every writer. Missing owned paths require a blocked checkpoint
+and a resume on the original task. Retain the original paths and add the missing paths through
+`--own`. All new reservations are checked for conflicts. A required patch or diff outside the
+commit blocks readiness. Keep diagnostic patches outside the task handoff directory.
+For repeated dependencies add lines such as
+`` - `worker_companions` `src/*.rs` `proofs/checks.rs tests/registry.py` ``
+to project.md. Each matching literal path also reserves the listed companions recursively.
+For Godot scripts the sidecar is reserved with the script. Projects using mm generate missing
+IDs with `mm project uids PATH...` and save the files together. With `worker_function_coverage`
+set to `mm`, the director's project checker matches the committed Rust diff against solver
+evidence before allowing a ready handoff.
+
+Use direct tool invocations. Worker tests and documentation alone do not unlock a baseline.
+Use the native store before a native build. Grant a baseline for a required build on an
+unchanged checkout. Prefer completion notifications or one blocking wait to a sleep loop.
+Large identical reads in the same session are suppressed for 20 seconds and identical
+refills for 60 seconds while state remains unchanged. Use a focused slice or inspect the
+returned plan. Windows PowerShell 5.1 requires separate path arguments and exit status
+checks between native commands. Bash supports brace expansion and conditional chains.
+
 In a bound writer tree the shell hook checks the live reservation before recognized test,
 engine and proof commands. Start with source, static checks and saved evidence. A focused
 run needs a change to an owned file since the assigned base, including saved checkpoints

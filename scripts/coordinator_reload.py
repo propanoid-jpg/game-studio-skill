@@ -166,7 +166,7 @@ def guard(project, data, runtime, launch):
 
 
 def emergency(command):
-    return bool(re.fullmatch(r"""\s*(&\s*)?(?:python3?|py)\s+(?:"[^"]*[/\\]ledger\.py"|'[^']*[/\\]ledger\.py'|[\w./:\\-]*ledger\.py)\s+hold(?:\s+--mine)?\s*""", command))
+    return bool(re.fullmatch(r"""\s*(&\s*)?(?:python3?|py)\s+(?:"[^"]*[/\\]ledger\.py"|'[^']*[/\\]ledger\.py'|[\w./:\\-]*ledger\.py)\s+hold(?:\s+--(?:mine|all))?\s*""", command))
 
 
 def native_launch(con, d, data):

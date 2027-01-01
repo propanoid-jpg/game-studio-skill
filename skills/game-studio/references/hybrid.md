@@ -210,7 +210,7 @@ When the user says stop, finish or pause, run `ledger.py hold --mine` first. Fro
 reviewers and small follow-ups included. "Stop now": message the running workers to stop at a saved state.
 "Finish": let them return. Then commit accepted work, requeue the rest with resume notes, release leases,
 say what is unreviewed and end the turn. Use plain `hold` only when the user stops every coordinator.
-Lift it with `hold --off` when the user says to resume.
+Lift it with `hold --mine --off` (use `hold --all --off` only for an authorised global resume) when the user says to resume.
 
 ## Review and resume
 

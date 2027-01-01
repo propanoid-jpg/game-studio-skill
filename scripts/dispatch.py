@@ -206,6 +206,8 @@ def returned(con, d, runs):
     path = session_file(d)
     if path:
         path.with_suffix(".wake").unlink(missing_ok=True)
+    blocked = [tree["blocked"] for tree in trees if tree.get("blocked")]
     return {"returned": ids, "action": "Review or stage these tasks. Checks and leases are unchanged.",
-            **({"workspaces": trees, "action": "Review, integrate exact commits, then verify or stage."} if trees else {}),
+            **({"workspaces": trees, "action": "Review and integrate ready commits. Reuse valid evidence."} if trees else {}),
+            **({"blocked": blocked, "action": "Keep blocked trees. Resume those IDs with the missing inputs."} if blocked else {}),
             **after_return(con, d)}

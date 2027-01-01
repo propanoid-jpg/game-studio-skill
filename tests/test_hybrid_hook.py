@@ -89,8 +89,13 @@ class HybridHookTests(unittest.TestCase):
         self.assertNotIn("ON HOLD", self.ledger("status", who="codex"))
         self.ledger("hold", "--off")
         self.assertEqual(self.launch(), {})
-        self.ledger("hold", who="codex")
-        self.assertEqual(self.launch()["permissionDecision"], "deny")  # a plain hold is for all of them
+        self.assertFalse(json.loads(self.ledger("hold", who="codex"))["on_hold"])
+        self.ledger("hold", "--all", who="codex")
+        self.assertEqual(self.launch()["permissionDecision"], "deny")
+        self.ledger("hold", "--off")
+        self.assertTrue(json.loads(self.ledger("hold"))["global"])
+        self.ledger("hold", "--all", "--off", who="codex")
+        self.assertFalse(json.loads(self.ledger("hold"))["on_hold"])
         self.ledger("hold", "--mine", who="none", ok=False)
 
     def test_launches_stops_and_engine_runs_are_logged(self):
@@ -122,7 +127,7 @@ class HybridHookTests(unittest.TestCase):
             self.assertEqual(self.shell(command), {})
 
     def test_silent_while_the_full_plugin_is_enabled(self):
-        self.ledger("hold")
+        self.ledger("hold", "--all")
         (self.project / ".claude/settings.json").write_text('{"enabledPlugins": {"game-studio@game-studio": true}}', encoding="utf-8")
         self.assertEqual(self.launch(), {})
         (self.project / ".claude/settings.json").write_text('{"enabledPlugins": {"game-studio@game-studio": false}}', encoding="utf-8")

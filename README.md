@@ -559,6 +559,11 @@ reopened work reflected in the remaining total. History starts at the first reco
 
 ## Changelog
 
+- **1.47.0** blocks incomplete patch handoffs and expands ownership to companion paths.
+  Adds project-specific Rust function coverage checks, paired script IDs, native build
+  admission, command-variable handling and duplicate read and refill suppression.
+  Bare `ledger.py hold` now inspects pause state. Use `hold --all` for a global pause,
+  `hold --mine` for a personal pause and add `--off` to lift that scope.
 - **1.46.1** stages eligible mm test results before worker cleanup. Migration verification
   revalidates completed cases together and schedules only missing or invalid cases.
   Update the project's mm executable with support for `cache stage-worker` and `migration reusable`.

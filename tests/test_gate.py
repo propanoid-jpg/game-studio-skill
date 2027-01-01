@@ -290,10 +290,10 @@ class GateTests(unittest.TestCase):
         self.assertIn("question dialog refused", ask())  # a dialog would freeze the running worker
         self.assertEqual(stop("other"), "")
         self.assertEqual(stop(stop_hook_active=True), "")  # refuses once, never loops
-        self.ledger("hold")
+        self.ledger("hold", "--all")
         self.assertEqual(stop(), "")
         self.assertIn("LAUNCHES ON HOLD", self.ledger("status"))
-        self.ledger("hold", "--off")
+        self.ledger("hold", "--all", "--off")
         self.assertIn("needs the reason", self.ledger("dep", "2", "--after", "1", ok=False))
         self.ledger("dep", "2", "--after", "1", "--why", "both edit bot.gd")
         self.ledger("dep", "3", "--after", "1", "--why", "both edit bot.gd")

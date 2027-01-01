@@ -35,6 +35,6 @@ Coordinator only. Follows section 12 of the `game-studio` skill
    protected decisions and verified work. Drop obsolete workarounds and refresh affected checks.
    Add the resume line: "Your predecessor was stopped mid-task; edits may be partial. Checkpoint:
    <path>. Verify the tree builds and your files are consistent before continuing."
-4. Run the ledger `hold --off` (the pause set the hold). Launch each as a FRESH worker of its role agent (`game-studio:<role>`), refilling exclusive-tool
+4. Run the ledger `hold --mine --off` (use `hold --all --off` only for an authorised global resume) (the pause set the hold). Launch each as a FRESH worker of its role agent (`game-studio:<role>`), refilling exclusive-tool
    slots first, within the caps. Never resume the old worker's context.
 5. The launch marks each task running with its new evidence folder. Nothing else has to be cleared.

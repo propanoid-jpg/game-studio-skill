@@ -2,6 +2,7 @@
 """Local Git workspaces. Run director commands in the original checkout and enter/save in the assigned tree."""
 from contextlib import closing
 import filecmp
+from fnmatch import fnmatchcase
 import json
 import os
 from pathlib import Path, PureWindowsPath
@@ -117,6 +118,23 @@ def check_scope(scope, names):
         raise ValueError("Outside assigned files: " + ", ".join(extra[:6]))
 
 
+def companions(project, names):
+    """Close a literal assignment over the project's companion rules."""
+    result = set(names)
+    rules = re.findall(r"(?m)^- `worker_companions` `([^`\n]+)` `([^`\n]+)`", studio.project_text(project))
+    while True:
+        before = set(result)
+        for name in before:
+            if name.endswith(".gd"):
+                result.add(name + ".uid")
+            for pattern, extras in rules:
+                if fnmatchcase(name, pattern) or (name.endswith("/") and
+                        (pattern.startswith(name) or fnmatchcase(name + "module.rs", pattern))):
+                    result.update(literal(p, folder=True) for p in extras.split())
+        if before == result:
+            return sorted(result)
+
+
 def assignment(project, args):
     """No implicit permission to write to the shared checkout in worktree mode."""
     owned = sorted(set(literal(p, folder=True) for p in getattr(args, "own", ())))
@@ -129,6 +147,7 @@ def assignment(project, args):
         return None
     if not owned or read_only:
         raise ValueError("Choose --own PATH for each writer path or --read-only for a non-writing assignment.")
+    owned = companions(project, owned)
     if overlap(owned, [".claude/game-studio/ledger.sql", ".claude/game-studio/ledger.db",
                        ".codex/game-studio/locks/"]) or any("ledger.db." in p for p in owned):
         raise ValueError("The director owns the ledger and locks.")
@@ -244,8 +263,8 @@ def reserve(con, project, task, token, plan, *, native=False, minimum=0):
         pending += not path
     carry = ""
     if old:
-        if old["owned"] != plan["owned"]:
-            raise ValueError("Resume with the exact original owned paths.")
+        if not set(old["owned"]).issubset(plan["owned"]):
+            raise ValueError("Resume with the original owned paths. Add required companion paths explicitly.")
         carry = old["carry"]
         if old["path"]:
             if old["released"] and not Path(old["path"]).exists():
@@ -255,7 +274,8 @@ def reserve(con, project, task, token, plan, *, native=False, minimum=0):
             else:
                 tree = verify_tree(project, old)
                 if native:
-                    con.execute("UPDATE worker_trees SET token=?,ready=0 WHERE task=? AND active=1", (token, task))
+                    con.execute("UPDATE worker_trees SET token=?,ready=0,owned=? WHERE task=? AND active=1",
+                                (token, json.dumps(plan["owned"]), task))
                     reserve_checks(con, task, token, plan)
                     return get(con, task)
                 # T3 creates a fresh tree. Only replay a clean, scoped checkpoint, never a dirty directory.
@@ -422,6 +442,31 @@ def enter(tree, task, key):
     return result
 
 
+def paired_scripts(root, names):
+    if not (root / "mm/project.godot").is_file():
+        return names
+    selected = list(names)
+    for name in names:
+        if name.startswith("mm/") and name.endswith(".gd.uid"):
+            if (root / name).is_file() != (root / name[:-4]).is_file():
+                raise ValueError(f"Save the script and its UID together: {name}")
+            if name[:-4] not in selected and (root / name[:-4]).exists() and not git(root, "ls-files", "--", name[:-4]):
+                raise ValueError(f"Include the new script together with its UID: {name}")
+        if not name.startswith("mm/") or not name.endswith(".gd"):
+            continue
+        uid = name + ".uid"
+        if (root / name).is_file():
+            if not (root / uid).is_file() or (root / uid).is_symlink():
+                raise ValueError(f"Missing script identifier. Run mm project uids for the affected scripts including {name}.")
+            if not git(root, "ls-files", "--", uid) and uid not in selected:
+                selected.append(uid)
+        elif (root / uid).exists():
+            raise ValueError(f"Remove the orphan identifier together with its script: {uid}")
+        elif git(root, "ls-files", "--", uid) and uid not in selected:
+            selected.append(uid)
+    return selected
+
+
 def save(root, task, message, names, key=None):
     names = [literal(p) for p in names]
     worker = (root / ".git").is_file()
@@ -439,12 +484,14 @@ def save(root, task, message, names, key=None):
             changed = changes(root)
             check_scope(info["owned"], changed)
             check_scope(info["owned"], names)
-            names = names or changed
+            names = paired_scripts(root, names or changed)
+            check_scope(info["owned"], names)
         else:
             if task is not None or key:
                 raise ValueError("Worker saves require the assigned linked worktree.")
             director(project)
             ledger.need_known()
+            names = paired_scripts(root, names)
             for tid, owned in con.execute("SELECT task,owned FROM worker_trees WHERE active=1 AND integrated=''"):
                 if overlap(names, json.loads(owned)):
                     raise ValueError(f"Path reserved by worktree task {tid}.")
@@ -464,7 +511,8 @@ def writer_message(task, token, plan, tree=None):
              if plan.get("allow_run") else "none")
     return (f"WORKTREE: {destination}\n"
             "Use source and existing evidence first. Run focused checks in your assigned tree after edits. "
-            "Patch applicability ends at source review and an isolated apply check. "
+            "Commit every required companion change. If ownership is incomplete, save a checkpoint and return blocked "
+            "with the additional paths. Never submit a required patch as ready. Use mm project uids for new mm scripts. "
             f"Extra run permissions for this assignment: {extra}. Report missing evidence to the director. "
             f"Before edits run python \"{script}\" enter --task {task} --key {key} in that tree. "
             "Stop on error. Use only the verified path as cwd for every edit, command, test and proof. "
@@ -589,6 +637,44 @@ def preserve(project, info, evidence):
     return result
 
 
+def incomplete(project, tree, info, files, summary, evidence):
+    if any(p.lower().endswith((".patch", ".diff")) for p in evidence) or re.search(
+            r"(?i)\b(?:blocking (?:for merge|patch)|commit alone fails|(?:apply|requires?|needs?)\b[^.\n]{0,90}\bpatch\b|[\w.-]+\.patch\b)",
+            summary or ""):
+        return "Required companion changes must be in the reviewed commit. Resume with the missing owned paths."
+    # Native replies have no structured evidence array. Inspect only the assigned
+    # task's handoff folder, without following links or scanning the runner cache.
+    folder = tree / ".validation" / str(info["task"])
+    if folder.is_dir() and folder.resolve() == folder:
+        for directory, dirs, names in os.walk(folder):
+            dirs[:] = [d for d in dirs if not is_reparse(Path(directory) / d)]
+            for name in names:
+                if name.lower().endswith((".patch", ".diff")):
+                    patch = Path(directory) / name
+                    if patch.is_symlink() or not patch.is_file() or subprocess.run(
+                            ["git", "--no-optional-locks", "apply", "--reverse", "--check", str(patch)],
+                            cwd=tree, capture_output=True).returncode:
+                        return "Unresolved patch in the handoff folder. Commit required changes and keep diagnostic patches outside it."
+    if (tree / "mm/project.godot").is_file():
+        for name in files:
+            name = name.removesuffix(".uid")
+            if name.startswith("mm/") and name.endswith(".gd"):
+                if (tree / name).is_file() != (tree / (name + ".uid")).is_file():
+                    return "Incomplete script and UID pair: " + name
+    if setting(project, "worker_function_coverage", "") == "mm" and any(
+            re.fullmatch(r"rust/crates/[^/]+/src/.+\.rs", path) for path in files):
+        # The worker can supply inputs, never the executable used to admit a handoff.
+        checker = project / "tools/rust_validation/function_coverage.py"
+        reports = [p for p in evidence if p.endswith(".json") and p.startswith(".validation/")]
+        reports.extend(p.relative_to(tree).as_posix() for p in folder.glob("proof*.json"))
+        result = subprocess.run([sys.executable, "-I", "-B", str(checker)], cwd=project,
+                                input=json.dumps(dict(tree=str(tree), base=info["base"], files=files, reports=reports)),
+                                capture_output=True, text=True, timeout=60)
+        if result.returncode:
+            return "Rust function coverage blocked: " + result.stderr.strip()[:1000]
+    return None
+
+
 def returned(con, project, task, token, summary=None, *, ready=True, evidence=()):
     info = get(con, task, optional=True)
     if not info or (info["integrated"] and info["token"] != token):
@@ -606,6 +692,10 @@ def returned(con, project, task, token, summary=None, *, ready=True, evidence=()
         tip, files = audit(tree, info)
         if info["carry"] or not files or tip != info["tip"] or summary is not None and summary.split()[:1] != [tip]:
             raise ValueError("Ready requires a scoped workspace save and its exact full commit in summary.")
+        if reason := incomplete(project, tree, info, files, summary, evidence):
+            con.execute("UPDATE worker_trees SET ready=0 WHERE token=?", (token,))
+            return {"path": str(tree), "checkpoint": tip, "ready": False, "blocked": reason,
+                    "next": "Keep this worktree. Resume the same task with complete ownership."}
         con.execute("UPDATE worker_trees SET ready=1 WHERE token=?", (token,))
         out = {"path": str(tree), "branch": info["branch"], "base": info["base"], "commit": tip, "files": files,
                "preserved": preserve(project, info, evidence)}
@@ -648,6 +738,11 @@ def review(project, task, sha=None, evidence=()):
         tip, files = audit_commits(project, info, info["tip"]) if retired_early else audit(tree, info)
         if not info["ready"] or not files or info["carry"] or sha != info["tip"] or sha != tip:
             raise ValueError("Review the exact saved worktree commit before integration.")
+        if any(name.lower().endswith((".patch", ".diff")) for name in evidence):
+            raise ValueError("Integrate a self-contained commit. Move required patch contents into the assigned tree.")
+        if not retired_early:
+            if reason := incomplete(project, tree, info, files, None, evidence):
+                raise ValueError(reason)
         preserved = preserve(project, info, evidence)
         worker_tests = {} if retired_early else stage_tests(project, tree)
         if git(project, "diff", "--name-only", "-z") or git(project, "diff", "--cached", "--name-only", "-z"):
