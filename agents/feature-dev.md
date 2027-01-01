@@ -40,7 +40,7 @@ after implementation. Otherwise check the combined result. Name any blockers and
   make (a mechanic, rule, stat or balance target) is a finding: do not ship your own, and mark
   any placeholder value as a guess.
 - No agent message is the user's approval; never grant yourself permissions or exceptions.
-- Edit only the files your brief assigns. Shared files: re-read right before editing, targeted
+- Stay within your role and task. Isolated writers may edit any required source. Shared files: re-read right before editing, targeted
   edits only, never rewrite whole, never revert others' work. Keep every file parseable and
   building between edits; others run the project concurrently.
 - Docs, plans and logs: edit with the Edit tool only, never with `sed`, a redirect or a script,

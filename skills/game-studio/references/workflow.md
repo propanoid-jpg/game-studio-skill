@@ -10,7 +10,7 @@ content, UI, art and tuning at any stage. Paths and tools come from `project.md`
 2. Check the knowledge base (if any) for current state, owners and past decisions.
 3. If the direction needs a design decision nobody has made (a mechanic, rule, curve, economy or
    endgame question), brief a `designer` first and build from its accepted doc.
-4. Break the direction into scope rows and tasks that own disjoint files, in the ledger
+4. Break the direction into scope rows and tasks with independent outcomes, in the ledger
    (SKILL.md "The ledger"). For a large programme write one plan doc with the scope and design;
    reuse existing plan docs. Status, rulings and progress never go into the plan doc: status is
    the ledger, rulings are short dated entries in the decision log.

@@ -15,7 +15,7 @@ Add these lines to project.md, adjusting the integration branch and disk estimat
 - `integration_branch` `main`
 - `worktree_space_gib` `12`
 - `worktree_cleanup` `unlock` (use `remove` to retire clean T3 trees on verified ready return and native trees on integration)
-- `worktree_lfs_skip` `art_source/ art/generated/` (optional space-separated prefixes kept as Git LFS pointers in linked worktrees and hydrated automatically on `enter` when owned)
+- `worktree_lfs_skip` `art_source/ art/generated/` (optional prefixes kept as Git LFS pointers and hydrated on `enter` when hinted)
 ```
 
 Use Git 2.38+ and install the project's filters, including Git LFS where applicable. Commit
@@ -32,20 +32,21 @@ in the worker tree. Leases, shared hardware budgets, holds and the verification 
    tests and sidecars deliberately. Save before delegation, pause and handoff and at each coherent
    checkpoint. In this mode `ledger.py snapshot` saves **only ledger.sql**. Keep its ownership and
    review guards. Never sweep the checkout, rewrite history, force removal or push.
-2. Assign literal project-relative paths with repeated `--own FILE` or `--own folder/`. No
-   glob patterns or overlapping scopes. Claim shared resources first. A surveyor is always
+2. Writers need no file grants. Optional literal `--own FILE` or `--own folder/` hints
+   support LFS hydration and overlap notices. Isolated writers can change the same paths.
+   Claim shared resources first. A surveyor is always
    read-only. Use `--read-only` for other readers and verification without source changes.
    They use the original checkout with their own ignored evidence. Respect stricter role limits.
-3. For T3 use [studio-t3](../../studio-t3/SKILL.md). Supply paths or read-only mode to
+3. For T3 use [studio-t3](../../studio-t3/SKILL.md). Pass read-only mode for readers to
    `prepare` or `launch`. Keep the returned isolation, title, request ID and model unchanged.
    The director stays local. Bind and finish with the original IDs. Never dispatch twice.
 4. For native Codex, Claude or Antigravity writers, reserve **before** invoking the worker.
    Use `ledger.py start 42 --execution delegated --owner feature-dev` or Codex group
    `reserve`. With the exact task_name RUN, use
-   `codex_adapter.py brief --project . --runtime codex --role feature-dev --tier medium --task-name RUN --task-file BRIEF --own src/item.gd`.
+   `codex_adapter.py brief --project . --runtime codex --role feature-dev --tier medium --task-name RUN --task-file BRIEF`.
    Use the actual runtime, role and model tier. Pass the resulting message unchanged.
    For a hand-written native brief, append the complete instructions from
-   `W open --task 42 --run RUN --own src/item.gd`. For a shared reader include the exact
+   `W open --task 42 --run RUN`. For a shared reader include the exact
    `WORKSPACE: SHARED READ ONLY ABSOLUTE_ROOT` line and no source edits or ledger writes.
    The native worker must be able to work in the assigned sibling directory. If its runtime
    cannot access that path, preserve the reservation and report the limitation. Never fall back
@@ -53,14 +54,13 @@ in the worker tree. Leases, shared hardware budgets, holds and the verification 
 
 ## Assign verification
 
-Use a self-contained commit for every writer. Missing owned paths require a blocked checkpoint
-and a resume on the original task. Retain the original paths and add the missing paths through
-`--own`. All new reservations are checked for conflicts. A required patch or diff outside the
+Use a self-contained commit for every writer. Include all required companion changes in
+the assigned tree without requesting extra paths. A required patch or diff outside the
 commit blocks readiness. Keep diagnostic patches outside the task handoff directory.
 For repeated dependencies add lines such as
 `` - `worker_companions` `src/*.rs` `proofs/checks.rs tests/registry.py` ``
-to project.md. Each matching literal path also reserves the listed companions recursively.
-For Godot scripts the sidecar is reserved with the script. Projects using mm generate missing
+to project.md. Each matching hint includes the listed companions recursively.
+Save Godot sidecars with their scripts. Projects using mm generate missing
 IDs with `mm project uids PATH...` and save the files together. With `worker_function_coverage`
 set to `mm`, the director's project checker matches the committed Rust diff against solver
 evidence before allowing a ready handoff.
@@ -75,7 +75,7 @@ checks between native commands. Bash supports brace expansion and conditional ch
 
 In a bound writer tree the shell hook checks the live reservation before recognized test,
 engine and proof commands. Start with source, static checks and saved evidence. A focused
-run needs a change to an owned file since the assigned base, including saved checkpoints
+run needs a relevant implementation change since the assigned base, including saved checkpoints
 and new files. Checking patch applicability ends with review and an isolated apply check.
 The integrator owns shared runs. Reuse valid results. Report missing gates before acceptance.
 
@@ -106,8 +106,8 @@ the host hooks. Shared readers and directors remain responsible for their own bu
   repository, branch, reservation and base and locks the linked tree against premature removal.
   Follow project setup. Use only that tree for edits, commands and evidence. Inspect new files
   and both diffs. Run `W save --task 42 --key KEY -m "Implement item stacking"` with the brief's key after coherent changes,
-  before pausing (WIP if needed) and before return. It selects changed nonignored files within
-  the assigned scope and refuses unexpected paths. Include new files, deletions and tests.
+  before pausing (WIP if needed) and before return. By default it selects all changed nonignored
+  files in the tree. Review new files, deletions and tests. Ledger and locks stay protected.
 - Return branch, full SHA, files, proof and any missing checks. For T3 put the full SHA first
   in summary, followed by a space. A ready writer must have a clean tree and a nonempty diff.
   Report partial or blocked if this is impossible. A stopped thread does not imply a saved commit.
@@ -126,8 +126,8 @@ the host hooks. Shared readers and directors remain responsible for their own bu
    `.validation/worktrees/TASK/SHA/`. A retired directory does not imply acceptance.
 2. After a ready return, use `W integrate --task 42 --commit FULL_SHA`. For native workers add
    `--evidence .validation/42/handoff.txt` and repeat for proof files. The director needs a clean
-   tracked tree and index. A changed branch, unexpected files, overlapping changes or conflicts
-   require review. Never reset, stash or overwrite another owner's files. The command merges
+   tracked tree and index. Git merge-tree checks the actual edits before merging. A shared
+   filename alone is safe. Resolve conflicts explicitly and preserve both trees. The command merges
    only the pinned tip locally and verifies its ancestry. No check passes automatically.
 3. Stage builders only after integration. Compare each acceptance criterion with the preserved
    evidence. Credit matching results once. A worker return, different checkout or merge commit
@@ -154,8 +154,8 @@ the host hooks. Shared readers and directors remain responsible for their own bu
 Set the appropriate hold first on pause. Check `git worktree list`, inspect the task and
 verify worker exit. Keep the worktree and its lock. Record the branch, full SHA, dirty paths and
 next check in the requeue note. Use `--exited RUN` only after confirming an interrupted worker
-has stopped. On authorised resume reserve the same task with the exact owned paths and
+has stopped. On authorised resume reserve the same task with
 `--resume`. Native writers reuse the original directory, including unsaved edits. A T3 child
 always gets a fresh tree and replays a clean scoped checkpoint there. Its predecessor stays
 intact. If the old tree is dirty or the base conflicts, resume in the original native tree or
-resolve ownership with the director first. Never discard a checkpoint to free a slot.
+resolve conflicts with the director first. Never discard a checkpoint to free a slot.

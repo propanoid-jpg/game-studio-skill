@@ -541,7 +541,7 @@ def thread_tree(project, record, thread, *, starting=False):
         raise ValueError("Missing T3 worker workspace.")
     with closing(database(project)) as con:
         info = workspace.get(con, record["task"])
-    if (info["token"] != record["title"] or info["base"] != plan["base"] or info["owned"] != plan["owned"]
+    if (info["token"] != record["title"] or info["base"] != plan["base"]
             or not starting and not info["path"]):
         raise ValueError("Unbound or stale worktree. Verify enter and the original assignment.")
     if (not starting and info.get("released") and info.get("ready") and info.get("tip")

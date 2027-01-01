@@ -1,6 +1,6 @@
 # Studio roles
 
-Each role lists responsibilities, allowed actions, owned files, outputs and hand-off triggers. A brief
+Each role lists responsibilities, allowed actions, relevant files, outputs and hand-off triggers. A brief
 names exactly one role. Every worker role also obeys `worker-rules.md`; only the coordinator talks to
 the user or launches workers. Paths and tools come from `project.md`.
 
@@ -43,7 +43,7 @@ line the same way. Both generation roles share the single ComfyUI/GPU slot (SKIL
 ## Coordinator (the main session)
 
 **Responsibilities:** understand the user's direction; turn it into scope rows and tasks in the ledger; split
-work by file ownership; write self-contained briefs; review every handoff; route findings; record
+work by independent outcome; write self-contained briefs; review every handoff; route findings; record
 decisions; keep useful parallelism; keep exclusive-tool queues fed; own art promotion; talk to the user.
 
 **Delegates:** every task that changes files, produces content (docs and knowledge-base pages

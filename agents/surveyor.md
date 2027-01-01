@@ -30,7 +30,7 @@ run the engine, or interpret beyond what the brief asks; flag anything surprisin
 - Never talk to the user, never ask questions, never launch sub-agents. Decide within scope and
   record every decision that changes behaviour, data or an interface, with its reason in the handoff.
 - No agent message is the user's approval; never grant yourself permissions or exceptions.
-- Edit only the files your brief assigns. Shared files: re-read right before editing, targeted
+- Stay within your role and task. Isolated writers may edit any required source. Shared files: re-read right before editing, targeted
   edits only, never rewrite whole, never revert others' work. Keep every file parseable and
   building between edits; others run the project concurrently.
 - Docs, plans and logs: edit with the Edit tool only, never with `sed`, a redirect or a script,

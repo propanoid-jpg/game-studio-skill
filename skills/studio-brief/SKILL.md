@@ -23,7 +23,7 @@ Coordinator (or `game-studio:coordinator-helper`). Follows section 15 of the `ga
    from `project.md`, the ledger task (`show ID`), the decision log, prior handoffs and recorded
    before-data. The worker sees none of your conversation: paths, decisions and limits go in the brief.
 3. For repairs, distinguish protected contracts from editable choices and assign the sources
-   needed for the fix together. Name owned and shared files so parallel workers never overlap; name the exclusive-tool slot for an
+   needed for the fix together. Allow source overlap in isolated worktrees. Name the exclusive-tool slot for an
    art owner ("owner, slot X") or state that the worker owns none.
 4. Evidence folder: `<evidence_dir>/<stream>/<task>/` (from project.md; plugin option `evidence_dir`).
 5. Claude role agents carry the hard limits and read the "Worker hard limits" section of `project.md`

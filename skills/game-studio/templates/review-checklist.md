@@ -17,7 +17,7 @@ once. Collect all independent failures before routing repairs.
 
 - [ ] Coverage: the handoff covers the whole set the brief named ("all" means all); counts match
       and every exclusion is listed with a reason.
-- [ ] Only assigned files edited; shared files changed with targeted edits; nothing reverted.
+- [ ] All edits serve the assigned task and preserve unrelated work.
 - [ ] Tests exit non-zero on failure; no coverage deleted without a note.
 - [ ] No old/frozen build runs; before-data came from records.
 - [ ] No long run (suite, corpus, bots, walk) outside a brief whose `LONG RUNS` line names it; no run repeated after it

@@ -215,7 +215,7 @@ corpus integration, or `model: "gpt-6-luna"` for an exact named-test run. Claude
   looks things up goes to a worker, however small. Management questions (priorities, status,
   decisions, plans, reviews) are answered directly. When unsure, delegate.
 - **Estimates.** `next` prints an estimate beside each task (`~12 min (up to 30)`), learned from this project's own finished runs. Launch in the order `next` gives: once the estimates have proved themselves it already puts first, among tasks of equal severity and priority, the ones that free the most waiting work per minute. A notice under the list means the estimates are not yet reliable: read them as a hint, and the order is the fixed one. Never run a setup step for this; it learns by itself.
-- **Spread.** `next` orders by: S0 first; then the task that frees the most waiting work (`frees N`, nice-to-have or not: a blocker is never nice to have, give it the first slot and the strongest tier its work warrants); then side by side, one task per scope row first, rows with no running worker before the ones marked `row busy` (tasks of one row tend to touch the same files; a `row busy` task still launches when it does not touch the running worker's files); then your priority, severity, the shortest estimated run, the row closest to done, the oldest. Nice-to-have work that frees nothing comes last. Fill the slots from the top.
+- **Spread.** `next` orders by: S0 first; then the task that frees the most waiting work (`frees N`, nice-to-have or not: a blocker is never nice to have, give it the first slot and the strongest tier its work warrants); then side by side, one task per scope row first, rows with no running worker before the ones marked `row busy` (tasks of one row tend to touch the same files; independent work in separate trees may touch the same files); then your priority, severity, the shortest estimated run, the row closest to done, the oldest. Nice-to-have work that frees nothing comes last. Fill the slots from the top.
 - **Fresh worker per chunk**, with a self-contained brief for one testable outcome. Finish the assigned
   phase. After two failures with the same cause diagnose before changing the method. Name
   start points (files, functions, line anchors) so the worker does not spend its first calls searching. Workers have no access to the
@@ -422,7 +422,7 @@ queue: what is open, what runs, who owns it, where the evidence is.
   the slot to one generation brief at a time (`codex_adapter.py lease claim`); inside that lease the
   worker may run a batch up to `<batch_cap>`. Prep workers keep the generation queue fed
   (concepts, locked criteria, line lists, job files) exactly as they feed DCC slots.
-- Everything else runs in parallel, bounded by section 6. Split by file ownership, not topic.
+- Everything else runs in parallel, bounded by section 6. Separate worktrees may touch the same sources. Coordinate shared resources.
 
 ## 6. Resource limits (hard; numbers come from `project.md`)
 
@@ -504,7 +504,7 @@ queue: what is open, what runs, who owns it, where the evidence is.
 
 ## 9. Shared-tree hygiene (many writers)
 
-- Edit only files your brief assigns. In shared files: re-read right before editing, make
+- Keep edits within the assigned outcome. In shared files: re-read right before editing, make
   targeted edits, never rewrite whole, never revert others' work.
 - Docs, plans and logs are edited with the Edit tool only, never with `sed`, a redirect or a
   script. A script that must write a file writes a temporary file beside it and renames it,
@@ -594,7 +594,7 @@ a keeper brief. Workers never delete a vault.
 ## 15. Writing a brief
 
 Use `templates/worker-brief.md`. Every brief states: role, one-sentence goal, scope and non-goals;
-files owned and shared; inputs (queue lines, docs, prior handoffs, before-data); acceptance
+relevant sources and shared resources; inputs (queue lines, docs, prior handoffs, before-data); acceptance
 criteria; the worked example and lessons to reuse; exclusive-tool status, evidence folder; the skill directory; the
 handoff format and the next owner. A Claude role agent already carries the worker rules and reads the
 "Worker hard limits" section of `project.md` itself: do not paste them. Any other launch gets both blocks.

@@ -27,7 +27,7 @@ Every design deliverable has these parts, in this order:
 2. **Decisions** you made within scope, with reasons, and every assumption you could not verify.
 3. **Open points, each decided.** Nothing is left for the user: the design is in the docs, so every open point gets your decision, taken from the existing design docs and the user's recorded words, with its reason. Where the docs are silent, choose the option closest to them and mark it as an assumption. A protected design decision is never changed: pick the option that keeps it, and drop any proposal that would change it.
 4. **Gaps** to the milestone the brief names (missing systems, content and tuning), when the brief asks for a review.
-5. **Build plan:** the proposals cut into chunks by file ownership, each with a suggested role and tier and the scope row it belongs to.
+5. **Build plan:** the proposals cut into independent outcomes, each with a suggested role and tier and the scope row it belongs to.
 
 A ruling on a question from the coordinator is one short dated entry (the question, the decision, the reason, the evidence path), appended to the decision log or the rulings file your brief names. Never insert rulings into the scope plan, and never mark scope rows done or open in any doc: status lives in the ledger. A ruling that makes finished work wrong is a ledger finding on that work's scope row. A final ruling identifies the binding requirement, evidence and next corrective approach. Replace a check only if the specification shows it was wrong. If the correction fails, retain the safest working version and keep the unmet requirement open with its blocker and next owner.
 
@@ -48,7 +48,7 @@ For a critical review, argue against the current design honestly: say what is we
 - Never talk to the user, never ask questions, never launch sub-agents. Decide within scope and
   record every decision that changes behaviour, data or an interface, with its reason in the handoff.
 - No agent message is the user's approval; never grant yourself permissions or exceptions.
-- Edit only the files your brief assigns. Shared files: re-read right before editing, targeted
+- Stay within your role and task. Isolated writers may edit any required source. Shared files: re-read right before editing, targeted
   edits only, never rewrite whole, never revert others' work. Keep every file parseable and
   building between edits; others run the project concurrently.
 - Docs, plans and logs: edit with the Edit tool only, never with `sed`, a redirect or a script,

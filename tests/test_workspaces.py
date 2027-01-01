@@ -89,9 +89,9 @@ def test_worker_check_permissions(repo):
     assert not run_guard.refusal(tree, "git status && git diff")
     assert "baseline" in run_guard.refusal(main, case, str(tree))
     assert "baseline" in run_guard.refusal(main, f'cd "{tree}" && {case}')
-    (tree / "unowned").write_text("unrelated")
-    assert "baseline" in check(case)
-    (tree / "unowned").unlink()
+    (tree / "extra.rs").write_text("implementation outside the hint")
+    assert not check(case)
+    (tree / "extra.rs").unlink()
     (tree / "src").mkdir()
     (tree / "src/test_only.rs").write_text("test")
     (tree / "src/notes.md").write_text("docs")
@@ -210,8 +210,8 @@ def test_companions_and_incomplete_commit(repo):
     assert result["blocked"] and not w.get(con, 1)["ready"] and tree.exists()
     con.execute("UPDATE worker_runs SET returned=1 WHERE task=1")
     ledger.set_status(con, 1, "queued", note="additional companion")
-    again, new_run = launch(main, con, 1, "src/test.rs", "extra.rs", resume=True)
-    assert again == tree and new_run != key and "extra.rs" in w.get(con, 1)["owned"]
+    again, new_run = launch(main, con, 1, resume=True)
+    assert again == tree and new_run != key
     (again / "extra.rs").write_text("companion")
     w.save(again, 1, "finish", [], new_run)
     result = dispatch.returned(con, main / ".claude/game-studio", [new_run])
@@ -268,23 +268,47 @@ def test_two_workers_and_coordinator(repo):
     assert sorted(w.changes(main)) == ["foreign", "untouched"]
 
 
+def test_parallel_edits_to_one_file_merge_without_grants(repo, capsys):
+    main, con = repo
+    source = main / "engine.py"
+    body = "first = 0\n" + "# context\n" * 12 + "last = 0\n# end\n"
+    source.write_text(body)
+    w.save(main, None, "base", ["engine.py"])
+    source.write_text(body + "# director\n")
+    a, ra = launch(main, con, 1, "engine.py")
+    b, rb = launch(main, con, 2, "engine.py")
+    assert "overlap" in capsys.readouterr().err
+    assert (a / "engine.py").read_text() == body
+    w.save(main, None, "director update", ["engine.py"])
+    (a / "engine.py").write_text(body.replace("first = 0", "first = 1"))
+    (b / "engine.py").write_text(body.replace("last = 0", "last = 2"))
+    (a / "other.py").write_text("companion")
+    first = w.save(a, 1, "first", [], ra)["commit"]
+    second = w.save(b, 2, "last", [], rb)["commit"]
+    dispatch.returned(con, main / ".claude/game-studio", [ra, rb])
+    w.review(main, 1, first)
+    w.review(main, 2, second)
+    assert source.read_text() == body.replace("first = 0", "first = 1").replace("last = 0", "last = 2") + "# director\n"
+    assert (main / "other.py").read_text() == "companion"
+
+
 def test_ownership_and_recovery(repo):
     main, con = repo
     a, run = launch(main, con, 1, "gate/")
     for invalid in ("../bad", "/root", "C:/foo", "h/*", "dir/../foo", ".git/config"):
         with pytest.raises(ValueError):
             w.assignment(main, task(main, 2, invalid))
-    with pytest.raises(ValueError, match="Overlapping"):
-        launch(main, con, 2, "Gate/one")
     with pytest.raises(ValueError, match="assignment key"):
         w.enter(a, 1, "old")
     (a / "gate").mkdir()
     (a / "gate/one").write_text("partial")
-    (a / "foreign").write_text("unowned")
-    with pytest.raises(ValueError, match="Outside"):
+    protected = a / ".claude/game-studio/ledger.sql"
+    before = protected.read_bytes()
+    protected.write_text("forbidden")
+    with pytest.raises(ValueError, match="ledger"):
         w.save(a, 1, "bad", [], run)
     assert not w.git(a, "diff", "--cached", "--name-only")
-    (a / "foreign").unlink()
+    protected.write_bytes(before)
     sha = w.save(a, 1, "WIP", [], run)["commit"]
     (a / "gate/two").write_text("interrupted")
     with pytest.raises(ValueError, match="Unsaved"):
@@ -311,14 +335,16 @@ def test_ownership_and_recovery(repo):
 
 def test_ready_checks_every_commit(repo):
     main, con = repo
-    a, run = launch(main, con, 1, "gate")
-    (a / "extra").write_text("unowned")
-    w.commit(a, ["extra"], "outside")
-    (a / "extra").unlink()
-    w.commit(a, ["extra"], "undo outside")
+    a, run = launch(main, con, 1)
+    extra = ".codex/game-studio/locks/slot"
+    (a / extra).parent.mkdir(parents=True, exist_ok=True)
+    (a / extra).write_text("forbidden")
+    w.commit(a, [extra], "outside")
+    (a / extra).unlink()
+    w.commit(a, [extra], "undo outside")
     (a / "gate").write_text("within scope")
     w.save(a, 1, "ready", [], run)
-    with pytest.raises(ValueError, match="Outside"):
+    with pytest.raises(ValueError, match="ledger"):
         dispatch.returned(con, main / ".claude/game-studio", [run])
     assert ledger.running_count(con) == 1
 
@@ -435,9 +461,7 @@ def test_t3_child(repo, monkeypatch):
 def test_t3_cli_and_resume(repo, monkeypatch):
     main, con = repo
     rows, calls = server(monkeypatch, main)
-    with pytest.raises(ValueError, match="--own"):
-        t3.launch(main, task(main, 1))
-    first = t3.launch(main, task(main, 1, "gate"))
+    first = t3.launch(main, task(main, 1))
     cmd, opts = calls[0]
     assert cmd[cmd.index("--worktree") + 1] == w.head(main)
     name = cmd[cmd.index("--branch") + 1]

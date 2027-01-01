@@ -83,7 +83,7 @@ Omit the setting or use `all` for the existing workflow.
 
 ### Batch verification
 
-Bound worktree writers start with source inspection and focused checks after an owned edit.
+Bound worktree writers start with source inspection and focused checks after a relevant edit.
 The shell hooks check [verification permissions](skills/game-studio/references/worktrees.md#assign-verification)
 before recognized runs. The assigning director can grant a required baseline, candidate run,
 suite or private CLI build with `--allow-run` and `--run-reason`.
@@ -442,8 +442,8 @@ Set when the plugin is enabled, or later in `/config`:
 
 > "Plan the inventory rework and start the first tasks."
 
-The coordinator (the main session) reads `project.md` and the queue, splits tasks by file
-ownership, writes one brief per task with `/game-studio:studio-brief`, launches `game-studio:feature-dev` and
+The coordinator (the main session) reads `project.md` and the queue, splits tasks by independent
+outcome, writes one brief per task with `/game-studio:studio-brief`, launches `game-studio:feature-dev` and
 `game-studio:ui-dev` workers, and reviews each `handoff.txt` with `/game-studio:studio-review`
 before recording acceptance and launching the next task.
 
@@ -559,6 +559,9 @@ reopened work reflected in the remaining total. History starts at the first reco
 
 ## Changelog
 
+- **1.48.0** lets isolated writers edit overlapping source paths. Path hints are optional for
+  LFS and coordination. Git checks actual conflicts before integration. Shared resources,
+  coordinator metadata, task isolation and dirty worktree protections remain enforced.
 - **1.47.1** lets Hybrid Claude `feature-dev` and `ui-dev` start the hardest coding directly
   on Fable in native and T3 launches. Explain the implementation difficulty on the
   `CHUNK MODEL` line. Ordinary implementation stays on Opus.

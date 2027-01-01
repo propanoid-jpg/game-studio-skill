@@ -28,8 +28,8 @@ thread does not grant permission to delegate. For an individual Hybrid request w
 
 Check `worker_workspace` in status. In `shared` mode keep the shared checkout.
 In `worktree` mode follow [Git worktrees](../game-studio/references/worktrees.md) for
-every reservation, return, integration and release. Add `--own FILE` for each assigned
-file or `--own folder/` for a whole directory to the prepare or launch examples below.
+every reservation, return, integration and release. Writers need no path grants. Optional hints for LFS and overlap notices
+use `--own FILE` or `--own folder/` during prepare or launch.
 Use `--read-only` for reviewers and other non-writers. Writers use T3 isolation
 `worktree` for delegated children or `--worktree BASE --branch NAME` on the CLI.
 Preserve the generated enter and save instructions. A ready writer starts summary with the
@@ -50,7 +50,7 @@ and before waiting. Use `--peek` for inspection only, `T3 refill --clear` when f
   provider routing. Use the host's native tool for supported same-provider work. Use
   `delegate_task` for extra slots when permitted by T3, other providers, requested options
   and explicit T3 child assignments. Never bypass a role restriction or a runtime refusal.
-- Send all disjoint assignments that fit before waiting. Keep independent replacements
+- Send all independent assignments that fit before waiting. Keep independent replacements
   ready. On each validated `finish` use the returned `refill` plan when present. Freeing a
   slot leaves the task running for director review. No check passes, lease releases or
   dependency changes until the director acts. Keep milestone verification grouped.
@@ -68,7 +68,7 @@ when required. Never use a thread to bypass limits or an unavailable approval.
 - Inspect `ledger.py focus ID` and `show ID`. Review ownership, actual live workers, disk,
   engine load, leases and milestone order. Claim each required slot for the task first.
 - Fill the usual `skills/game-studio/templates/worker-brief.md` as for `codex_adapter.py brief`.
-  Include the matching LEDGER number, SKILLS, LONG RUNS, explicit owned paths, evidence
+  Include the matching LEDGER number, SKILLS, LONG RUNS, relevant inputs, evidence
   directory, VERIFY and a CHUNK MODEL line as described under "Choose the model".
 - Choose the provider first. Explicit `--provider codex`, `--provider claude`
   or `--provider antigravity` takes precedence over an optional project.md line such as

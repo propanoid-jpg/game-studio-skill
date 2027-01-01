@@ -118,6 +118,15 @@ def check_scope(scope, names):
         raise ValueError("Outside assigned files: " + ", ".join(extra[:6]))
 
 
+def check_shared(names):
+    """Protect coordinator state even when no file hints were supplied."""
+    reserved = [".claude/game-studio/ledger.sql", ".claude/game-studio/ledger.db",
+                ".codex/game-studio/locks/"]
+    if (overlap(names, reserved)
+            or any(p.casefold().startswith(".claude/game-studio/ledger.db") for p in names)):
+        raise ValueError("The director owns the ledger and locks.")
+
+
 def companions(project, names):
     """Close a literal assignment over the project's companion rules."""
     result = set(names)
@@ -145,12 +154,10 @@ def assignment(project, args):
         return None
     if read_only and not owned and not getattr(args, "resume", False):
         return None
-    if not owned or read_only:
-        raise ValueError("Choose --own PATH for each writer path or --read-only for a non-writing assignment.")
+    if read_only:
+        raise ValueError("Read-only assignments cannot request writer paths or resume a writer.")
     owned = companions(project, owned)
-    if overlap(owned, [".claude/game-studio/ledger.sql", ".claude/game-studio/ledger.db",
-                       ".codex/game-studio/locks/"]) or any("ledger.db." in p for p in owned):
-        raise ValueError("The director owns the ledger and locks.")
+    check_shared(owned)
     plan = {"base": director(project), "owned": owned, "resume": getattr(args, "resume", False)}
     allow = sorted(set(getattr(args, "allow_run", ())))
     why = getattr(args, "run_reason", "").strip()
@@ -170,7 +177,7 @@ def run_arguments(parser):
 
 def arguments(parser):
     run_arguments(parser)
-    parser.add_argument("--own", action="append", default=[], help="Literal owned file or directory/ (repeatable)")
+    parser.add_argument("--own", action="append", default=[], help="Optional path hint for LFS and overlap notices (repeatable)")
     parser.add_argument("--read-only", action="store_true", help="No versioned changes, use shared checkout")
     parser.add_argument("--resume", action="store_true", help="Continue an interrupted writer after verified exit")
 
@@ -241,7 +248,7 @@ def authorize(project, args):
 
 
 def reserve(con, project, task, token, plan, *, native=False, minimum=0):
-    """The same IMMEDIATE transaction claims the worker and its file ownership."""
+    """Reserve the task and its isolated tree. Source paths are advisory."""
     old = get(con, task, optional=True)
     if old and old["integrated"]:
         old = None
@@ -253,18 +260,16 @@ def reserve(con, project, task, token, plan, *, native=False, minimum=0):
         raise ValueError("Use --resume only for an existing, unintegrated assignment.")
     if director(project) != plan["base"]:
         raise ValueError("Director HEAD changed. Refresh the assignment.")
-    if overlap(plan["owned"], changes(project)):
-        raise ValueError("Save or review the pending changes to owned files in the director checkout first.")
+    if plan["owned"] and overlap(plan["owned"], changes(project)):
+        print("Path hint overlaps uncommitted director changes. The branch starts at HEAD.", file=sys.stderr)
     pending = 0
     for other, scope, path in con.execute("SELECT task,owned,path FROM worker_trees WHERE active=1 AND integrated='' AND task<>?",
                                           (task,)):
         if overlap(plan["owned"], json.loads(scope)):
-            raise ValueError(f"Overlapping worktree ownership with task {other}.")
+            print(f"Path hints overlap task {other}. Review both changes at integration.", file=sys.stderr)
         pending += not path
     carry = ""
     if old:
-        if not set(old["owned"]).issubset(plan["owned"]):
-            raise ValueError("Resume with the original owned paths. Add required companion paths explicitly.")
         carry = old["carry"]
         if old["path"]:
             if old["released"] and not Path(old["path"]).exists():
@@ -281,8 +286,7 @@ def reserve(con, project, task, token, plan, *, native=False, minimum=0):
                 # T3 creates a fresh tree. Only replay a clean, scoped checkpoint, never a dirty directory.
                 tip, files = audit(tree, old)
             if files:
-                if moved(project, old["base"], plan["base"], files):
-                    raise ValueError("Checkpoint conflicts with the new base. Resume the original tree natively.")
+                check_merge(project, plan["base"], tip)
                 carry = tip
     check_disk(project, pending, minimum)
     con.execute("UPDATE worker_trees SET active=0 WHERE task=?", (task,))
@@ -347,8 +351,12 @@ def bind(con, project, task, token, path, expected=None):
     return get(con, task)
 
 
-def moved(project, base, tip, files):
-    return overlap(files, paths(git(project, "diff", "--no-renames", "--name-only", "-z", base, tip)))
+def check_merge(project, main, tip):
+    """Check actual Git conflicts without touching the index or working files."""
+    try:
+        git(project, "merge-tree", "--write-tree", main, tip)
+    except ValueError as error:
+        raise ValueError(f"Git merge preflight failed. Review conflicts before integration. {error}") from error
 
 
 def audit_commits(root, info, tip):
@@ -357,14 +365,14 @@ def audit_commits(root, info, tip):
     commits = info["base"] + ".." + tip
     if git(root, "rev-list", "--merges", commits):
         raise ValueError("Worker merges require manual review.")
-    check_scope(info["owned"], paths(git(root, "log", "--format=", "--no-renames", "--name-only", "-z", commits)))
+    check_shared(paths(git(root, "log", "--format=", "--no-renames", "--name-only", "-z", commits)))
     files = paths(git(root, "diff", "--no-renames", "--name-only", "-z", info["base"], tip))
-    check_scope(info["owned"], files)
+    check_shared(files)
     return tip, files
 
 
 def audit(tree, info):
-    """Review every commit, including an out-of-scope change later reverted."""
+    """Protect shared metadata in every commit, even when later reverted."""
     tip = head(tree)
     if changes(tree) or git(tree, "diff", "--cached", "--name-only", "-z"):
         raise ValueError("Unsaved changes in worktree. Keep it and save a scoped checkpoint.")
@@ -426,7 +434,7 @@ def enter(tree, task, key):
             if changes(tree) or head(tree) != info["base"]:
                 raise ValueError("Review the unfinished checkpoint replay before editing.")
             git(tree, "merge", "--squash", "--no-overwrite-ignore", info["carry"])
-            check_scope(info["owned"], changes(tree))
+            check_shared(changes(tree))
             git(tree, "commit", "-qm", f"Resume task {task} from {info['carry']}")
             con.execute("UPDATE worker_trees SET carry='',tip=? WHERE token=?", (head(tree), token))
             info = get(con, task)
@@ -482,19 +490,15 @@ def save(root, task, message, names, key=None):
             if info["carry"]:
                 raise ValueError("Run enter to restore the checkpoint first.")
             changed = changes(root)
-            check_scope(info["owned"], changed)
-            check_scope(info["owned"], names)
+            check_shared(changed)
             names = paired_scripts(root, names or changed)
-            check_scope(info["owned"], names)
+            check_shared(names)
         else:
             if task is not None or key:
                 raise ValueError("Worker saves require the assigned linked worktree.")
             director(project)
             ledger.need_known()
             names = paired_scripts(root, names)
-            for tid, owned in con.execute("SELECT task,owned FROM worker_trees WHERE active=1 AND integrated=''"):
-                if overlap(names, json.loads(owned)):
-                    raise ValueError(f"Path reserved by worktree task {tid}.")
         sha = commit(root, names, message)
         if not sha:
             raise ValueError("No changes in the selected files.")
@@ -511,16 +515,16 @@ def writer_message(task, token, plan, tree=None):
              if plan.get("allow_run") else "none")
     return (f"WORKTREE: {destination}\n"
             "Use source and existing evidence first. Run focused checks in your assigned tree after edits. "
-            "Commit every required companion change. If ownership is incomplete, save a checkpoint and return blocked "
-            "with the additional paths. Never submit a required patch as ready. Use mm project uids for new mm scripts. "
+            "Edit all files needed for the task in this tree. Commit required companion changes. "
+            "Never submit a required patch as ready. Use mm project uids for new mm scripts. "
             f"Extra run permissions for this assignment: {extra}. Report missing evidence to the director. "
             f"Before edits run python \"{script}\" enter --task {task} --key {key} in that tree. "
             "Stop on error. Use only the verified path as cwd for every edit, command, test and proof. "
-            f"Base {plan['base']}. Owned paths: {json.dumps(plan['owned'], ensure_ascii=False)}. "
+            f"Base {plan['base']}. Optional path hints: {json.dumps(plan['owned'], ensure_ascii=False)}. "
             "Use the project's worktree setup in Worker hard limits if configured. "
             "This brief authorises local commits in that tree only. Review git status, both diffs and new files. "
             f"Run python \"{script}\" save --task {task} --key {key} -m \"message\" at each coherent checkpoint, before "
-            "pause (WIP if needed) and before handoff. Save includes all changed, nonignored files within ownership. "
+            "pause (WIP if needed) and before handoff. Save includes all changed, nonignored files by default. "
             "No direct Git writes, push, merge, reset, checkout, stash or edits in the original checkout. "
             "Never open or change the ledger. Report findings and checks to the director. "
             "Begin summary with the full final commit ID followed by a space, then branch and changed paths. "
@@ -545,7 +549,7 @@ def native_warning(con, project, task, prompt):
                 or f"enter --task {task} --key {run[0]} " not in prompt):
             return "Use the exact worktree instructions from workspace.py open or codex_adapter.py brief."
     elif "WORKSPACE: SHARED READ ONLY " + str(project) + "\n" not in prompt:
-        return "Use codex_adapter.py brief --own FILE for writers or --read-only for shared readers."
+        return "Use codex_adapter.py brief for writers or --read-only for shared readers."
 
 
 def open_native(project, task, token, args):
@@ -565,8 +569,6 @@ def open_native(project, task, token, args):
         info = get(con, task, optional=True)
         if not info or info["token"] != token:
             info = reserve(con, project, task, token, plan, native=True)
-        elif info["owned"] != plan["owned"]:
-            raise ValueError("Reserved paths changed.")
         elif info.get("allow_run") != plan.get("allow_run") or info.get("run_reason") != plan.get("run_reason"):
             raise ValueError("Run permissions changed. Keep the original assignment.")
     if info["path"]:
@@ -641,7 +643,7 @@ def incomplete(project, tree, info, files, summary, evidence):
     if any(p.lower().endswith((".patch", ".diff")) for p in evidence) or re.search(
             r"(?i)\b(?:blocking (?:for merge|patch)|commit alone fails|(?:apply|requires?|needs?)\b[^.\n]{0,90}\bpatch\b|[\w.-]+\.patch\b)",
             summary or ""):
-        return "Required companion changes must be in the reviewed commit. Resume with the missing owned paths."
+        return "Required companion changes must be in the reviewed commit. Resume and commit the missing files."
     # Native replies have no structured evidence array. Inspect only the assigned
     # task's handoff folder, without following links or scanning the runner cache.
     folder = tree / ".validation" / str(info["task"])
@@ -748,9 +750,7 @@ def review(project, task, sha=None, evidence=()):
         if git(project, "diff", "--name-only", "-z") or git(project, "diff", "--cached", "--name-only", "-z"):
             raise ValueError("Director checkout has tracked changes. Review and save them first.")
         if git(project, "merge-base", tip, main) != tip:
-            if moved(project, info["base"], main, files):
-                raise ValueError("Owned files changed on the director branch. Manual conflict review required.")
-            git(project, "merge-tree", "--write-tree", main, tip)
+            check_merge(project, main, tip)
             if head(project) != main:
                 raise ValueError("Director branch changed during review.")
             git(project, "merge", "--no-ff", "--no-overwrite-ignore", "-qm", f"Integrate Studio task {task}", tip)

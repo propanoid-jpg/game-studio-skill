@@ -1,7 +1,7 @@
 # Worker brief template
 
 Before launching, choose the worker's model tier and runtime ID per SKILL.md "Runtime model mapping" and "Model choice". Copy, fill every `<...>`,
-delete lines that do not apply. Give the chunk one testable outcome and split larger work by file ownership. Set no limit on calls, images or
+delete lines that do not apply. Give the chunk one testable outcome and split larger work by independent outcome. Set no limit on calls, images or
 rounds. For a Claude role agent keep the brief to the goal, target, files, lessons and checks: the role file
 carries the rules, and the worker reads the project's "Worker hard limits" itself. A model above the
 role's default needs its reason on the CHUNK MODEL line. The brief must be self-contained: the worker cannot see the
@@ -13,8 +13,8 @@ the canonical worker rules and project settings itself. Their example placeholde
 would otherwise fail its filled-task validation. Direct named-role launches keep
 the runtime-specific rule instructions below.
 
-For worktree projects follow [Git worktrees](../references/worktrees.md). Assign paths
-through the adapter's --own arguments or select --read-only. Keep the generated WORKTREE
+For worktree projects follow [Git worktrees](../references/worktrees.md). Optional path hints
+use --own for LFS and overlap notices. Use --read-only for readers. Keep the generated WORKTREE
 instructions intact. The assigned root overrides any example project path. The director
 records checks and findings.
 
@@ -61,9 +61,9 @@ SCOPE
 - Do not: <non-goals; other owners' areas; performance work; packaging>
 
 FILES
-- Owned (you may edit): <paths/globs>
+- Source hints (optional in isolated worktrees): <paths/globs>
 - Shared (targeted edits only, re-read first): <paths>
-- Everything else: read-only. Report needed changes as findings.
+- Stay within the assigned outcome and role. Isolated writers may edit required companion sources.
 
 ACCEPTANCE
 - <mandatory early gate and reason, if any>

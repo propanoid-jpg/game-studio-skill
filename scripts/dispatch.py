@@ -105,7 +105,7 @@ def plan(con, d, scope):
                 assignments=runs, awaiting_review=reviews, needs_checks=missing,
                 fill=[brief(r) for r in candidates[:free]],
                 reserve=[brief(r) for r in candidates[free:free + cap]],
-                action="Inspect ownership, dependencies, engine demand and leases. Claim existing disjoint work. "
+                action="Inspect ownership, dependencies, engine demand and leases. Claim existing independent work. "
                        "Fix on the same ID. Never split tasks to fill slots. Leave spare slots idle. "
                        "Review returns separately. No launches or check changes.")
 

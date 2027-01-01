@@ -131,10 +131,8 @@ def linked_root(start):
 
 def changed(tree, info, native=False):
     import workspace
-    # Include saved checkpoints, staged changes, deletions and new owned files.
+    # Include saved checkpoints, staged changes, deletions and new files.
     def relevant(path):
-        if not workspace.owns(info["owned"], path):
-            return False
         p = path.lower()
         if native and not p.startswith("rust/"):
             return False
@@ -178,7 +176,7 @@ def check_tree(tree, required):
     if "poll" in required:
         return "Use the job notification or one blocking job wait instead of sleeping and rereading output."
     if "edit" in required and not grants.intersection({"baseline", "integration"}) and not changed(tree, info, "native" in required):
-        return ("No relevant owned implementation change since the assigned base. Inspect source, static checks and saved evidence first. "
+        return ("No relevant implementation change since the assigned base. Inspect source, static checks and saved evidence first. "
                 "A required pre-edit measurement needs --allow-run baseline from the director.")
 
 

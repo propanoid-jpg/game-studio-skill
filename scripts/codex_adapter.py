@@ -98,7 +98,7 @@ def instructions(name, runtime="Codex", *, installed=True, project=None):
         "Studio directory: " + str(skill) + ". Use the supplied worker rules and project limits. "
         "If absent, read references/worker-rules.md there and the Worker hard limits section of "
         + limits + ". Look up other sections only as needed. "
-        "The launch brief defines owned files, acceptance, "
+        "The launch brief defines task scope, acceptance, "
         "resource limits and evidence location. Higher-priority runtime and user instructions win.\n"
         "Claude tool names/frontmatter below are role guidance, not " + runtime + " tool grants. "
         "Use only available authorized tools. Never spawn sub-workers. "
@@ -529,7 +529,7 @@ def brief(args, *, task=None):
         if instructions_for_tree is None and not (getattr(args, "read_only", False) or args.role == "surveyor"):
             match = re.fullmatch(r"task_(\d+)_[a-f0-9]{16}", args.task_name)
             if not match or studio()[1].brief_features(task)["task"] != int(match[1]):
-                raise ValueError("Use the reserved native task_name with a matching LEDGER line and --own paths.")
+                raise ValueError("Use the reserved native task_name with a matching LEDGER line.")
             info = workspace.open_native(project, int(match[1]), args.task_name, args)
             instructions_for_tree = info["instructions"]
         elif instructions_for_tree is None:

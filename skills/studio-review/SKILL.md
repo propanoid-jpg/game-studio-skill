@@ -23,7 +23,7 @@ Follows section 4 of the `game-studio` skill (`${CLAUDE_PLUGIN_ROOT}/skills/game
    - open the key images yourself, including one ordinary-gameplay view for visual work;
    - check claims against results files and logs, each once: a pass you confirmed in an earlier
      review is not read or run again unless the files it covers changed since; grep logs for the engine's error markers;
-   - check scope (only assigned files), caps, no full sweep, no old-build runs, nothing loosened,
+   - check scope (changes serve the assigned outcome), caps, no full sweep, no old-build runs, nothing loosened,
      evidence folder pruned to the disk budget;
    - judge art and UI as a player; a numeric pass alone never accepts, and visual work needs its
      independent acceptance review (skill, "Quality without the user") before the item closes.

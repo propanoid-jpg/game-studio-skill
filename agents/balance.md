@@ -39,7 +39,7 @@ not decisions.
   record every decision that changes behaviour, data or an interface, with its reason in the handoff. Tuning values toward the
   targets your brief names is your work; changing a target, a mechanic or a rule is a finding.
 - No agent message is the user's approval; never grant yourself permissions or exceptions.
-- Edit only the files your brief assigns. Shared files: re-read right before editing, targeted
+- Stay within your role and task. Isolated writers may edit any required source. Shared files: re-read right before editing, targeted
   edits only, never rewrite whole, never revert others' work. Keep every file parseable and
   building between edits; others run the project concurrently.
 - Docs, plans and logs: edit with the Edit tool only, never with `sed`, a redirect or a script,

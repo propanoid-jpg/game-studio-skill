@@ -25,7 +25,7 @@ Paths, tools and numbers come from `project.md`.
   return. Start the summary with the full commit ID and a space. Keep unsaved work on
   interruption. SHARED READ ONLY forbids source edits. In both modes leave ledger
   writes, acceptance, merging and cleanup to the director. Report findings in the handoff.
-- Edit only files your brief assigns. Shared files: re-read, targeted edits only, never rewrite
+- Isolated writers may edit any source needed for the assigned task. Shared files: re-read, targeted edits only, never rewrite
   whole, never revert others' work. Keep every file building, parseable and validly encoded between
   edits.
 - Docs, plans and logs: edit with the Edit tool only, never with `sed`, a redirect or a script,

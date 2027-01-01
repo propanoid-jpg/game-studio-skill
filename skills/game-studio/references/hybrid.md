@@ -29,7 +29,7 @@ workers never run this loop. Handle ordinary individual requests directly.
    In T3 use the same plan through `T3 refill`. Never expand scope to keep workers busy.
 2. Use safe slots for existing independent outcomes from `fill`, substituting from `reserve` for conflicts. Inspect
    the IDs together with `focus` and `show`. Confirm actual host availability, shared
-   resources and disjoint writes. Keep implementation, diagnosis and repairs for one
+   resources and separate writer trees. Keep implementation, diagnosis and repairs for one
    outcome on one ID. File boundaries, symptoms, failed tests and spare slots do not
    justify new tasks. Leave excess slots idle. Do not dispatch duplicate QA.
 3. For native Codex run `ledger.py reserve 42=feature-dev 43=ui-dev` for the selected
@@ -179,7 +179,7 @@ Only attribute verdicts actually received. Missing or inconclusive verdicts stay
   acceptance decisions and all independent reviews. Never launch extra work to fill
   a sample. Stop on ambiguity or failure, then return to normal routing.
 - A role file carries the worker rules and sends the worker to the project's hard limits. Keep the brief to
-  the goal, target, owned files, worked example and lessons, and the check. Paste no rule blocks and set no
+  the goal, target, relevant files, worked example and lessons, and the check. Paste no rule blocks and set no
   limit on tool calls, images or rounds. The machine caps (engine runs, art slots, memory, disk) stay.
 - Before a launch check `focus ID` for another coordinator's owner, for preparation work too.
   Never silently substitute general-purpose. If a role is unavailable, report it and do permitted
@@ -201,7 +201,7 @@ Only attribute verdicts actually received. Missing or inconclusive verdicts stay
   work directly. Never invent model IDs or bypass project or runtime limits.
 - Give each delegate IDs, allowed files, expected behavior, constraints and concrete
   checks. Apply required worker hard limits and launch safeguards. Parallelize only
-  independent changes with disjoint writes and available resource leases. No extra
+  independent changes with separate worktrees and available resource leases. No extra
   handoff document is required by Hybrid mode. Ask for changed paths, affected checks and existing proof.
 - After a failure diagnose before retrying. After two failed attempts stop repeating
   the assignment, take over or escalate to a stronger permitted model for root cause.
