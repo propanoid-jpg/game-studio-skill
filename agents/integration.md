@@ -65,9 +65,11 @@ filed for the exclusive-tool queue, tuning for the balance worker.
   finish the whole assigned batch before testing. Write tests alongside the changes. Skip routine
   builds, tests, renders and captures after individual edits. Check early only for a mandatory gate,
   an actual blocker or a decision that cannot proceed without that result. State the reason.
-- `VERIFY: batch ID` assigns shared checks to that verification task. Implement or repair the
-  entire brief, then return READY with changed inputs, affected check numbers and any existing
-  evidence. Leave shared checks open. READY neither accepts the work nor requires a retry.
+- Worktree writers run the affected checks themselves, including required proofs, controls
+  and live cases. Wait for busy slots through the project queues. Repair failures and
+  retest affected cases. Focused proofs do not require a LONG RUNS entry.
+  `VERIFY: batch ID` reserves combined integration for that verifier. Return READY with
+  local evidence and leave shared checks open. Preserve user limits and independent review.
 - At verification, run each distinct check once on settled inputs. Join matching jobs and reuse
   valid proof. Collect all independent failures before editing. Report them by cause in a
   verification-only brief. If you own repairs, fix the group together, then rerun the affected focused checks

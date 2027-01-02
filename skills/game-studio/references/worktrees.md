@@ -65,40 +65,26 @@ IDs with `mm project uids PATH...` and save the files together. With `worker_fun
 set to `mm`, the director's project checker matches the committed Rust diff against solver
 evidence before allowing a ready handoff.
 
-Use direct tool invocations. Worker tests and documentation alone do not unlock a baseline.
-Use the native store before a native build. Grant a baseline for a required build on an
-unchanged checkout. Prefer completion notifications or one blocking wait to a sleep loop.
+Worktree writers verify their own work. Include relevant tests, proofs, controlled mutations,
+engine and device checks when required. Do not add blanket bans such as “no solvers” or
+“no GPU” to implementation briefs because another worker is active. Use the project's queues
+and wait for a slot. Run checks on settled inputs and fix failures before returning.
+Keep full-sweep, release and shared checkout rules. A focused proof is not a test sweep.
+Use the native store before a native build. Prefer notifications or one blocking wait.
 Large identical reads in the same session are suppressed for 20 seconds and identical
 refills for 60 seconds while state remains unchanged. Use a focused slice or inspect the
 returned plan. Windows PowerShell 5.1 requires separate path arguments and exit status
 checks between native commands. Bash supports brace expansion and conditional chains.
 
-In a bound writer tree the shell hook checks the live reservation before recognized test,
-engine and proof commands. Start with source, static checks and saved evidence. A focused
-run needs a relevant implementation change since the assigned base, including saved checkpoints
-and new files. Checking patch applicability ends with review and an isolated apply check.
-The integrator owns shared runs. Reuse valid results. Report missing gates before acceptance.
+Inspect sources and saved evidence first. Run a necessary baseline or named diagnostic
+when existing evidence cannot answer the question. Use the installed CLI by default.
+For CLI edits or a confirmed mismatch, build a private CLI. Never install a shared
+executable from a worker. The hook checks task liveness, not a list of run grants.
 
-For an exceptional assignment add a repeated `--allow-run NAME` and a single
-`--run-reason "specific evidence needed"` to the writer's prepare, launch, brief or open command.
-
-| Name | Scope |
-|---|---|
-| baseline | Required measurement or visual reference before editing |
-| integration | Verification of an assembled candidate, including before local edits |
-| suite | A broad test set or verification script with no visible case selector |
-| private-cli | Build a private CLI for a confirmed compiled-input mismatch or CLI work |
-| fresh | Force an uncached check when reuse cannot answer the verification question |
-
-These permissions are independent. Grant only what the assignment requires. A suite before
-editing also needs baseline or integration. Never replace a shared executable from a writer.
-If a missing check becomes necessary, the owning director can extend the exact live reservation
-from the original root with `W authorize --task 42 --key KEY --allow-run baseline --run-reason "measure the uncached transition before changing it"`.
-Use the key from the worker's enter command. A new reservation gets fresh permissions.
-
-The hook inspects recognizable shell invocations in assigned worktrees. It cannot inspect arbitrary
-program internals, establish semantic equivalence between different tests or control shells outside
-the host hooks. Shared readers and directors remain responsible for their own budgets.
+A shared checkpoint covers integration of the combined result. Each writer still checks
+the affected behavior in its own tree. Reuse matching evidence. Preserve independent review,
+explicit user restrictions and hardware acceptance order. A patch applicability review ends
+at an isolated apply check. Report actual failures and missing prerequisites precisely.
 
 ## Work and return
 

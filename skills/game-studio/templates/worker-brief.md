@@ -94,7 +94,7 @@ HANDOFF
 - Next owner after you: <role and what it does next | none>.
 - Docs to update: <paths | none>.
 - Vault: <pages for a knowledge-keeper update brief | "none: no decision or system fact introduced">. Report any vault gap as a finding; never file a routine lookup to the vault yourself.
-- Acceptance checks (paste once): with `VERIFY: batch ID`, return READY after the assigned changes and leave shared checks open. Otherwise run only assigned checks on settled inputs. Reuse valid evidence. Record observed results with `LEDGER check pass <id> <N> --evidence <path>` or `LEDGER check fail <id> <N> --defect <stable-id> --note "<what you saw>"` unless the director records them.
+- Acceptance checks (paste once): verify your own changes on settled inputs, including required proof and live checks. Wait for shared resources. With `VERIFY: batch ID` leave only combined checks open. Reuse valid evidence. Record observed results with `LEDGER check pass <id> <N> --evidence <path>` or `LEDGER check fail <id> <N> --defect <stable-id> --note "<what you saw>"` unless the director records them.
 - Findings: record each gap you did not fix with `LEDGER finding "<what>" --from <your task ID> --row <key> --sev <S0-S3> --evidence <path>`; never label one out of scope or for later.
 - Return a report of 1,500 characters at most: status, files, decisions, numbers, test counts, image paths, finding IDs.
 ```

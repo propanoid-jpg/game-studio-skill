@@ -8,6 +8,9 @@ When project.md sets `worker_workspace` to `worktree`, apply
 launch on all providers. Save named director files separately. Require a clean worker
 commit, inspect and integrate it before stage or done, then release after acceptance.
 Read-only workers share the original checkout.
+Writers independently run affected tests, formal proofs, mutation controls and live checks.
+Directors must not prohibit those checks because a slot is busy. Use resource queues.
+Keep combined integration, hardware acceptance order and independent review separate.
 
 In T3 Code use the original game checkout and one director per provider. For T3 thread
 management see [studio-t3](../../studio-t3/SKILL.md). A separate worker thread requires

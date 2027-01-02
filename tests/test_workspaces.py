@@ -65,86 +65,56 @@ def launch(root, con, number, *owned, **options):
     return tree, run
 
 
-def test_worker_check_permissions(repo):
+def test_writer_runs_own_checks_without_grants(repo):
     import run_guard
     main, con = repo
-    tree, token = launch(main, con, 1, "src/")
+    tree, token = launch(main, con, 1)
     check = lambda cmd: run_guard.refusal(tree, cmd)
     case = 'mm --reason "check the affected case" test test_gate'
-    assert not check('mm --reason "check declarations" project static --all')
-    assert not check('mm --reason "review test coverage" results')
-    assert not check("git apply --check .validation/7/main_candidate/change.patch")
-    assert not check("rg 'cargo test' scripts")
-    assert not check('mm --reason "check planned cases" batch plan.json --dry-run')
-    assert not run_guard.refusal(main, case)
-    assert "baseline" in check(case)
-    assert "baseline" in check('M=./tools/mm/target/release/mm.exe; $M --reason "baseline" test test_gate')
-    assert "baseline" in check("mm rust build --profile both")
-    assert "suite" in check("$M --reason 'check modules' rust test --tools")
+    proof = 'mm --reason "verify activation decisions" rust verify proof --controls --changed rust/src/lib.rs --json'
+    for cmd in (case, proof, "mm project check", "mm verify test_gate", "mm capture capture_scene",
+                "mm rust kani --tools --harness stream", "mm rust build --if-needed", "mm rust test --tools",
+                "mm self update --check", case + " --fresh", "mm job start -- test test_gate --fresh",
+                "mm job start --timeout 1200 -- rust verify proof --controls", "pytest tests/test_gate.py",
+                "cargo test -p mm_core --test visibility_records", "bash .validation/1/scratch/prove.sh",
+                "git apply --check .validation/7/main_candidate/change.patch"):
+        assert not check(cmd), cmd
+    assert not run_guard.refusal(main, case, str(tree))
+    assert not run_guard.refusal(main, f'cd "{tree}" && {case}')
+    assert "director" in check("mm self update")
+    assert "director" in check('mm --reason "install tooling" self update')
     assert "job wait" in check("sleep 30; tail -2 progress.log")
     assert not check("mm job wait 42")
     assert "PowerShell" in run_guard.refusal(tree, "git status && git diff", powershell=True)
     assert "PowerShell" in run_guard.refusal(tree, "rg foo src/{a,b}", powershell=True)
     assert not run_guard.refusal(tree, "rg 'a && b' src", powershell=True)
     assert not run_guard.refusal(tree, "git status && git diff")
-    assert "baseline" in run_guard.refusal(main, case, str(tree))
-    assert "baseline" in run_guard.refusal(main, f'cd "{tree}" && {case}')
-    (tree / "extra.rs").write_text("implementation outside the hint")
-    assert not check(case)
-    (tree / "extra.rs").unlink()
-    (tree / "src").mkdir()
-    (tree / "src/test_only.rs").write_text("test")
-    (tree / "src/notes.md").write_text("docs")
-    assert "baseline" in check(case)
-    (tree / "src/foo").write_text("change")
-    assert not check(case)
-    assert not check('mm --reason "exercise fixed function" rust test -p core -- feature::specific')
-    assert not check("cargo test -p mm_core --test visibility_records")
-    assert "suite" in check("cargo test -p mm_godot --offline --locked --lib render_bridge::")
-    assert "suite" in check("mm rust test --tools")
-    assert "fresh" in check(case + " --fresh")
-    assert "fresh" in check("mm job start -- test test_gate --fresh")
-    assert "private-cli" in check('mm --reason "compare tooling" self update --check')
-    assert "director" in check("mm self update")
-    assert "integration" in check('export T=1; cd .validation/7/main_candidate/rust; (cargo test -p core --test gate)')
-    assert "integration" in check('cd .validation/7/main_candidate; for t in test_a test_b; do (timeout 110 python -B tools/rust_validation/$t.py); done')
-    assert "suite" in check('timeout 600 bash .validation/7/scratch/prove.sh proof_final')
-    assert "integration" in check('Set-Location .validation\\7\\main_candidate; cargo test --lib render_bridge::')
-    w.save(tree, 1, "scoped", [], token)
-    assert not check(case)
-    auth = SimpleNamespace(task=1, key="wrong", allow_run=["integration"], run_reason="integrated visibility")
-    with pytest.raises(ValueError, match="Wrong worktree"):
-        w.authorize(main, auth)
-    auth.key = token
-    with pytest.raises(ValueError, match="original ledger"):
-        w.authorize(tree, auth)
-    w.authorize(main, auth)
-    assert not check('cd .validation/7/main_candidate/rust && cargo test --test gate')
-    assert "suite" in check("cargo test --workspace")
-    assert "private-cli" in check("mm self update --check")
-    assert "director" in check("python workspace.py authorize --task 1")
+    (tree / "test_only.rs").write_text("regression test")
+    w.save(tree, 1, "regression test", [], token)
+    assert not check(proof)
+    assert not con.execute("SELECT 1 FROM sqlite_master WHERE name='worker_checks'").fetchone()
     con.execute("UPDATE worker_runs SET returned=1 WHERE task=1")
-    assert "stale" in check(case)
+    for cmd in (case, proof, "mm verify test_gate"):
+        assert "stale" in check(cmd)
 
 
-def test_worker_baseline_grant_and_hook_delivery(repo, capsys):
+def test_autonomous_verification_through_provider_hooks(repo, capsys):
     import run_guard
     import hybrid_hook
     main, con = repo
-    a, _ = launch(main, con, 1, "first", allow_run=["baseline"], run_reason="measure initial latency")
-    b, _ = launch(main, con, 2, "second")
-    case = 'mm --reason "measure initial latency" test test_gate'
-    assert not run_guard.refusal(a, case)
-    assert "suite" in run_guard.refusal(a, "cargo test")
-    assert "baseline" in run_guard.refusal(b, case)
-    data = {"cwd": str(b), "tool_input": {"command": case}}
+    tree, _ = launch(main, con, 1)
+    case = 'mm --reason "verify activation decisions" rust verify proof --controls'
+    data = {"cwd": str(tree), "tool_input": {"command": case}}
     capsys.readouterr()
+    hybrid_hook.shell("PreToolUse", data, tree)
+    assert "deny" not in capsys.readouterr().out
+    assert not run_guard.from_hook({"cwd": str(main), "tool_input": {"cmd": case, "workdir": str(tree)}}, main)
+    assert not studio.hook(SimpleNamespace(project=main), {"toolCall": {"name": "run_command",
+            "args": {"CommandLine": case, "Cwd": str(tree)}}})
+    data["tool_input"]["command"] = "mm self update"
     with pytest.raises(SystemExit):
-        hybrid_hook.shell("PreToolUse", data, b)
+        hybrid_hook.shell("PreToolUse", data, tree)
     assert json.loads(capsys.readouterr().out)["hookSpecificOutput"]["permissionDecision"] == "deny"
-    assert "baseline" in run_guard.from_hook({"cwd": str(main), "tool_input": {"cmd": case, "workdir": str(b)}}, main)
-    assert "baseline" in studio.hook(SimpleNamespace(project=main), {"toolCall": {"name": "run_command",
-            "args": {"CommandLine": case, "Cwd": str(b)}}})["reason"]
 
 
 def test_worker_receipts_staged_before_early_removal(repo, monkeypatch):
@@ -408,10 +378,10 @@ def test_t3_child(repo, monkeypatch):
     rows, calls = server(monkeypatch, main)
     rows["parent"] = dict(threadId="parent", projectId="project", providerInstanceId="codex",
                           status="running", worktreePath=None)
-    args = task(main, 1, "gate", parent_thread="parent", provider="claude",
-                allow_run=["private-cli"], run_reason="compiler mismatch")
+    args = task(main, 1, "gate", parent_thread="parent", provider="claude")
     payload = t3.launch(main, args)
-    assert "private-cli (compiler mismatch)" in payload["task"]
+    assert "Run the affected checks yourself" in payload["task"]
+    assert "Extra run permissions" not in payload["task"]
     assert not calls and payload["isolation"] == "worktree"
     assert "whoami reports claude" in payload["task"]
     a = main.parent / "T3 assigned path"
@@ -423,7 +393,7 @@ def test_t3_child(repo, monkeypatch):
     w.enter(a, 1, payload["clientRequestId"])
     import run_guard
     assert not run_guard.refusal(a, "mm self update --check")
-    assert "suite" in run_guard.refusal(a, "cargo test --workspace")
+    assert not run_guard.refusal(a, "mm rust verify proof --controls")
     (a / "gate").write_text("worker")
     sha = w.save(a, 1, "gate", [], payload["clientRequestId"])["commit"]
     row["status"] = "completed"

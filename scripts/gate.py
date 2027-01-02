@@ -265,8 +265,8 @@ def free_slots(data, root):
     if ids:
         print(json.dumps({"decision": "block", "reason":
               f"{head} and {len(ids)} task(s) can launch now: {', '.join(ids)} (next {free}). Launch them in this "
-              "turn, after the load and disk check. Only a task that edits a file a running worker is editing, or "
-              "needs that worker's result, waits: dep ID --after <running task> --why \"<the file or the result>\". "
+              "turn, after the load and disk check. Use dep ID --after <running task> only for a real dependency. "
+              "Isolated writers may overlap source paths. Queue shared checks when resources are busy. "
               "Nice-to-have work opens once these are launched or ordered. If none can start right now (engine "
               "cap, machine load), say which limit holds each and stop. Running workers are no reason to wait "
               "with slots free. hold is for a pause or the user's word only."}))

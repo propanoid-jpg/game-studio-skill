@@ -83,10 +83,9 @@ Omit the setting or use `all` for the existing workflow.
 
 ### Batch verification
 
-Bound worktree writers start with source inspection and focused checks after a relevant edit.
-The shell hooks check [verification permissions](skills/game-studio/references/worktrees.md#assign-verification)
-before recognized runs. The assigning director can grant a required baseline, candidate run,
-suite or private CLI build with `--allow-run` and `--run-reason`.
+Worktree writers [verify their own changes](skills/game-studio/references/worktrees.md#assign-verification)
+and wait for shared resources through the project's queues. No per-run grants are needed.
+The director coordinates integration, release scope and independent review.
 
 The default `` - `verification_mode` `milestone` `` under **Worker hard limits** applies
 across Studio, Hybrid and Direct. Implement the whole outcome, check it once, collect
@@ -559,6 +558,8 @@ reopened work reflected in the remaining total. History starts at the first reco
 
 ## Changelog
 
+- **1.49.0** removes manual verification grants. Writers run their own affected checks,
+  wait for busy resources and repair failures before handoff.
 - **1.48.0** lets isolated writers edit overlapping source paths. Path hints are optional for
   LFS and coordination. Git checks actual conflicts before integration. Shared resources,
   coordinator metadata, task isolation and dirty worktree protections remain enforced.

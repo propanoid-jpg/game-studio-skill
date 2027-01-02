@@ -67,8 +67,9 @@ clone (`~/.claude/plugins/marketplaces/game-studio/skills/game-studio/`), which
   recursive deletes, a commit reminder when the tree has uncommitted work and the last local
   commit is over an hour old (session start and every worker return), and a delegation check that warns when the main session (never a worker)
   writes any other file or calls a write-like MCP tool. The delegation check can block with
-  `enforce_delegation: block`. Assigned worktrees also enforce
-  [verification permissions](references/worktrees.md#assign-verification) before shell runs.
+  `enforce_delegation: block`. Worktree writers [run their own checks](references/worktrees.md#assign-verification).
+  Never turn contention into a ban on running proofs, engine or device checks. Use the
+  automatic resource queues. Preserve user restrictions and final integration order.
 
 | File | Read when |
 |---|---|
@@ -527,7 +528,7 @@ queue: what is open, what runs, who owns it, where the evidence is.
 5. **Art:** promote an exported asset and its import metadata together and import at once; a
    half-promoted asset voids other workers' rounds. A generated asset promotes the same way,
    with its manifest travelling with it (section 8 exception).
-6. Hand off READY for the designated verifier or run the assigned checks at the checkpoint.
+6. Run local affected checks, fix failures and hand off evidence for shared integration.
 
 ## 11. QA (detail in `references/qa.md`)
 

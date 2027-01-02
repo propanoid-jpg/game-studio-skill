@@ -30,7 +30,9 @@ Coordinator (or `game-studio:coordinator-helper`). Follows section 15 of the `ga
    themselves: paste neither. For a Codex or general-purpose launch paste both that section and the
    "Hard limits" block from `${CLAUDE_PLUGIN_ROOT}/skills/game-studio/references/worker-rules.md`.
    Set SKILL DIR to `${CLAUDE_PLUGIN_ROOT}/skills/game-studio` and name the outcome and start points.
-   In `milestone` plan one verifier `--after` the builders. Give builders and repairers
+   Writers run their own affected tests, proofs and live checks. State the outcome and
+   dependencies. Do not prohibit verification because shared tools are busy. Queue the work.
+   In `milestone` plan one integration verifier `--after` the builders.
    `VERIFY: batch ID` and ask for READY with changed paths and affected checks. Give the
    verifier or sole owner the actual focused checks, one run per compatible setup at the
    integrated checkpoint. Keep mandatory prerequisites. Set `LONG RUNS: none` except for

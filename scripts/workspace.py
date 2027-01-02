@@ -158,25 +158,10 @@ def assignment(project, args):
         raise ValueError("Read-only assignments cannot request writer paths or resume a writer.")
     owned = companions(project, owned)
     check_shared(owned)
-    plan = {"base": director(project), "owned": owned, "resume": getattr(args, "resume", False)}
-    allow = sorted(set(getattr(args, "allow_run", ())))
-    why = getattr(args, "run_reason", "").strip()
-    if bool(allow) != bool(why) or len(why) > 300 or "\n" in why:
-        raise ValueError("Pair --allow-run with one short --run-reason naming the required evidence.")
-    if allow:
-        plan.update(allow_run=allow, run_reason=why)
-    return plan
-
-
-def run_arguments(parser):
-    parser.add_argument("--allow-run", action="append", default=[],
-                        choices=("baseline", "integration", "suite", "private-cli", "fresh"),
-                        help="Additional verification assigned to this writer only (repeatable)")
-    parser.add_argument("--run-reason", default="", help="Why focused checks in the assigned tree cannot suffice")
+    return {"base": director(project), "owned": owned, "resume": getattr(args, "resume", False)}
 
 
 def arguments(parser):
-    run_arguments(parser)
     parser.add_argument("--own", action="append", default=[], help="Optional path hint for LFS and overlap notices (repeatable)")
     parser.add_argument("--read-only", action="store_true", help="No versioned changes, use shared checkout")
     parser.add_argument("--resume", action="store_true", help="Continue an interrupted writer after verified exit")
@@ -196,11 +181,6 @@ def get(con, task, *, optional=False, commit=None, token=None):
         raise ValueError(f"No worktree reserved for task {task}.")
     info = dict(zip([column[0] for column in cur.description], row))
     info["owned"] = json.loads(info["owned"])
-    if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='worker_checks'").fetchone():
-        grant = con.execute("SELECT allowed,reason FROM worker_checks WHERE task=? AND token=?",
-                            (task, info["token"])).fetchone()
-        if grant:
-            info.update(allow_run=json.loads(grant[0]), run_reason=grant[1])
     return info
 
 
@@ -219,32 +199,6 @@ def check_disk(project, pending=0, minimum=0):
         raise ValueError("Set worktree_space_gib to a positive integer.")
     if shutil.disk_usage(project).free < (max(studio.disk_minimum(project), minimum) + (1 + pending) * gib) * 2**30:
         raise ValueError("Free disk below the minimum plus pending worktree space.")
-
-
-def reserve_checks(con, task, token, plan):
-    # Optional permissions belong to this exact reservation. Old ledgers and
-    # resumed tasks without an explicit new grant retain the focused default.
-    if plan.get("allow_run"):
-        con.execute("CREATE TABLE IF NOT EXISTS worker_checks (token TEXT PRIMARY KEY, task INTEGER NOT NULL, "
-                    "allowed TEXT NOT NULL, reason TEXT NOT NULL)")
-        con.execute("INSERT OR REPLACE INTO worker_checks VALUES(?,?,?,?)",
-                    (token, task, json.dumps(plan["allow_run"]), plan["run_reason"]))
-
-
-def authorize(project, args):
-    """The owning director can add a missing gate without requeueing a live worker."""
-    reason = args.run_reason.strip()
-    if not args.allow_run or not reason or len(reason) > 300 or "\n" in reason:
-        raise ValueError("Name the additional --allow-run and one short --run-reason.")
-    with closing(db(project)) as con, con:
-        con.execute("BEGIN IMMEDIATE")
-        info = get(con, args.task)
-        live(con, args.task, info["token"], director_only=True)
-        if info["token"].split()[-1] != args.key:
-            raise ValueError("Wrong worktree assignment key.")
-        rights = sorted(set(info.get("allow_run", ())).union(args.allow_run))
-        reserve_checks(con, args.task, info["token"], dict(allow_run=rights, run_reason=reason))
-    return {"task": args.task, "allow_run": rights, "run_reason": reason}
 
 
 def reserve(con, project, task, token, plan, *, native=False, minimum=0):
@@ -281,7 +235,6 @@ def reserve(con, project, task, token, plan, *, native=False, minimum=0):
                 if native:
                     con.execute("UPDATE worker_trees SET token=?,ready=0,owned=? WHERE task=? AND active=1",
                                 (token, json.dumps(plan["owned"]), task))
-                    reserve_checks(con, task, token, plan)
                     return get(con, task)
                 # T3 creates a fresh tree. Only replay a clean, scoped checkpoint, never a dirty directory.
                 tip, files = audit(tree, old)
@@ -292,7 +245,6 @@ def reserve(con, project, task, token, plan, *, native=False, minimum=0):
     con.execute("UPDATE worker_trees SET active=0 WHERE task=?", (task,))
     con.execute("INSERT INTO worker_trees(task,token,base,owned,carry,branch) VALUES(?,?,?,?,?,?)",
                 (task, token, plan["base"], json.dumps(plan["owned"]), carry, plan.get("branch", "")))
-    reserve_checks(con, task, token, plan)
     return get(con, task)
 
 
@@ -511,13 +463,13 @@ def writer_message(task, token, plan, tree=None):
     script = str(Path(__file__).resolve())
     key = token.split()[-1]
     destination = str(tree) if tree else "the new T3 linked worktree (current directory)"
-    extra = (", ".join(plan["allow_run"]) + " (" + plan["run_reason"] + ")"
-             if plan.get("allow_run") else "none")
     return (f"WORKTREE: {destination}\n"
             "Use source and existing evidence first. Run focused checks in your assigned tree after edits. "
             "Edit all files needed for the task in this tree. Commit required companion changes. "
             "Never submit a required patch as ready. Use mm project uids for new mm scripts. "
-            f"Extra run permissions for this assignment: {extra}. Report missing evidence to the director. "
+            "Run the affected checks yourself, including required builds, proofs with controls and live cases. "
+            "Use the project queues for busy resources. Wait for completion, fix failures and retest affected cases. "
+            "No director grant is needed. Preserve acceptance gates, project limits and independent review. "
             f"Before edits run python \"{script}\" enter --task {task} --key {key} in that tree. "
             "Stop on error. Use only the verified path as cwd for every edit, command, test and proof. "
             f"Base {plan['base']}. Optional path hints: {json.dumps(plan['owned'], ensure_ascii=False)}. "
@@ -569,8 +521,6 @@ def open_native(project, task, token, args):
         info = get(con, task, optional=True)
         if not info or info["token"] != token:
             info = reserve(con, project, task, token, plan, native=True)
-        elif info.get("allow_run") != plan.get("allow_run") or info.get("run_reason") != plan.get("run_reason"):
-            raise ValueError("Run permissions changed. Keep the original assignment.")
     if info["path"]:
         tree = verify_tree(project, info)
     else:
@@ -998,7 +948,6 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list", help="List unreleased assignments, including interrupted or superseded work")
     for name, help_text in (("open", "Allocate a reserved native writer's Git tree"),
-                            ("authorize", "Assign additional checks to this live worker from the director root"),
                             ("enter", "Verify and bind this worker's tree before editing"),
                             ("save", "Commit the worker's changes or named director files"),
                             ("inspect", "Show a worktree and its diff for review"),
@@ -1009,9 +958,6 @@ def main(argv=None):
         if name == "open":
             cmd.add_argument("--run", required=True, help="Exact native reservation task_name")
             arguments(cmd)
-        if name == "authorize":
-            cmd.add_argument("--key", required=True)
-            run_arguments(cmd)
         if name in ("enter", "save"):
             cmd.add_argument("--key", required=name == "enter", help="Worker assignment key from the brief")
         if name == "save":
@@ -1032,8 +978,6 @@ def main(argv=None):
         result = open_native(root, args.task, args.run, args)
     elif args.cmd == "enter":
         result = enter(root, args.task, args.key)
-    elif args.cmd == "authorize":
-        result = authorize(root, args)
     elif args.cmd == "save":
         result = save(root, args.task, args.message, args.files, args.key)
     elif args.cmd == "release":

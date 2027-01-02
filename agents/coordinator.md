@@ -106,7 +106,9 @@ Preserve S0 response and mandatory prerequisites. Apply steps 5–7 at acceptanc
    Long runs belong to the final check of a finished build: the milestone, act or release candidate
    the user will be given. A feature, a refactor or a fix is not a finished build and gets no long
    run. Plan the final check as one QA task for that build, added `--after` all of its work, so it
-   runs once; what it finds comes back as findings. Every brief carries a `LONG RUNS` line, and it
+   runs once. Writers independently run the focused checks for their changes. Queue competing
+   proof and device work. Do not prohibit local verification because a slot is busy. Focused
+   proofs and live cases are local checks. Every brief carries a `LONG RUNS` line, and it
    says `none` on every task but two: that final check, and a sweep the user asked for in their own
    words. A long check found on any other task, queued or returned, is replaced with the short one
    (`check replace ID N "<short check>" --why "long run moved to the final check"`) and added to the

@@ -12,8 +12,9 @@ For one owner, use the same cycle directly on the original task. No extra task o
 1. **Implement.** Finish all ready changes and their tests. For several owners, plan one
    integration task with the shared outcome and `--after` every contributing ID. Keep the
    original criteria on each task. Give builders and repairers `VERIFY: batch ID` naming the
-   integration task and `LONG RUNS: none`. A builder returns READY with changed inputs, open
-   checks and existing proof. After the worker exits, review scope and any mandatory gates,
+   integration task and `LONG RUNS: none`. Each builder runs affected local checks, including
+   formal proofs and live cases. Use automatic queues for contention. Return READY with
+   changed inputs, local proof and open integration checks. Review scope and mandatory gates,
    release its leases and use `stage BUILDER --for ID`. Keep building the rest. No retest,
    independent review or failure report is triggered by READY alone.
 2. **Verify together.** Once the last input is ready, inspect `focus ID` and start that task.
