@@ -85,8 +85,9 @@ than substituting silently. Respect actual runtime concurrency, including the co
 
 Record returned worker IDs and ownership in the queue. Use the available agent messaging, wait,
 follow-up and interrupt tools to steer workers. Interrupting a turn does not necessarily free its
-thread slot: consult live status and supported close controls before refilling. Workers never spawn
-sub-workers or grant approval. Follow [batch verification](qa.md#batch-verification).
+thread slot: consult live status and supported close controls before refilling. Workers never delegate
+their work or grant approval. The sole advisory child is the [T3 Carbon consultation](../../studio-t3/SKILL.md#worker-advice).
+Follow [batch verification](qa.md#batch-verification).
 Stage READY changes for one verifier after worker exit. Use templates/review-checklist.md
 at acceptance. Release ownership after work has stopped.
 A native surveyor requests a read-only sandbox and returns its handoff in the agent reply; it

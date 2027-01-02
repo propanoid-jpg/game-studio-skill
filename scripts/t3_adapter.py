@@ -339,8 +339,9 @@ def worker_message(project, args, who, record):
                "Reply in your final message with just one JSON object matching this schema:\n" + studio.read(SCHEMA))
     return (f"Assigned T3 worker for task #{args.task}, role {args.role}. Before any work verify the root is "
             f'{location} and python "{studio.ROOT / "scripts/ledger.py"}" whoami reports {who}. '
-            "Stop on mismatch. Do not manage the queue, launch "
-            "agents, change ledger state or release leases. Follow only this assignment.\n\n" + brief +
+            "Stop on mismatch. Do not manage the queue, change ledger state or release leases. "
+            "This task authorizes only the advice-only T3 Carbon child described in the worker rules. "
+            "Do not delegate implementation or verification.\n\n" + brief +
             "\n\nKeep the usual handoff and evidence requirements. "
             "Use project-relative paths of existing files in evidence, never folders. Include the handoff path if written. "
             "Use ready for review, partial for interrupted work or blocked for unresolved prerequisites. "

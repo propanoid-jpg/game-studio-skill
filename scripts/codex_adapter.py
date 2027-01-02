@@ -101,7 +101,7 @@ def instructions(name, runtime="Codex", *, installed=True, project=None):
         "The launch brief defines task scope, acceptance, "
         "resource limits and evidence location. Higher-priority runtime and user instructions win.\n"
         "Claude tool names/frontmatter below are role guidance, not " + runtime + " tool grants. "
-        "Use only available authorized tools. Never spawn sub-workers. "
+        "Use only available authorized tools. Never spawn sub-workers. The sole advisory exception is the T3 Carbon consultation in the worker rules. "
         "Only the director reserves, refills and releases worker slots. Finish with one handoff. "
         "For WORKTREE assignments use only the verified tree. Run enter before edits and save before pause "
         "and return. Include the full commit in the handoff. Leave integration and the ledger to the director. "

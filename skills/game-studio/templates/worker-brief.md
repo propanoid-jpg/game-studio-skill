@@ -29,7 +29,7 @@ LEDGER: python <skill_dir>/../../scripts/ledger.py (run from the project root); 
 ROLE: <Feature/system worker | Art owner | Prep worker | Integration/validation worker |
        QA/test-health worker | Game designer | Balance worker | Visual polish/review worker | Knowledge keeper |
        Release manager>  (definitions: <skill_dir>/references/roles.md)
-Work autonomously. Do not ask questions, do not talk to the user, do not launch sub-workers.
+Work autonomously. Do not contact the user or delegate work. This assignment permits the T3 Carbon consultation described in the worker rules.
 
 - **Animation batches.** Animation capture is always batched, including acceptance. Submit all required times and views together. Load once per compatible scene, subject and clip, then sample in-process. Never launch per frame, even in parallel. Reuse the resulting sequence for independent review. If batching is unavailable, fix or report the capture limitation before a sweep.
 

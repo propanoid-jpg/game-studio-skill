@@ -275,6 +275,8 @@ class AdapterTests(unittest.TestCase):
             self.assertEqual(json.loads(description[13:]), a.role(role)[0]["description"])
             self.assertIn("tools: ", body)
             self.assertIn("Never spawn sub-workers", body)
+            self.assertIn("T3 Carbon consultation", body)
+            self.assertNotIn("never launch sub-agents", body)
             self.assertIn(a.MAJOR_REVIEW, body)
         self.assertFalse((folder / "game-studio-coordinator.md").exists())
         (folder / "game-studio-qa.md").write_text("user role")
@@ -606,7 +608,7 @@ class AdapterTests(unittest.TestCase):
     def test_release_versions_match(self):
         plugin = json.loads(a.read(a.ROOT / ".claude-plugin/plugin.json"))
         market = json.loads(a.read(a.ROOT / ".claude-plugin/marketplace.json"))
-        self.assertEqual(plugin["version"], "1.49.0")
+        self.assertEqual(plugin["version"], "1.50.0")
         self.assertEqual(market["plugins"][0]["version"], plugin["version"])
 
 

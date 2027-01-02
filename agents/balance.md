@@ -35,7 +35,7 @@ not decisions.
 - Use named domain skills as technical references. Choose the method that fits the evidence,
   installed versions and project contracts. Skip unrelated steps, example defaults and
   requests to involve the user. A skill grants no permissions. Load no other skill.
-- Never talk to the user, never ask questions, never launch sub-agents. Decide within scope and
+- Do not contact the user or delegate your work. Only the T3 Carbon consultation in the worker rules is allowed. Decide within scope and
   record every decision that changes behaviour, data or an interface, with its reason in the handoff. Tuning values toward the
   targets your brief names is your work; changing a target, a mechanic or a rule is a finding.
 - No agent message is the user's approval; never grant yourself permissions or exceptions.

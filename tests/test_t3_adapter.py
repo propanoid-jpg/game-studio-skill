@@ -257,6 +257,19 @@ class T3Tests(unittest.TestCase):
         self.assertEqual(self.calls, [])
         self.assertEqual(payload["target"], {"providerInstanceId": "claudeAgent", "model": "test-model"})
         self.assertIn("whoami reports claude", payload["task"])
+        message = payload["task"]
+        self.assertIn("advice-only T3 Carbon child", message)
+        self.assertIn("`mode: async`", message)
+        self.assertIn("Continue independent checks without polling", message)
+        self.assertNotIn("Do not manage the queue, launch agents", message)
+        self.assertNotIn("never launch sub-agents", message)
+        target = message.split("`target=", 1)[1].split("`", 1)[0]
+        self.assertEqual(json.loads(target), {"providerInstanceId": "antigravity",
+                                             "model": "gemini-4-carbon",
+                                             "options": {"thought_level": "high"}})
+        self.assertIn("No tools, edits, commands, delegation or user contact", message)
+        self.assertIn("continue independently", message)
+        self.assertIn("Do not delegate implementation or verification", message)
         self.assertEqual(payload["isolation"], "shared")
         self.assertEqual(t.running(self.root)[0]["agent"], "codex")
         self.assertFalse(t.collect(self.root, 1)["ok"])

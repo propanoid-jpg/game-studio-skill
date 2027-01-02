@@ -221,7 +221,7 @@ corpus integration, or `model: "gpt-6-luna"` for an exact named-test run. Claude
   phase. After two failures with the same cause diagnose before changing the method. Name
   start points (files, functions, line anchors) so the worker does not spend its first calls searching. Workers have no access to the
   coordinator's memory: paths, decisions, limits and prior evidence go in the brief.
-- **Workers never talk to the user and never launch sub-workers.** They decide within scope and
+- **Workers own their assignments.** They never contact the user or delegate work. Allow the [T3 Carbon consultation](references/worker-rules.md#hard-limits-paste-into-every-brief) for difficult decisions. Workers decide within scope and
   record decisions in the handoff.
 - **Findings are scope.** A gap or defect a worker finds and cannot fix inside its brief is
   recorded in the ledger at once (`finding "<what>" --from <task ID> --row <scope row> --sev S0-S3 --evidence

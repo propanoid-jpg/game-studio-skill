@@ -125,6 +125,15 @@ explicit model or a thread that has already started. If project.md has a line su
 Never move an independent review (`qa`, `visual-review`) to another provider: leave its check open until the reviewer is
 back. Without the line, or with no provider left, requeue the task and wait for the reset.
 
+### Worker advice
+
+Include the [T3 Carbon consultation rule](../game-studio/references/worker-rules.md#hard-limits-paste-into-every-brief)
+in worker assignments. A worker can ask Gemini Carbon High a focused technical question.
+When the host prevents nested calls, the director can relay the same question through
+`delegate_task` and return the answer to the original worker. Respect provider limits and
+holds. Keep this advice in the original task. It needs no writer checkout, new ledger item
+or integration step. Never treat a suggestion as acceptance evidence.
+
 ### Native T3 children
 
 For assignments routed to `delegate_task` inside T3,

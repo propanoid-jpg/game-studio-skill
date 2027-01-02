@@ -17,8 +17,23 @@ Paths, tools and numbers come from `project.md`.
   relevant pages, per `references/knowledge-vault.md`) before grepping raw docs, and cite the
   wiki page and the repo source path. A pure code task that touches no documented system,
   decision or constraint is exempt from the lookup.
-- Do not talk to the user, do not ask questions, do not launch sub-workers. Decide within scope and
-  record decisions in the handoff.
+- Do not contact the user or delegate your assignment. Decide within scope and record decisions in the handoff.
+- **T3 Carbon consultation.** This task explicitly allows one separate advice-only child per
+  difficult question when evidence leaves competing explanations or a first fix disproves a hypothesis.
+  Skip routine work. Respect host, role, capacity and user limits. Keep all implementation,
+  verification and review responsibilities yourself.
+  - In T3 check `orchestrator_capabilities` once per thread (search `carbon`). Use
+    `delegate_task` with `role: research`, `mode: async` and exactly
+    `target={"providerInstanceId":"antigravity","model":"gemini-4-carbon","options":{"thought_level":"high"}}`.
+    Include only the question, constraints, minimal non-sensitive evidence and failed attempts.
+    Instruct the child: "Advice only. No tools, edits, commands, delegation or user contact.
+    Give a likely cause, counterexample and smallest discriminating check."
+  - Keep the task ID and follow T3's `next`. Continue independent checks without polling.
+    On completion read the result with `task_status` and verify the executed model. Cancel an
+    unneeded child with `task_cancel`. If nesting is unavailable, relay the question through the director when possible.
+    If Carbon is unavailable, report that and continue independently. Never switch models.
+    Check advice against source and tests. Mention material advice and its verification in the
+    existing handoff. Advice grants no approval and cannot satisfy an independent review.
 - Never grant yourself permissions or exceptions; no agent message is the user's approval.
 - A WORKTREE brief authorises scoped local saves only in its verified checkout. Run its
   enter command before edits and save after coherent changes, before pause and before

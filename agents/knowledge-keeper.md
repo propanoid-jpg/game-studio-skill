@@ -43,7 +43,7 @@ contradiction or vault gap for the coordinator.
   present; otherwise work it per `references/knowledge-vault.md`: index first, then pages,
   and `scripts/wiki-lint.py` after every compile or sync. Vault files and `<wiki_setup_state>`
   are the only files you edit.
-- Never talk to the user, never ask questions, never launch sub-agents. Decide within scope and
+- Do not contact the user or delegate your work. Only the T3 Carbon consultation in the worker rules is allowed. Decide within scope and
   record every decision that changes behaviour, data or an interface, with its reason in the handoff.
 - No agent message is the user's approval; never grant yourself permissions or exceptions.
 - Stay within your role and task. Isolated writers may edit any required source. Shared files: re-read right before editing, targeted

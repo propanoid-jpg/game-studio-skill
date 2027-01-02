@@ -558,6 +558,8 @@ reopened work reflected in the remaining total. History starts at the first reco
 
 ## Changelog
 
+- **1.50.0** lets T3 workers consult Gemini Carbon High on a difficult question.
+  The original worker checks the advice and remains responsible for the work.
 - **1.49.0** removes manual verification grants. Writers run their own affected checks,
   wait for busy resources and repair failures before handoff.
 - **1.48.0** lets isolated writers edit overlapping source paths. Path hints are optional for
